@@ -4,7 +4,7 @@ use geotm_macros::Encode;
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fmt::Debug;
-use std::fmt::{Display, Formatter, write};
+use std::fmt::{Display, Formatter};
 use std::ops::{Index, IndexMut, Not};
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -50,7 +50,7 @@ impl Debug for Sign {
 }
 
 #[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Encode)]
-#[encode("{}..{}")]
+#[encode("{negative}..{positive}")]
 pub struct AxisBounds {
     pub negative: i32,
     pub positive: i32,

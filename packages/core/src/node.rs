@@ -90,7 +90,7 @@ impl TryFrom<Area> for Node
 query_impl! { TryFrom<Line | Area> for Node }
 query_impl! { <N> From<Caret<N>> for Node where N : CanonNode }
 
-pub trait NodeQuery<'a, N>: GraphQuery<'a> where N: CanonNode {
+pub trait NodeQuery<'a, N>: GraphQuery<'a> where N: QueryKey {
     fn to_side(self, side: Cardinal) -> Query<'a, Caret<N>>;
 }
 

@@ -7,7 +7,7 @@ use geotm_core::command::add_tile::AddTile;
 use geotm_core::command::{CommandExecutor, RawCommandExecutor};
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::Sign::{Negative, Positive};
-use geotm_core::geometry::{AreaBounds, AxisBounds, EAST, NORTH, WEST};
+use geotm_core::geometry::{AreaBounds, AxisBounds, EAST, WEST};
 use geotm_core::graph::Graph;
 use geotm_core::query::{ElementInformation, ElementInformation2D, ElementKind, Query};
 use geotm_util::focus::FocusState;
@@ -26,7 +26,7 @@ pub struct Playground {
 }
 
 impl Playground {
-    pub(crate) fn new(cc: &eframe::CreationContext<'_>) -> Self {
+    pub(crate) fn new(_cc: &eframe::CreationContext<'_>) -> Self {
         // Customize egui here with cc.egui_ctx.set_fonts and cc.egui_ctx.set_global_style.
         // Restore app state using cc.storage (requires the "persistence" feature).
         // Use the cc.gl (a glow::Context) to create graphics shaders and buffers that you can use
@@ -85,17 +85,17 @@ impl Playground {
 }
 
 impl eframe::App for Playground {
-    fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
+    fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         egui::CentralPanel::default().show(ui, |ui| {
             egui::Frame::dark_canvas(ui.style()).show(ui, |ui| {
                 let (resp, painter) = ui.allocate_painter(
                     Vec2::new(ui.available_width(), ui.available_height()),
                     Sense::click_and_drag(),
                 );
-                let canvas = resp.rect;
+                let _canvas = resp.rect;
 
                 let pixels_per_point = ui.pixels_per_point();
-                let pixel_size = 1.0 / pixels_per_point;
+                let _pixel_size = 1.0 / pixels_per_point;
 
                 for node in self
                     .graph

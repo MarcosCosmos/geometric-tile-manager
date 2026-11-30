@@ -238,7 +238,7 @@ impl<'a> LineQuery<'a> for Query<'a, Line>
         )
     }
 
-    fn to_sentinel(mut self) -> Option<Query<'a, Caret<Surface>>> {
+    fn to_sentinel(self) -> Option<Query<'a, Caret<Surface>>> {
         let surface = Query::<Surface>::from(self.to_end(Negative).to_node());
         let sentinel = surface.to_side(self.side);
         if self.kind() == ElementKind::Surface

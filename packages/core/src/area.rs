@@ -21,14 +21,14 @@ use snafu::{ResultExt, Snafu};
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt::{Debug, Display, Formatter};
-use std::ops::{Deref, Index, IndexMut};
+use std::ops::{Index, IndexMut};
 
 /// Generally dividers will be clean lines that don't intersect any tiles,
 /// but the start or end may or may not result in cutting through some tiles
 /// Note: it is possible for a transform container to start and end with the same pair of ids and have no dividers.
 ///     in this case it is a single row/column or even single tile.
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
-#[encode("[{}..{}..{}..{}]")]
+#[encode("[{north_west}..{north_east}..{south_west}..{south_east}]")]
 pub struct Area<K = Tile>
 where
     K: QueryKey,
@@ -297,7 +297,7 @@ impl<'a> AreaQuery<'a> for Query<'a, Area>
     }
 }
 
-impl<'a> Standardisation for Query<'_, Area>
+impl Standardisation for Query<'_, Area>
 {
     type Error = AreaError;
 

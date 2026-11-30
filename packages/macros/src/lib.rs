@@ -1,8 +1,7 @@
 use proc_macro::TokenStream;
-use std::io::ErrorKind::QuotaExceeded;
 use proc_macro2::Span;
 use quote::{quote, ToTokens};
-use syn::{parse_macro_input, Data, DataStruct, DeriveInput, Expr, Fields, FieldsNamed, FieldsUnnamed, LitInt, LitStr, Type, DataEnum, Field};
+use syn::{parse_macro_input, Data, DataStruct, DeriveInput, Fields, FieldsNamed, FieldsUnnamed, LitInt, LitStr, Type};
 
 #[proc_macro_derive(QueryKey)]
 pub fn query_key_derive(input: TokenStream) -> TokenStream {

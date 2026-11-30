@@ -8,8 +8,8 @@ use crate::iter::QueryIter;
 use crate::key::QueryKey;
 use crate::line::Line;
 use crate::links::{LinkQuery, Neighbours, SentinelLinks};
-use crate::node::{CanonNode, Node, NodeQuery};
-use crate::query::{ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GraphQuery, GroupInformation, Query};
+use crate::node::{CanonNode, Node};
+use crate::query::{ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation, Query};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
 use serde::{Deserialize, Serialize};
@@ -224,11 +224,11 @@ impl Graph {
         N: CanonNode + AsRef<Uuid> + From<Uuid>,
         Query<'a, Caret<N>>: CaretQuery<'a, N> + Deref<Target=Caret<N>>
     {
-        if !destination.into_iter().any(|id| id == target.node.as_ref()) {
+        if !destination.iter().any(|id| id == target.node.as_ref()) {
             let target = Query::new(self, target);
             Some(
                 destination
-                    .into_iter()
+                    .iter()
                     .position(|sib| Query::new(self, Caret::new(N::from(*sib), target.side)) < target)
                     .unwrap_or(destination.len()),
             )
@@ -272,7 +272,7 @@ impl Graph {
 
     pub(crate) fn link_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
         let key = SentinelLinks(sentinel);
-        let mut target = Caret::new(target, sentinel.side);
+        let target = Caret::new(target, sentinel.side);
         if let Some(index) = self.find_insertion_index(Query::new(self, key).items(), target) {
             self.neighbours_mut(key).insert(index, target.node.into());
         }
@@ -386,7 +386,7 @@ impl Graph {
         }
     }
 
-    pub fn iter(&self) -> QueryIter<Node, Uuid, Keys<Uuid, AreaBounds>> {
+    pub fn iter(&self) -> QueryIter<'_, Node, Uuid, Keys<'_, Uuid, AreaBounds>> {
         QueryIter::new(self, self.bounds.keys())
     }
 }

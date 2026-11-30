@@ -11,7 +11,6 @@ use crate::graph::Graph;
 use crate::iter::IterativeQueryNavigation;
 use crate::key::QueryKey;
 use crate::line::{Line, LineQuery};
-use crate::node::Node;
 use crate::query::{
     ElementInformation, ElementKind, GraphQuery, GroupInformation, Query, Standardisation,
 };
@@ -168,7 +167,7 @@ impl Standardisation for Query<'_, AddTile<Line>> {
 
 impl Standardisation for Query<'_, AddTile<Caret<Surface>>> {
     type Error = TransformError;
-    fn to_normalized(mut self) -> Self {
+    fn to_normalized(self) -> Self {
         self
     }
 
@@ -252,7 +251,7 @@ impl RawCommandExecutor<AddTile<Line>> for Graph {
                 Tile(id),
                 Cardinal::new(!command.destination.side.axis, sign),
             ));
-            if let Some(opposing) = cross_line.to_opposing() {
+            if let Some(_opposing) = cross_line.to_opposing() {
                 self.update_connections(*cross_line);
             } else if let Some(sentinel) = cross_line.to_sentinel() {
                 self.link_sentinel(
@@ -286,7 +285,7 @@ impl RawCommandExecutor<AddTile<Caret<Surface>>> for Graph {
         self.bounds.insert(id, initial_bounds);
 
         for dir in [NORTH, SOUTH, EAST, WEST] {
-            self.link_sentinel(Caret::new(command.destination.node, dir), Tile(id));;
+            self.link_sentinel(Caret::new(command.destination.node, dir), Tile(id));
         }
 
         Tile(id)

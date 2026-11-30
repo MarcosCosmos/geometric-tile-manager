@@ -94,13 +94,6 @@ where
     pub fn new(context: &'a Graph, key: K) -> Self {
         Self { context, key }
     }
-
-    fn to<Q>(self, key: Q) -> Query<'a, Q>
-    where
-        Q: QueryKey,
-    {
-        Query::new(self.context, key)
-    }
 }
 
 impl<K> Deref for Query<'_, K>

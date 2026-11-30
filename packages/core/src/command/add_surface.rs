@@ -4,7 +4,6 @@ use crate::error::{KeyedError, QueryError};
 use crate::geometry::AreaBounds;
 use crate::graph::{Graph, NeighbourhoodGroup};
 use crate::key::QueryKey;
-use crate::node::Node;
 use crate::query::Query;
 use geotm_macros::QueryKey;
 use serde::{Deserialize, Serialize};

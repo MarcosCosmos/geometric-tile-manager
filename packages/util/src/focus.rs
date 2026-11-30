@@ -1,9 +1,8 @@
 use crate::coord::Coord;
-use geotm_core::caret::{Caret, CaretNavigationMut, CaretQuery};
+use geotm_core::caret::{Caret, CaretNavigationMut};
 use geotm_core::context::QueryContext;
 use geotm_core::geometry::{Axis, Cardinal};
 use geotm_core::graph::Graph;
-use geotm_core::iter::IterativeQueryNavigation;
 use geotm_core::links::{LinkQuery, Links, Neighbours, SentinelLinks};
 use geotm_core::node::{Node, NodeQuery};
 use geotm_core::query::{
@@ -100,7 +99,7 @@ pub struct FocusNavigator<'a, 'b> {
 /// todo: this may potentially manage shrinking and expanding selection gutters about the focus in future
 impl<'a, 'b> FocusNavigator<'a, 'b> {
     fn active_cursor(&self) -> &HistoryCursor {
-        &self.state.cursors[Query::<Surface>::from(Query::new(self.context, (**self).node)).as_ref()]
+        &self.state.cursors[Query::<Surface>::from(Query::new(self.context, self.node)).as_ref()]
     }
 }
 
@@ -131,7 +130,7 @@ impl Navigation for FocusNavigator<'_, '_> {
                     ElementKind::Tile => {
                         let tiles: Query<Neighbours<Tile>> =
                             Query::<Caret<Tile>>::try_from(current).unwrap().into();
-                        if tiles.items().len() > 0 {
+                        if !tiles.items().is_empty() {
                             tiles.into()
                         } else {
                             let surfaces: Query<Neighbours<Surface>> =
@@ -171,7 +170,7 @@ impl Navigation for FocusNavigator<'_, '_> {
     }
 }
 
-impl<'a> CaretNavigationMut<Node> for FocusNavigator<'_, '_> {
+impl CaretNavigationMut<Node> for FocusNavigator<'_, '_> {
     fn set_node(&mut self, node: Node) {
         self.state.target.as_mut().unwrap().node = node;
     }

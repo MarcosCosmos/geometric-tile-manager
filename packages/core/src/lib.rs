@@ -1,5 +1,3 @@
-#![feature(ascii_char_variants)]
-
 pub mod area;
 pub mod caret;
 pub mod command;

@@ -35,7 +35,7 @@ impl AsRef<Uuid> for Surface {
 
 impl From<Surface> for Uuid {
     fn from(value: Surface) -> Self {
-        Self::from(value.0)
+        value.0
     }
 }
 

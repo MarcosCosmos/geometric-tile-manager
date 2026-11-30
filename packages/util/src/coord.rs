@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::cmp::Ordering;
 use std::fmt::{Display, Formatter};
-use std::ops::{Deref, Index, IndexMut};
+use std::ops::{Index, IndexMut};
 use geotm_core::caret::Caret;
 use geotm_core::surface::Surface;
 
@@ -57,7 +57,7 @@ impl QueryContext<Coord> for Graph {
     fn resolve(
         &self,
         key: Coord,
-    ) -> Result<Query<Self::OutKey>, KeyedError<Coord, Self::ErrorDetail>> {
+    ) -> Result<Query<'_, Self::OutKey>, KeyedError<Coord, Self::ErrorDetail>> {
 
         fn dist(coord: Coord, bounds: AreaBounds) -> f32 {
             let x = bounds[Horizontal].distance_to(coord[Horizontal]);

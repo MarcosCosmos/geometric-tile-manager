@@ -1,13 +1,12 @@
-use crate::caret::{Caret, CaretQuery};
+use crate::caret::Caret;
 use crate::context::QueryContext;
-use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
+use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError};
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
 use crate::iter::QueryIter;
 use crate::key::{QueryKey, query_impl};
-use crate::node::{CanonNode, Node, NodeQuery};
-use crate::query::{ElementInformation, ElementInformation2D, ElementKind, GraphQuery, Query,
-    Standardisation,
+use crate::node::{CanonNode, Node};
+use crate::query::{ElementInformation, ElementKind, GraphQuery, Query,
 };
 use crate::surface::Surface;
 use crate::tile::Tile;
@@ -57,21 +56,21 @@ where
 impl From<Caret<Tile>> for Neighbours<Tile>
 {
     fn from(value: Caret<Tile>) -> Self {
-        Self(value.into())
+        Self(value)
     }
 }
 
 impl From<Caret<Surface>> for Neighbours<Surface>
 {
     fn from(value: Caret<Surface>) -> Self {
-        Self(value.into())
+        Self(value)
     }
 }
 
 impl From<Caret<Surface>> for SentinelLinks
 {
     fn from(value: Caret<Surface>) -> Self {
-        Self(value.into())
+        Self(value)
     }
 }
 
@@ -114,7 +113,7 @@ where
 
 impl<'a> LinkQuery<'a> for Query<'a, Neighbours<Tile>> {
     fn items(&self) -> &'a [Uuid] {
-        &self
+        self
             .context
             .tile_neighbourhoods
             .get(self.0.node.as_ref())
@@ -135,7 +134,7 @@ impl<'a> LinkQuery<'a> for Query<'a, Neighbours<Surface>> {
 
 impl<'a> LinkQuery<'a> for Query<'a, SentinelLinks> {
     fn items(&self) -> &'a [Uuid] {
-        &self
+        self
             .context
             .sentinel_neighbourhoods
             .get(self.0.node.as_ref())

@@ -33,7 +33,7 @@ impl AsRef<Uuid> for Tile {
 
 impl From<Tile> for Uuid {
     fn from(value: Tile) -> Self {
-        Self::from(value.0)
+        value.0
     }
 }
 

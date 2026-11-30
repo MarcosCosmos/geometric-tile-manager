@@ -14,9 +14,7 @@ use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
-use std::iter::Map;
 use std::ops::Deref;
-use serde::de::value;
 use crate::surface::Surface;
 
 /// A caret is a position on the side of a node.
