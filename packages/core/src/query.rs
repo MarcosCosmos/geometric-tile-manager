@@ -1,13 +1,6 @@
-use crate::area::{Area, AreaQuery};
-use crate::caret::{Caret, CaretQuery};
-use crate::error::ValidationError;
-use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, LineBounds};
-use crate::graph::{Graph, NodeId};
-use crate::key::QueryKey;
-use crate::line::{Line, LineError, LineQuery};
-use crate::neighbours::{NeighbourSurfaces, NeighbourTiles, NeighbourhoodQuery, Neighbours};
-use crate::node::NodeQuery;
+use crate::graph::Graph;
+use crate::key::{QueryKey};
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut, Not};
@@ -16,7 +9,6 @@ use std::ops::{Deref, DerefMut, Not};
 pub enum ElementKind {
     Tile,
     Surface,
-    Mixed,
 }
 
 impl Display for ElementKind {
@@ -25,6 +17,7 @@ impl Display for ElementKind {
     }
 }
 
+/// todo: consider moving to_normalized entirely into utils e.g. as the replacement for desugaring.
 pub trait Standardisation: Sized {
     type Error;
     fn to_normalized(self) -> Self {
@@ -37,13 +30,8 @@ pub trait Standardisation: Sized {
 }
 
 // todo: add serialisation requirement to output the results once other testing has started.
-pub trait GraphQuery: Deref<Target: QueryKey> + DerefMut + Sized + Copy {
-    type Query<Q>: GraphQuery
-    where
-        Q: QueryKey;
-    fn to<Q>(self, key: Q) -> Self::Query<Q>
-    where
-        Q: QueryKey;
+pub trait GraphQuery<'a>: Deref<Target: QueryKey> + DerefMut + Sized + Copy { 
+    fn to<Q>(self, key: Q) -> Query<'a, Q> where Q: QueryKey;
 }
 
 pub trait Information: Deref<Target: QueryKey> + Sized {}
@@ -63,8 +51,6 @@ pub trait ElementInformation2D: ElementInformation {
 pub trait GroupInformation: ElementInformation {
     fn is_connected(&self) -> bool;
 }
-
-pub trait GroupQuery: GraphQuery + GroupInformation + TryInto<Self::Query<NodeId>> {}
 
 pub trait Navigation: Deref<Target: QueryKey> + Sized {
     type Direction: Copy + Not<Output = Self::Direction>;
@@ -95,7 +81,7 @@ pub trait NavigationMut: Navigation {
 #[derive(Copy, Clone, Debug)]
 pub struct Query<'a, K>
 where
-    K: QueryKey,
+    K: QueryKey
 {
     pub context: &'a Graph,
     key: K,
@@ -107,6 +93,13 @@ where
 {
     pub fn new(context: &'a Graph, key: K) -> Self {
         Self { context, key }
+    }
+
+    fn to<Q>(self, key: Q) -> Query<'a, Q>
+    where
+        Q: QueryKey,
+    {
+        Query::new(self.context, key)
     }
 }
 
@@ -130,16 +123,11 @@ where
     }
 }
 
-impl<'a, K> GraphQuery for Query<'a, K>
+impl<'a, K> GraphQuery<'a> for Query<'a, K>
 where
     K: QueryKey,
 {
-    type Query<Q>
-        = Query<'a, Q>
-    where
-        Q: QueryKey;
-
-    fn to<Q>(self, key: Q) -> Self::Query<Q>
+    fn to<Q>(self, key: Q) -> Query<'a, Q>
     where
         Q: QueryKey,
     {
@@ -147,14 +135,6 @@ where
     }
 }
 impl<'a, K> Information for Query<'a, K> where K: QueryKey {}
-
-impl<'a, K> GroupQuery for Query<'a, K>
-where
-    Self: GroupInformation,
-    K: QueryKey,
-    Query<'a, NodeId>: From<Query<'a, K>>,
-{
-}
 
 impl<K> PartialEq<Self> for Query<'_, K>
 where

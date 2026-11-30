@@ -1,7 +1,8 @@
 use crate::key::QueryKey;
+use crate::query::ElementKind;
+use geotm_macros::ValidationError;
 use snafu::Snafu;
 use std::error::Error;
-use std::panic::panic_any;
 
 pub trait ValidationError: Error {}
 
@@ -31,4 +32,12 @@ where
     Transitive { source: KeyedError<K, T> },
     #[snafu(transparent)]
     Invalid { source: V },
+}
+
+#[derive(Debug, Snafu, ValidationError)]
+#[snafu(visibility(pub(crate)))]
+#[snafu(display("Wrong element kind. Expected {expected} but found {found}"))]
+pub struct WrongKindError {
+    expected: ElementKind,
+    found: ElementKind,
 }

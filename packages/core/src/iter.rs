@@ -1,10 +1,11 @@
 use crate::graph::Graph;
 use crate::key::QueryKey;
-use crate::query::{GraphQuery, Navigation, Query};
+use crate::query::{Navigation, Query};
 use std::iter::{Chain, Once};
-use std::ops::Deref;
+use std::marker::PhantomData;
+use std::ops::{Deref, DerefMut};
 
-pub trait IterativeQueryNavigation: GraphQuery + Navigation + Ord {
+pub trait IterativeQueryNavigation: Navigation + Ord {
     fn to_next(self, direction: Self::Direction) -> Option<Self>;
 
     fn to_iter(self, direction: Self::Direction) -> NavIter<Self>
@@ -16,7 +17,7 @@ pub trait IterativeQueryNavigation: GraphQuery + Navigation + Ord {
 }
 impl<T> IterativeQueryNavigation for T
 where
-    T: GraphQuery + Navigation + Ord,
+    T: Navigation + Ord + DerefMut,
 {
     fn to_next(mut self, direction: Self::Direction) -> Option<Self> {
         *self = self.peek(direction)?;
@@ -27,8 +28,7 @@ where
 #[derive(Copy, Clone, Debug)]
 pub struct NavIter<T>
 where
-    T: IterativeQueryNavigation + Copy,
-    T::Target: Sized,
+    T: IterativeQueryNavigation
 {
     current: T,
     direction: T::Direction,
@@ -70,48 +70,57 @@ where
 }
 
 #[derive(Copy, Clone, Debug)]
-pub struct QueryIter<'a, K, Iter>
+pub struct QueryIter<'a, Q, K, Iter>
 where
-    K: QueryKey,
+    Q: QueryKey,
+    K: QueryKey + Into<Q>,
     Iter: Iterator<Item = &'a K>,
 {
     context: &'a Graph,
     inner: Iter,
+    _phantom: PhantomData<Q>,
 }
 
-impl<'a, K, Iter> QueryIter<'a, K, Iter>
+impl<'a, Q, K, Iter> QueryIter<'a, Q, K, Iter>
 where
-    K: QueryKey,
+    Q: QueryKey,
+    K: QueryKey + Into<Q>,
     Iter: Iterator<Item = &'a K>,
 {
     pub fn new(context: &'a Graph, inner: Iter) -> Self {
-        Self { context, inner }
+        Self {
+            context,
+            inner,
+            _phantom: Default::default(),
+        }
     }
 }
 
-impl<'a, K, Iter> Iterator for QueryIter<'a, K, Iter>
+impl<'a, Q, K, Iter> Iterator for QueryIter<'a, Q, K, Iter>
 where
-    K: QueryKey,
+    Q: QueryKey,
+    K: QueryKey + Into<Q>,
     Iter: Iterator<Item = &'a K>,
 {
-    type Item = Query<'a, K>;
+    type Item = Query<'a, Q>;
 
     fn next(&mut self) -> Option<Self::Item> {
         self.inner
             .next()
-            .map(|&item| Query::new(self.context, item))
+            .map(|&item| Query::new(self.context, item.into()))
     }
 }
 
-impl<'a, K, Iter> DoubleEndedIterator for QueryIter<'a, K, Iter>
+impl<'a, Q, K, Iter> DoubleEndedIterator for QueryIter<'a, Q, K, Iter>
 where
-    K: QueryKey,
+    Q: QueryKey,
+    K: QueryKey + Into<Q>,
     Iter: DoubleEndedIterator<Item = &'a K>,
 {
     fn next_back(&mut self) -> Option<Self::Item> {
         self.inner
             .next_back()
-            .map(|&item| Query::new(self.context, item))
+            .map(|&item| Query::new(self.context, item.into()))
     }
 }
 

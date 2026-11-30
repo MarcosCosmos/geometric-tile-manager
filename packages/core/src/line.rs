@@ -3,95 +3,94 @@ use crate::caret::{Caret, CaretQuery};
 use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
-use crate::graph::{Graph, NodeId};
+use crate::graph::Graph;
 use crate::iter::{IterativeQueryNavigation, NavIter, RangeIter};
-use crate::key::{NodeKey, QueryKey};
-use crate::neighbours::NeighbourTiles;
-use crate::node::NodeQuery;
-use crate::query::{
-    ElementInformation, ElementInformation1D, ElementKind, GraphQuery, GroupInformation,
-    Navigation, NavigationMut, Query, Standardisation,
+use crate::key::QueryKey;
+use crate::query::{ElementInformation, ElementInformation1D, ElementKind, GraphQuery,
+    GroupInformation, Navigation, NavigationMut, Query, Standardisation,
 };
 use crate::query_impl;
+use crate::surface::Surface;
+use crate::tile::Tile;
 use geotm_macros::{Encode, QueryKey, ValidationError};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, Index, IndexMut};
+use uuid::Uuid;
+use crate::links::SentinelLinks;
+use crate::node::NodeQuery;
 
 // As in, a line between two parallel Carets.
 // This line may or may not be fully "connected" (without cutting through the interior of any tiles)
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
-#[encode("[{negative_id}..{positive_id}].{side}")]
-pub struct Line<Node = NodeId>
+#[encode("[{negative}..{positive}].{side}")]
+pub struct Line<K = Tile>
 where
-    Node: NodeKey,
+    K: QueryKey,
 {
-    #[serde(bound(deserialize = "Node: NodeKey"))]
-    negative_id: Node,
-    #[serde(bound(deserialize = "Node: NodeKey"))]
-    positive_id: Node,
+    #[serde(bound(deserialize = "K: QueryKey"))]
+    negative: K,
+    #[serde(bound(deserialize = "K: QueryKey"))]
+    positive: K,
     pub side: Cardinal,
 }
 
-impl<Node> Line<Node>
+impl <K> Line<K>
 where
-    Node: NodeKey,
+    K: QueryKey,
 {
-    pub fn new(negative_id: Node, positive_id: Node, side: Cardinal) -> Self {
+    pub fn new(negative: K, positive: K, side: Cardinal) -> Self {
         Self {
-            negative_id,
-            positive_id,
+            negative,
+            positive,
             side,
         }
     }
 }
 
-impl<Node> Index<Sign> for Line<Node>
+impl<K> Index<Sign> for Line<K>
 where
-    Node: NodeKey,
+    K: QueryKey,
 {
-    type Output = Node;
+    type Output = K;
 
     fn index(&self, index: Sign) -> &Self::Output {
         match index {
-            Negative => &self.negative_id,
-            Positive => &self.positive_id,
+            Negative => &self.negative,
+            Positive => &self.positive,
         }
     }
 }
 
-impl<Node> IndexMut<Sign> for Line<Node>
+impl<N> IndexMut<Sign> for Line<N>
 where
-    Node: NodeKey,
+    N: QueryKey,
 {
     fn index_mut(&mut self, index: Sign) -> &mut Self::Output {
         match index {
-            Negative => &mut self.negative_id,
-            Positive => &mut self.positive_id,
+            Negative => &mut self.negative,
+            Positive => &mut self.positive,
         }
     }
 }
 
-impl<Node> From<Caret<Node>> for Line<Node>
-where
-    Node: NodeKey,
-{
-    fn from(value: Caret<Node>) -> Self {
-        Self::new(value.id, value.id, value.side)
+impl <K> From<Caret<K>> for Line<K> where K: QueryKey +{
+    fn from(value: Caret<K>) -> Self {
+        Self::new(value.node, value.node, value.side)
     }
 }
 
-query_impl! { From<Caret> for Line }
+query_impl! { From<Caret<Tile>> for Line }
 
-pub trait LineQuery:
+pub trait LineQuery<'a>:
     Deref<Target = Line>
     + ElementInformation1D
     + IterativeQueryNavigation
     + Navigation<Direction = Sign>
 {
-    fn to_end(self, sign: Sign) -> Self::Query<Caret>;
+    fn to_end(self, sign: Sign) -> Query<'a, Caret<Tile>>;
 
     /// Opposable as in is facing towards an opposing line.
     /// That is, a line with the same axis-bounds, on the inverse side of the opposing tile(s).
@@ -100,33 +99,32 @@ pub trait LineQuery:
     fn to_opposing(self) -> Option<Self>;
 
     /// a special case of to opposing that obtains the sentinel side of the containing surface is this line is touching it.
-    fn to_sentinel(self) -> Option<Self>;
+    fn to_sentinel(self) -> Option<Query<'a, Caret<Surface>>>;
 
     /// This method finds the line that includes at least one of the existing ends but where both ends have the same `bounds().side_location`, if any exists.
     /// It will use given sign to choose which direction to scan towards.
     fn to_straightened(self, direction: Sign) -> Option<Self>;
 
-    fn to_area<F>(self, f: F) -> Option<Self::Query<Area>>
+    fn to_area<F>(self, f: F) -> Option<Query<'a, Area>>
     where
         F: FnOnce(NavIter<Query<Line>>) -> Option<Query<Line>>;
 }
 
-pub trait LineNavigationMut: NavigationMut + Deref<Target = Line> {
+pub trait LineNavigationMut: NavigationMut + Deref<Target = Line>
+{
     fn set_side(&mut self, side: Cardinal);
-    fn set_nodes(&mut self, negative_id: NodeId, positive_id: NodeId);
+    fn set_nodes(&mut self, negative: Uuid, positive: Uuid);
 }
 
-impl ElementInformation for Query<'_, Line> {
+impl ElementInformation for Query<'_, Line>
+{
     fn kind(&self) -> ElementKind {
-        match (self.to_end(Negative).kind(), self.to_end(Positive).kind()) {
-            (ElementKind::Tile, ElementKind::Tile) => ElementKind::Tile,
-            (ElementKind::Surface, ElementKind::Surface) => ElementKind::Surface,
-            _ => ElementKind::Mixed,
-        }
+        ElementKind::Tile
     }
 }
 
-impl ElementInformation1D for Query<'_, Line> {
+impl ElementInformation1D for Query<'_, Line>
+{
     fn bounds(&self) -> LineBounds {
         let neg_bounds = self.to_end(Negative).bounds();
         let pos_bounds = self.to_end(Positive).bounds();
@@ -141,14 +139,13 @@ impl ElementInformation1D for Query<'_, Line> {
     }
 }
 
-impl<'a> GroupInformation for Query<'a, Line> {
+impl GroupInformation for Query<'_, Line>
+{
     fn is_connected(&self) -> bool {
-        Query::<NodeId>::try_from(*self).is_ok()
-            || self
-                .to_end(Negative)
-                .to_iter(Positive)
-                .inclusive()
-                .any(|n| n.id == self.negative_id)
+        self.to_end(Negative)
+            .to_iter(Positive)
+            .inclusive()
+            .any(|n| n.node == self.negative)
     }
 }
 
@@ -161,16 +158,17 @@ pub enum LineError {
     WrongOrder,
 }
 
-impl<'a> Standardisation for Query<'a, Line> {
+impl Standardisation for Query<'_, Line>
+{
     type Error = LineError;
 
     fn to_normalized(mut self) -> Self {
         if self.to_end(Negative).bounds().side_location
             > self.to_end(Positive).bounds().side_location
         {
-            let tmp = self.positive_id;
-            self.positive_id = self.negative_id;
-            self.negative_id = tmp;
+            let tmp = self.positive;
+            self.positive = self.negative;
+            self.negative = tmp;
         }
         self
     }
@@ -178,11 +176,9 @@ impl<'a> Standardisation for Query<'a, Line> {
     /// checks and gaurantees that the ends of the line are arranged in normalised (Negative < Positive) order along the axis between them.
     /// note that this can result in them being converted into a line over a single caret if one subsumes the other
     fn to_validated(self) -> Result<Self, LineError> {
-        let neg = self.to_end(Negative);
-        let pos = self.to_end(Positive);
-        if Query::<NodeId>::from(neg).to_surface().deref()
-            != Query::<NodeId>::from(pos).to_surface().deref()
-        {
+        let neg = self.to_end(Negative).to_node();
+        let pos = self.to_end(Positive).to_node();
+        if Query::<Surface>::from(neg).deref() != Query::<Surface>::from(pos).deref() {
             Err(LineError::MultipleSurfaces)
         } else if self.to_end(Negative).bounds().side_location
             > self.to_end(Positive).bounds().side_location
@@ -194,8 +190,9 @@ impl<'a> Standardisation for Query<'a, Line> {
     }
 }
 
-impl<'a> LineQuery for Query<'a, Line> {
-    fn to_end(self, sign: Sign) -> Self::Query<Caret> {
+impl<'a> LineQuery<'a> for Query<'a, Line>
+{
+    fn to_end(self, sign: Sign) -> Query<'a, Caret<Tile>> {
         self.to(Caret::new(self[sign], self.side))
     }
 
@@ -208,21 +205,21 @@ impl<'a> LineQuery for Query<'a, Line> {
             .to_iter(Negative)
             .inclusive()
             .find(|&caret| {
-                self.to(Caret::new(caret.id, cross_neg))
+                self.to(Caret::new(caret.node, cross_neg))
                     .peek(self.side.sign)
                     .is_some()
             })?
-            .id;
+            .node;
         self[Positive] = self
             .to_end(Positive)
             .to_iter(Positive)
             .inclusive()
             .find(|&caret| {
-                self.to(Caret::new(caret.id, cross_pos))
+                self.to(Caret::new(caret.node, cross_pos))
                     .peek(self.side.sign)
                     .is_some()
             })?
-            .id;
+            .node;
         Some(self)
     }
 
@@ -232,23 +229,24 @@ impl<'a> LineQuery for Query<'a, Line> {
             self.to(Line::new(
                 self.to(Caret::new(self[Negative], cross_neg))
                     .to_next(self.side.sign)?
-                    .id,
+                    .node,
                 self.to(Caret::new(self[Positive], cross_pos))
                     .to_next(self.side.sign)?
-                    .id,
+                    .node,
                 self.side,
             )),
         )
     }
 
-    fn to_sentinel(mut self) -> Option<Self> {
-        let surface = self.to_end(Negative).to_node().to_surface();
-        let surface_side = surface.to_side(self.side);
-        if Query::<NeighbourTiles>::from(surface_side)
-            .into_iter()
-            .any(|node| *node == self[Negative])
+    fn to_sentinel(mut self) -> Option<Query<'a, Caret<Surface>>> {
+        let surface = Query::<Surface>::from(self.to_end(Negative).to_node());
+        let sentinel = surface.to_side(self.side);
+        if self.kind() == ElementKind::Surface
+            || Query::<SentinelLinks>::from(sentinel)
+                .into_iter()
+                .any(|node| node.as_ref() == self[Negative].as_ref())
         {
-            Some(surface_side.into())
+            Some(sentinel)
         } else {
             None
         }
@@ -269,7 +267,7 @@ impl<'a> LineQuery for Query<'a, Line> {
                     .to_iter(direction)
                     .find(|caret| caret.bounds().side_location == pos_location) =>
             {
-                self[Negative] = neg_target.id;
+                self[Negative] = neg_target.node;
                 Some(self)
             }
             (Negative, Ordering::Less) | (Positive, Ordering::Greater)
@@ -277,14 +275,14 @@ impl<'a> LineQuery for Query<'a, Line> {
                     .to_iter(direction)
                     .find(|caret| caret.bounds().side_location == neg_location) =>
             {
-                self[Positive] = pos_target.id;
+                self[Positive] = pos_target.node;
                 Some(self)
             }
             _ => None,
         }
     }
 
-    fn to_area<F>(self, f: F) -> Option<Self::Query<Area>>
+    fn to_area<F>(self, f: F) -> Option<Query<'a, Area>>
     where
         F: FnOnce(NavIter<Query<Line>>) -> Option<Query<Line>>,
     {
@@ -294,7 +292,8 @@ impl<'a> LineQuery for Query<'a, Line> {
     }
 }
 
-impl Ord for Query<'_, Line> {
+impl Ord for Query<'_, Line>
+{
     fn cmp(&self, other: &Self) -> Ordering {
         self.bounds()
             .side_location
@@ -304,7 +303,8 @@ impl Ord for Query<'_, Line> {
 
 /// For `Line` queries, navigation is among 'siblings' occupying the same row/column area:
 /// - A group of 'sibling' lines must all be parallel, with the same axis bounds, and there must be perpendiclar lines at those bounds consisting entirely of collinear carets.
-impl Navigation for Query<'_, Line> {
+impl Navigation for Query<'_, Line>
+{
     type Direction = Sign;
 
     fn peek(&self, direction: Self::Direction) -> Option<Line> {
@@ -327,22 +327,22 @@ impl Navigation for Query<'_, Line> {
                         .to_iter(direction);
                     if let (Some(next_neg), Some(next_pos)) = (neg_iter.next(), pos_iter.next()) {
                         if self.side.sign == direction && self.is_connected() {
-                            let candidate = Line::new(next_neg.id, next_pos.id, !self.side);
+                            let candidate = Line::new(next_neg.node, next_pos.node, !self.side);
                             assert!(self.to(candidate).is_connected());
                             Some(candidate)
                         } else {
-                            let mut neg = self.to(Caret::new(next_neg.id, target_side));
-                            let mut pos = self.to(Caret::new(next_pos.id, target_side));
+                            let mut neg = self.to(Caret::new(next_neg.node, target_side));
+                            let mut pos = self.to(Caret::new(next_pos.node, target_side));
                             let mut neg_location;
                             let mut pos_location;
                             loop {
-                                let candidate = self.to(Line::new(neg.id, pos.id, target_side));
+                                let candidate = self.to(Line::new(neg.node, pos.node, target_side));
                                 if !candidate.is_connected()
                                     && let (Some(next_neg), Some(next_pos)) =
                                         (neg_iter.next(), pos_iter.next())
                                 {
-                                    neg.id = next_neg.id;
-                                    pos.id = next_pos.id;
+                                    neg.node = next_neg.node;
+                                    pos.node = next_pos.node;
 
                                     neg_location = neg.bounds().side_location;
                                     pos_location = pos.bounds().side_location;
@@ -356,14 +356,14 @@ impl Navigation for Query<'_, Line> {
                                         | (Positive, Ordering::Less)
                                             if let Some(next_neg) = neg_iter.next() =>
                                         {
-                                            neg.id = next_neg.id;
+                                            neg.node = next_neg.node;
                                             neg_location = neg.bounds().side_location;
                                         }
                                         (Negative, Ordering::Less)
                                         | (Positive, Ordering::Greater)
                                             if let Some(next_pos) = pos_iter.next() =>
                                         {
-                                            pos.id = next_pos.id;
+                                            pos.node = next_pos.node;
                                             pos_location = self.bounds().side_location;
                                         }
                                         _ => break,
@@ -381,8 +381,9 @@ impl Navigation for Query<'_, Line> {
     }
 }
 
-impl IntoIterator for Query<'_, Line> {
-    type Item = <Self as GraphQuery>::Query<Caret>;
+impl<'a> IntoIterator for Query<'a, Line>
+{
+    type Item = Query<'a, Caret<Tile>>;
     type IntoIter = RangeIter<Self::Item>;
 
     fn into_iter(self) -> Self::IntoIter {
@@ -391,19 +392,16 @@ impl IntoIterator for Query<'_, Line> {
     }
 }
 
-impl<Node> QueryContext<Line<Node>> for Graph
-where
-    Graph: QueryContext<Node, OutKey = NodeId>,
-    Node: NodeKey,
+impl QueryContext<Line> for Graph
 {
-    type OutKey = Line;
+    type OutKey = Line<<Self as QueryContext<Tile>>::OutKey>;
 
-    type ErrorDetail = QueryError<Node, <Self as QueryContext<Node>>::ErrorDetail, LineError>;
+    type ErrorDetail = QueryError<Tile, <Self as QueryContext<Tile>>::ErrorDetail, LineError>;
 
     fn resolve(
         &self,
-        key: Line<Node>,
-    ) -> Result<Query<'_, Self::OutKey>, KeyedError<Line<Node>, Self::ErrorDetail>> {
+        key: Line,
+    ) -> Result<Query<'_, Self::OutKey>, KeyedError<Line, Self::ErrorDetail>> {
         (|| {
             Ok(Query::new(
                 self,

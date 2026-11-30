@@ -6,13 +6,12 @@ use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, Axis, AxisBounds, Cardinal, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign,
-    WEST,
 };
-use crate::graph::{Graph, NodeId};
+use crate::graph::Graph;
 use crate::iter::IterativeQueryNavigation;
 use crate::key::QueryKey;
 use crate::line::LineQuery;
-use crate::node::NodeQuery;
+use crate::node::Node;
 use crate::query::{
     ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GraphQuery,
     GroupInformation, Information, Query, Standardisation,
@@ -200,13 +199,14 @@ pub trait TransformInformation: Information + ElementInformation2D {
 }
 
 #[derive(Debug, Snafu, ValidationError)]
+#[snafu(visibility(pub (crate)))]
 pub enum TransformError {
     /// The area to transform is not cleanly connected! To be transformable, all sides of the area must be a straight line of parallel tiles.
     NotConnected,
     /// The requested bounds is malformed (the negative end lies after the positive end).
     InvertedBounds,
     /// Selected a surface when it was non-empty.
-    InvalidTarget,
+    UnnecessarySentinel,
     /// Unable to transform the surrounding area to satisfy the requested bounds
     IncompatibleSurroundings,
     // There is insufficient space available for the requested size
@@ -332,43 +332,44 @@ impl RawCommandExecutor<Transform> for Graph {
     type Response = ();
 
     fn execute(&mut self, command: Transform) -> Self::Response {
-        if let Ok(node) = NodeId::try_from(command.target) {
-            self.transform_node(node, command.axis, command.intended_bounds, Positive);
+        if let Ok(node) = Node::try_from(command.target) {
+            self.transform_node(node.0, command.axis, command.intended_bounds, Positive);
         } else {
+
+            let surrounding_area = if let Some(surroundings) = Query::new(self, command).surroundings() // todo: get surroundings isn't working here.
+            {
+                if let Some(negative_area) = surroundings.part(Negative) {
+                    let area = Query::new(self, negative_area.area());
+                    let mut new_bounds = area.bounds()[command.axis];
+                    new_bounds[Positive] = command.intended_bounds[Negative] - 1;
+                    let _side_line = *area.to_side(Cardinal::new(command.axis, Positive));
+                    self.transform_area(negative_area, new_bounds, Negative);
+                }
+                if let Some(positive_area) = surroundings.part(Negative) {
+                    let area = Query::new(self, positive_area.area());
+                    let mut new_bounds = area.bounds()[command.axis];
+                    new_bounds[Positive] = command.intended_bounds[Positive] + 1;
+                    let _side_line = *area.to_side(Cardinal::new(command.axis, Negative));
+                    self.transform_area(positive_area, new_bounds, Positive);
+                }
+                surroundings.area()
+            } else {
+                command.target //todo: we need an area that spans
+            };
+
             self.transform_area(
                 &Query::new(self, command.target).to_segmented(command.axis),
                 command.intended_bounds,
                 Positive,
             );
+            let cross_neg =
+                *Query::new(self, surrounding_area).to_side(Cardinal::new(!command.axis, Negative));
+
+            let cross_pos =
+                *Query::new(self, surrounding_area).to_side(Cardinal::new(!command.axis, Positive));
+            self.update_connections(cross_neg);
+            self.update_connections(cross_pos);
         }
 
-        let surrounding_area = if let Some(surroundings) = Query::new(self, command).surroundings()
-        {
-            if let Some(negative_area) = surroundings.part(Negative) {
-                let area = Query::new(self, negative_area.area());
-                let mut new_bounds = area.bounds()[command.axis];
-                new_bounds[Positive] = command.intended_bounds[Negative] - 1;
-                let _side_line = *area.to_side(Cardinal::new(command.axis, Positive));
-                self.transform_area(negative_area, new_bounds, Negative);
-            }
-            if let Some(positive_area) = surroundings.part(Negative) {
-                let area = Query::new(self, positive_area.area());
-                let mut new_bounds = area.bounds()[command.axis];
-                new_bounds[Positive] = command.intended_bounds[Positive] + 1;
-                let _side_line = *area.to_side(Cardinal::new(command.axis, Negative));
-                self.transform_area(positive_area, new_bounds, Positive);
-            }
-            surroundings.area()
-        } else {
-            command.target
-        };
-
-        let cross_neg =
-            *Query::new(self, surrounding_area).to_side(Cardinal::new(!command.axis, Negative));
-
-        let cross_pos =
-            *Query::new(self, surrounding_area).to_side(Cardinal::new(!command.axis, Positive));
-        self.update_connections(cross_neg);
-        self.update_connections(cross_pos);
     }
 }

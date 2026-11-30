@@ -5,24 +5,17 @@ use egui::{Color32, Rangef, Sense, StrokeKind};
 use geotm_core::command::add_surface::AddSurface;
 use geotm_core::command::add_tile::AddTile;
 use geotm_core::command::{CommandExecutor, RawCommandExecutor};
-use geotm_core::context::QueryContext;
-use geotm_core::error::KeyedError;
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::Sign::{Negative, Positive};
-use geotm_core::geometry::{AreaBounds, AxisBounds, EAST, NORTH, SOUTH, WEST};
+use geotm_core::geometry::{AreaBounds, AxisBounds, EAST, NORTH, WEST};
 use geotm_core::graph::Graph;
-use geotm_core::iter::IterativeQueryNavigation;
-use geotm_core::line::Line;
-use geotm_core::neighbours::NeighbourTiles;
-use geotm_core::node;
-use geotm_core::node::NodeQuery;
-use geotm_core::query::{
-    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, Query,
-};
+use geotm_core::query::{ElementInformation, ElementInformation2D, ElementKind, Query};
 use geotm_util::focus::FocusState;
-use itertools::Itertools;
 use serde::{Deserialize, Serialize};
-use snafu::Report;
+use geotm_core::command::transform::TransformInformation;
+use geotm_core::context::QueryContext;
+use geotm_core::node::NodeQuery;
+use geotm_core::surface::SentinelQuery;
 
 pub mod test;
 
@@ -39,15 +32,12 @@ impl Playground {
         // Use the cc.gl (a glow::Context) to create graphics shaders and buffers that you can use
         // for e.g. egui::PaintCallback.
         let mut result = Self::default();
-        let surface_id = result.graph.execute(AddSurface(AreaBounds::new(
+        let surface = result.graph.execute(AddSurface(AreaBounds::new(
             AxisBounds::new(50, 450),
             AxisBounds::new(50, 450),
         )));
-        let surface = Query::new(&result.graph, surface_id);
-        let surface_bounds = surface.bounds();
-        let west_side = *surface.to_side(WEST);
-        let east_side = *surface.to_side(EAST);
-        let north_side = *surface.to_side(NORTH);
+        let surface_bounds = Query::new(&result.graph, surface).bounds();
+        let west_side = *Query::new(&result.graph, surface).to_side(WEST);
         result
             .graph
             .try_execute(AddTile {
@@ -56,7 +46,14 @@ impl Playground {
             })
             .unwrap();
 
+
+        let east_side = *Query::new(&result.graph, surface).to_side(EAST).to_interior().unwrap();
+
         println!("{:#?}", result.graph);
+        println!("{:#?}", result.graph.resolve(AddTile {
+            destination: east_side,
+            intended_bounds: AxisBounds::new(100, 450),
+        }).unwrap().surroundings());
         result
             .graph
             .try_execute(AddTile {
@@ -73,8 +70,10 @@ impl Playground {
         //         intended_bounds: AxisBounds::new(300, 450),
         //     })
         //     .unwrap();
-        // result
-        // .graph
+        // println!("{:#?}", result.graph);
+
+        // let east_side = *Query::new(&result.graph, surface).to_side(EAST).to_interior().unwrap();/
+        // result.graph
         // .try_execute(AddTile {
         //     destination: north_side,
         //     intended_bounds: AxisBounds::new(50, 150),

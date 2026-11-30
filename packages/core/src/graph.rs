@@ -1,54 +1,30 @@
-use crate::area::{Area, AreaQuery};
-use crate::caret::Caret;
+use crate::area::AreaQuery;
+use crate::caret::{Caret, CaretQuery};
 use crate::command::transform::SegmentedArea;
-use crate::context::QueryContext;
-use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::{
     AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*,
 };
-use crate::iter::{IterativeQueryNavigation, QueryIter};
-use crate::key::NodeKey;
+use crate::iter::QueryIter;
 use crate::key::QueryKey;
-use crate::line::{Line, LineQuery};
-use crate::neighbours::{NeighbourSurfaces, NeighbourTiles, NeighbourhoodQuery};
-use crate::node::{NodeNotFound, NodeQuery};
-use crate::query::{
-    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation,
-    Query,
-};
-use geotm_macros::{Encode, NodeKey, QueryKey};
-use itertools::Itertools;
+use crate::line::Line;
+use crate::links::{LinkQuery, Neighbours, SentinelLinks};
+use crate::node::{CanonNode, Node, NodeQuery};
+use crate::query::{ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GraphQuery, GroupInformation, Query};
+use crate::surface::{Surface, SurfaceQuery};
+use crate::tile::Tile;
 use serde::{Deserialize, Serialize};
-use snafu::ResultExt;
 use std::collections::HashMap;
 use std::collections::hash_map::Keys;
-use std::fmt::{Debug, Display, Formatter, write};
-use std::hash::Hash;
-use std::ops::{Index, IndexMut};
+use std::fmt::Debug;
+use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
-
-#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, QueryKey, NodeKey, Encode)]
-#[encode("{}")]
-pub struct NodeId(Uuid);
-
-impl NodeId {
-    pub(crate) fn new() -> Self {
-        Self(Uuid::new_v4())
-    }
-}
-
-impl From<NodeId> for Uuid {
-    fn from(val: NodeId) -> Self {
-        val.0
-    }
-}
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct NeighbourhoodGroup {
-    north: Vec<NodeId>,
-    south: Vec<NodeId>,
-    east: Vec<NodeId>,
-    west: Vec<NodeId>,
+    north: Vec<Uuid>,
+    south: Vec<Uuid>,
+    east: Vec<Uuid>,
+    west: Vec<Uuid>,
 }
 
 /// Notes:
@@ -57,18 +33,19 @@ pub(crate) struct NeighbourhoodGroup {
 /// - Storing tiles seperately from neighboy
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Graph {
-    pub(crate) bounds: HashMap<NodeId, AreaBounds>,
-    pub(crate) containing_surfaces: HashMap<NodeId, NodeId>,
-    /// Note: each surface has an entry in its own interior neighbourhood.
-    /// The meaning of direction is semi-inverted in that the surface's edges face inwards not outwards, but directionality is otherwise the same.
-    /// E.g. the eastern neighbourhood of a surface faces inwardly east from the western side, whereas a normal tile would face outwardly east from the eastern side.
-    pub(crate) tile_neighbourhoods: HashMap<NodeId, NeighbourhoodGroup>,
+    pub(crate) bounds: HashMap<Uuid, AreaBounds>,
+    pub(crate) containing_surfaces: HashMap<Uuid, Uuid>,
+    pub(crate) tile_neighbourhoods: HashMap<Uuid, NeighbourhoodGroup>,
     /// inter_surface_neighbours are the neighbourhoods between surfaces, and therefore face outwards.
-    pub(crate) surface_neighbourhoods: HashMap<NodeId, NeighbourhoodGroup>,
+    pub(crate) surface_neighbourhoods: HashMap<Uuid, NeighbourhoodGroup>,
+
+    /// these are the connections from a surface to its interior tiles. Unlike other neighbourhoods these links are strictly one way: from the surface to the outermost tiles.
+    /// this provides type differentiation to help mitigate bugs/confusion between normal tile connections and the outer edge. In general, e.g. due to gaps, we can't rely on the reachabilty through e.g. normal caret peek so on the whole it causes more harm than good to mingle them.
+    pub(crate) sentinel_neighbourhoods: HashMap<Uuid, NeighbourhoodGroup>,
 }
 
 impl Index<Cardinal> for NeighbourhoodGroup {
-    type Output = Vec<NodeId>;
+    type Output = Vec<Uuid>;
     fn index(&self, index: Cardinal) -> &Self::Output {
         match index {
             Cardinal {
@@ -92,7 +69,7 @@ impl Index<Cardinal> for NeighbourhoodGroup {
 }
 
 impl IndexMut<Cardinal> for NeighbourhoodGroup {
-    fn index_mut(&mut self, index: Cardinal) -> &mut Vec<NodeId> {
+    fn index_mut(&mut self, index: Cardinal) -> &mut Vec<Uuid> {
         match index {
             Cardinal {
                 axis: Vertical,
@@ -128,16 +105,16 @@ impl Graph {
     /// low-level resizing is always done with one side fixed in place (only the non-anchored side actually moves)
     pub(crate) fn transform_node(
         &mut self,
-        node_id: NodeId,
+        node_id: Uuid,
         axis: Axis,
         new_bounds: AxisBounds,
         packing_tiebreaker: Sign,
     ) {
         self.bounds.get_mut(&node_id).unwrap()[axis] = new_bounds;
-        let node = Query::new(self, node_id);
-        if node.kind() == ElementKind::Surface {
+        let node = Query::new(self, Node(node_id));
+        if node.kind() == ElementKind::Surface && let Some(interior) = Query::<Surface>::from(node).to_interior() {
             self.transform_area(
-                &node.to_interior().unwrap().to_segmented(axis),
+                &interior.to_segmented(axis),
                 new_bounds,
                 packing_tiebreaker,
             );
@@ -150,8 +127,8 @@ impl Graph {
         new_bounds: AxisBounds,
         packing_tiebreaker: Sign,
     ) {
-        if let Ok(node) = NodeId::try_from(container.area()) {
-            self.transform_node(node, container.axis, new_bounds, packing_tiebreaker);
+        if let Ok(node) = Node::try_from(container.area()) {
+            self.transform_node(node.0, container.axis, new_bounds, packing_tiebreaker);
             return;
         }
 
@@ -242,60 +219,70 @@ impl Graph {
         }
     }
 
-    fn find_insertion_index<T>(&self, destination: T, target: NodeId) -> Option<usize>
+    fn find_insertion_index<'a, N>(&'a self, destination: &'a [Uuid], target: Caret<N>) -> Option<usize>
     where
-        T: QueryKey + Into<Caret>,
-        for<'a> Query<'a, T>: IntoIterator<Item = Query<'a, NodeId>>,
-        for<'a> Query<'a, Caret>: Ord + PartialOrd,
+        N: CanonNode + AsRef<Uuid> + From<Uuid>,
+        Query<'a, Caret<N>>: CaretQuery<'a, N> + Deref<Target=Caret<N>>
     {
-        let side = Into::<Caret>::into(destination).side;
-        let destination = Query::new(self, destination);
-        if !destination.into_iter().any(|node| *node == target) {
-            let target = Query::new(self, Caret::new(target, side));
+        if !destination.into_iter().any(|id| id == target.node.as_ref()) {
+            let target = Query::new(self, target);
             Some(
                 destination
                     .into_iter()
-                    .position(|sib| sib.to_side(target.side) <= target)
-                    .unwrap_or(0),
+                    .position(|sib| Query::new(self, Caret::new(N::from(*sib), target.side)) < target)
+                    .unwrap_or(destination.len()),
             )
         } else {
             None
         }
     }
 
-    fn link<T>(&mut self, a: T, b: T)
+    fn link<N>(&mut self, a: Caret<N>, b: Caret<N>)
     where
-        T: QueryKey + Into<Caret>,
-        for<'a> Query<'a, T>: IntoIterator<Item = Query<'a, NodeId>>,
-        for<'a> Query<'a, Caret>: Ord + PartialOrd,
-        Self: NeighbourIndexMut<T>,
+        N: CanonNode,
+        for<'a> Query<'a, Neighbours<N>>: LinkQuery<'a>,
+        Self: NeighbourIndexMut<Neighbours<N>>,
     {
-        let a_id = a.into().id;
-        let b_id = b.into().id;
+        debug_assert_ne!(a.node, b.node);
 
-        debug_assert_ne!(a_id, b_id);
-
-        if let Some(index) = self.find_insertion_index(a, b_id) {
-            self.neighbours_mut(a).insert(index, b_id);
+        if let Some(index) = self.find_insertion_index(Query::new(self, Neighbours(a)).items(), b) {
+            self.neighbours_mut(Neighbours(a)).insert(index, b.node.into());
         }
 
-        if let Some(index) = self.find_insertion_index(b, a_id) {
-            self.neighbours_mut(b).insert(index, a_id);
+        if let Some(index) = self.find_insertion_index(Query::new(self, Neighbours(b)).items(), a) {
+            self.neighbours_mut(Neighbours(b)).insert(index, a.node.into());
         }
     }
 
-    fn unlink<T>(&mut self, a: T, b: T)
+    fn unlink<N>(&mut self, a:Caret<N>, b: Caret<N>)
     where
-        T: QueryKey + Into<Caret>,
-        for<'a> Query<'a, T>: NeighbourhoodQuery,
-        Self: NeighbourIndexMut<T>,
+        N: CanonNode,
+        Self: NeighbourIndexMut<Neighbours<N>>,
     {
-        debug_assert_ne!(a.into().id, b.into().id);
-        self.neighbours_mut(a).retain(|id| id != &b.into().id);
-        self.neighbours_mut(b).retain(|id| id != &a.into().id)
+        debug_assert_ne!(a.node.as_ref(), b.node.as_ref());
+        self.neighbours_mut(Neighbours(a)).retain(|id| id != b.node.as_ref());
+        self.neighbours_mut(Neighbours(b)).retain(|id| id != a.node.as_ref());
     }
 
-    pub(crate) fn replace_connections(&mut self, target: Line, replacement: Line) {
+    pub(crate) fn replace_sentinels(&mut self, sentinel: Caret<Surface>, replacement: Line) {
+        let mut replacements: Vec<Uuid> = Query::new(self, replacement).into_iter().map(|caret| caret.node.0).collect();
+        let links = self.neighbours_mut(SentinelLinks(sentinel));
+        std::mem::swap(links, &mut replacements);
+    }
+
+    pub(crate) fn link_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
+        let key = SentinelLinks(sentinel);
+        let mut target = Caret::new(target, sentinel.side);
+        if let Some(index) = self.find_insertion_index(Query::new(self, key).items(), target) {
+            self.neighbours_mut(key).insert(index, target.node.into());
+        }
+    }
+
+    pub(crate) fn unlink_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
+        self.neighbours_mut(SentinelLinks(sentinel)).retain(|id| id != target.as_ref());
+    }
+
+    pub(crate) fn replace_neighbours(&mut self, target: Line, replacement: Line) {
         debug_assert!(Query::new(self, target).is_connected());
         debug_assert!(Query::new(self, replacement).is_connected());
         let target = Query::new(self, target);
@@ -305,7 +292,7 @@ impl Graph {
         let opposites: Vec<_> = targets
             .iter()
             .flat_map(|&caret| {
-                Query::new(self, NeighbourTiles(caret))
+                Query::new(self, Neighbours(caret))
                     .into_iter()
                     .map(|query| *query)
             })
@@ -320,11 +307,7 @@ impl Graph {
         };
 
         // sentinels are special and connect on the same side as where they are located.
-        let opposing_side = if target.kind() == ElementKind::Surface  || opposites.iter().any(|node| Query::new(self, *node).kind() == ElementKind::Surface) {
-            target.side
-        } else {
-            !target.side
-        };
+        let opposing_side = !target.side;
 
         let target = *target;
 
@@ -339,7 +322,7 @@ impl Graph {
                 match full_replacement_bounds.alignment(&opposing_bounds) {
                     BoundsAlignment::Before | BoundsAlignment::After => {}
                     _ => {
-                        self.unlink(NeighbourTiles(target_caret), NeighbourTiles(opposing_caret));
+                        self.unlink(target_caret, opposing_caret);
                     }
                 }
             }
@@ -357,8 +340,8 @@ impl Graph {
                         BoundsAlignment::Before | BoundsAlignment::After => {}
                         _ => {
                             self.link(
-                                NeighbourTiles(original_caret),
-                                NeighbourTiles(replacement_caret),
+                                original_caret,
+                                replacement_caret,
                             );
                         }
                     }
@@ -375,13 +358,11 @@ impl Graph {
         let opposites: Vec<_> = targets
             .iter()
             .flat_map(|&caret| {
-                Query::new(self, NeighbourTiles(caret))
+                Query::new(self, Neighbours(caret))
                     .into_iter()
                     .map(|query| *query)
             })
             .collect();
-
-
 
         println!("source: {:?}", *target);
 
@@ -389,38 +370,31 @@ impl Graph {
         println!("op: {:?}", opposites);
 
         // sentinels are special and connect on the same side as where they are located.
-        let opposing_side = if target.kind() == ElementKind::Surface  || opposites.iter().any(|node| Query::new(self, *node).kind() == ElementKind::Surface) {
-            target.side
-        } else {
-            !target.side
-        };
+        let opposing_side = !target.side;
 
         for target_caret in targets {
             let target_bounds = Query::new(self, target_caret).bounds().axis_bounds;
             for &opposing_id in &opposites {
                 let opposing_caret = Caret::new(opposing_id, opposing_side);
                 let opposing_bounds = Query::new(self, opposing_caret).bounds().axis_bounds;
-                match target_bounds.alignment(&opposing_bounds) {
-                    BoundsAlignment::Before | BoundsAlignment::After => {
-                        self.unlink(NeighbourTiles(target_caret), NeighbourTiles(opposing_caret));
-                    }
-                    _ => {
-                        self.link(NeighbourTiles(target_caret), NeighbourTiles(opposing_caret));
-                    }
+                self.unlink(target_caret, opposing_caret);
+                if !matches!(target_bounds.alignment(&opposing_bounds), BoundsAlignment::Before | BoundsAlignment::After)
+                {
+                    self.link(target_caret, opposing_caret);
                 }
             }
         }
     }
 
-    pub fn iter(&self) -> QueryIter<NodeId, Keys<NodeId, AreaBounds>> {
+    pub fn iter(&self) -> QueryIter<Node, Uuid, Keys<Uuid, AreaBounds>> {
         QueryIter::new(self, self.bounds.keys())
     }
 }
 
 impl<'a> IntoIterator for &'a Graph {
-    type Item = Query<'a, NodeId>;
+    type Item = Query<'a, Node>;
     /// Note: The type of the inner iter should not be considered stable information
-    type IntoIter = QueryIter<'a, NodeId, Keys<'a, NodeId, AreaBounds>>;
+    type IntoIter = QueryIter<'a, Node, Uuid, Keys<'a, Uuid, AreaBounds>>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
@@ -431,53 +405,25 @@ impl<'a> IntoIterator for &'a Graph {
 /// Don't want to make it public because I don't want to expose the implementation details of the graph other than through queries.
 trait NeighbourIndexMut<Idx>
 where
-    Idx: QueryKey + Into<Caret>,
+    Idx: QueryKey
 {
-    fn neighbours_mut(&mut self, index: Idx) -> &mut Vec<NodeId>;
+    fn neighbours_mut(&mut self, index: Idx) -> &mut Vec<Uuid>;
 }
 
-impl NeighbourIndexMut<NeighbourTiles> for Graph {
-    fn neighbours_mut(&mut self, index: NeighbourTiles) -> &mut Vec<NodeId> {
-        let mut caret: Caret = index.into();
-        &mut self.tile_neighbourhoods.get_mut(&caret.id).unwrap()[caret.side]
+impl NeighbourIndexMut<Neighbours<Tile>> for Graph {
+    fn neighbours_mut(&mut self, index: Neighbours<Tile>) -> &mut Vec<Uuid> {
+        &mut self.tile_neighbourhoods.get_mut(index.0.node.as_ref()).unwrap()[index.0.side]
     }
 }
 
-impl NeighbourIndexMut<NeighbourSurfaces> for Graph {
-    fn neighbours_mut(&mut self, index: NeighbourSurfaces) -> &mut Vec<NodeId> {
-        let caret: Caret = index.into();
-        &mut self.surface_neighbourhoods.get_mut(&caret.id).unwrap()[caret.side]
+impl NeighbourIndexMut<Neighbours<Surface>> for Graph {
+    fn neighbours_mut(&mut self, index: Neighbours<Surface>) -> &mut Vec<Uuid> {
+        &mut self.surface_neighbourhoods.get_mut(index.0.node.as_ref()).unwrap()[index.0.side]
     }
 }
 
-impl QueryContext<Uuid> for Graph {
-    type OutKey = NodeId;
-    type ErrorDetail = NodeNotFound;
-
-    fn resolve(
-        &self,
-        key: Uuid,
-    ) -> Result<Query<'_, Self::OutKey>, KeyedError<Uuid, Self::ErrorDetail>> {
-        let id = NodeId(key);
-        if !self.bounds.contains_key(&id) {
-            Err(NodeNotFound).with_context(|_| KeyedSnafu { key })
-        } else {
-            Ok(Query::new(self, id))
-        }
-    }
-}
-
-impl QueryContext<NodeId> for Graph {
-    type OutKey = NodeId;
-    type ErrorDetail = <Self as QueryContext<Uuid>>::ErrorDetail;
-
-    fn resolve(
-        &self,
-        key: NodeId,
-    ) -> Result<Query<'_, Self::OutKey>, KeyedError<NodeId, Self::ErrorDetail>> {
-        Ok(self
-            .resolve(key.0)
-            .map_err(|_| NodeNotFound)
-            .with_context(|_| KeyedSnafu { key })?)
+impl NeighbourIndexMut<SentinelLinks> for Graph {
+    fn neighbours_mut(&mut self, index: SentinelLinks) -> &mut Vec<Uuid> {
+        &mut self.sentinel_neighbourhoods.get_mut(index.0.node.as_ref()).unwrap()[index.0.side]
     }
 }

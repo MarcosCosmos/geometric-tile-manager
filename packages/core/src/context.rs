@@ -1,7 +1,6 @@
 use crate::error::KeyedError;
-use crate::graph::Graph;
 use crate::key::QueryKey;
-use crate::query::Query;
+use crate::query::{Query};
 use std::error::Error;
 
 pub trait QueryContext<K>

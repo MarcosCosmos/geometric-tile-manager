@@ -1,22 +1,21 @@
 use geotm_core::context::QueryContext;
 use geotm_core::error::{KeyedError, KeyedSnafu};
-use geotm_core::geometry::Axis;
+use geotm_core::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
-use geotm_core::graph::{Graph, NodeId};
-use geotm_core::key::NodeKey;
+use geotm_core::graph::Graph;
 use geotm_core::key::QueryKey;
-use geotm_core::node::{NodeNotFound, NodeQuery};
-use geotm_core::query::{ElementInformation, ElementInformation2D, ElementKind, Query};
-use geotm_macros::{NodeKey, QueryKey};
+use geotm_core::node::{Node, NodeNotFound, NodeQuery};
+use geotm_core::query::{ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, Query};
+use geotm_macros::QueryKey;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::cmp::Ordering;
 use std::fmt::{Display, Formatter};
 use std::ops::{Deref, Index, IndexMut};
+use geotm_core::caret::Caret;
+use geotm_core::surface::Surface;
 
-#[derive(
-    Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, QueryKey, NodeKey,
-)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, QueryKey)]
 pub struct Coord {
     pub x: i32,
     pub y: i32,
@@ -49,7 +48,7 @@ impl IndexMut<Axis> for Coord {
 }
 
 impl QueryContext<Coord> for Graph {
-    type OutKey = NodeId;
+    type OutKey = Caret<Node>;
     type ErrorDetail = NodeNotFound;
 
     /// This method finds the node nearest to the given point, if any nodes (at all) exist.
@@ -59,31 +58,38 @@ impl QueryContext<Coord> for Graph {
         &self,
         key: Coord,
     ) -> Result<Query<Self::OutKey>, KeyedError<Coord, Self::ErrorDetail>> {
+
+        fn dist(coord: Coord, bounds: AreaBounds) -> f32 {
+            let x = bounds[Horizontal].distance_to(coord[Horizontal]);
+            let y  = bounds[Vertical].distance_to(coord[Vertical]);
+            f32::sqrt(((x*x) + (y*y)) as f32)
+        }
         self.iter()
             .map(|node| {
-                let bounds = node.bounds();
-                let distance = i32::min(
-                    bounds[Horizontal].distance_to(key[Horizontal]),
-                    bounds[Horizontal].distance_to(key[Horizontal]),
-                );
-                (node, distance, node.kind())
+                (node, dist(key, node.bounds()), node.kind())
             })
             .min_by(|(a, dist_a, kind_a), (b, dist_b, kind_b)| {
                 match ((dist_a, kind_a), (dist_b, kind_b)) {
-                    ((0, ElementKind::Surface), (_, ElementKind::Tile))
-                        if *b.to_surface().deref() == *a.deref() =>
+                    ((0f32, ElementKind::Surface), (_, ElementKind::Tile))
+                        if Query::<Surface>::from(*b).as_ref() == a.as_ref() =>
                     {
                         Ordering::Greater
                     }
-                    ((_, ElementKind::Tile), (0, ElementKind::Surface))
-                        if *a.to_surface().deref() == *b.deref() =>
+                    ((_, ElementKind::Tile), (0f32, ElementKind::Surface))
+                        if Query::<Surface>::from(*a).as_ref() == b.as_ref() =>
                     {
                         Ordering::Less
                     }
-                    _ => dist_a.cmp(dist_b),
+                    _ => dist_a.total_cmp(dist_b),
                 }
             })
-            .map(|(node, ..)| node)
+            .and_then(|(node, ..)| {
+                let (caret, _) = [NORTH, SOUTH, EAST, WEST].iter().map(|&dir| {
+                    let caret = node.to_side(dir);
+                    (caret, dist(key, caret.bounds().into()))
+                }).min_by(|(_, dist_a), (_, dist_b)| dist_a.total_cmp(dist_b))?;
+                Some(caret)
+            })
             .ok_or(NodeNotFound)
             .with_context(|_| KeyedSnafu { key })
     }

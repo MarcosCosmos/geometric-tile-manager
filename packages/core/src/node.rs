@@ -1,65 +1,105 @@
-use crate::area::{Area, AreaQuery};
-use crate::caret::{Caret, CaretQuery};
-use crate::geometry::Sign::{Negative, Positive};
-use crate::geometry::{AreaBounds, Cardinal, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, WEST};
-use crate::graph::NodeId;
+use crate::area::Area;
+use crate::caret::Caret;
+use crate::context::QueryContext;
+use crate::error::{KeyedError, KeyedSnafu};
+use crate::geometry::AreaBounds;
+use crate::geometry::Cardinal;
+use crate::graph::Graph;
 use crate::key::QueryKey;
-use crate::line::{Line, LineQuery};
-use crate::neighbours::NeighbourTiles;
-use crate::query::ElementKind::Surface;
+use crate::line::Line;
 use crate::query::{ElementInformation, ElementInformation2D, ElementKind, GraphQuery, Query};
 use crate::query_impl;
-use snafu::{Snafu, ensure};
+use crate::surface::Surface;
+use crate::tile::Tile;
+use geotm_macros::{Encode, QueryKey};
+use serde::{Deserialize, Serialize};
+use snafu::{ResultExt, Snafu};
 use std::fmt::Debug;
+use std::fmt::Display;
+use std::fmt::Formatter;
 use std::ops::Deref;
+use uuid::Uuid;
 
-impl From<Caret> for NodeId {
-    fn from(value: Caret) -> Self {
-        value.id
+pub(crate) trait CanonNode: QueryKey + AsRef<Uuid> + From<Uuid> + Into<Uuid> {}
+
+#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, QueryKey, Encode)]
+#[encode("?{}")]
+pub struct Node<K = Uuid>(#[serde(bound(deserialize = "K: QueryKey"))] pub K)
+where
+    K: QueryKey;
+
+impl AsRef<Uuid> for Node {
+    fn as_ref(&self) -> &Uuid {
+        &self.0
     }
 }
-impl TryFrom<Line> for NodeId {
-    type Error = TooManyNodesError<Line>;
+
+impl CanonNode for Node {
+}
+
+impl From<Node> for Uuid {
+    fn from(value: Node) -> Self {
+        value.0
+    }
+}
+
+impl From<Uuid> for Node {
+    fn from(value: Uuid) -> Self {
+        Self(value)
+    }
+}
+
+impl From<Surface> for Node {
+    fn from(value: Surface) -> Self {
+        Self(value.0)
+    }
+}
+
+impl From<Tile> for Node {
+    fn from(value: Tile) -> Self {
+        Self(value.0)
+    }
+}
+
+impl<N> From<Caret<N>> for Node
+where
+    N: CanonNode
+{
+    fn from(value: Caret<N>) -> Self {
+        Self(*value.node.as_ref())
+    }
+}
+impl TryFrom<Line> for Node
+{
+    type Error = <Tile as TryFrom<Line>>::Error;
 
     fn try_from(value: Line) -> Result<Self, Self::Error> {
-        ensure!(
-            value[Negative] == value[Positive],
-            TooManyNodesSnafu { key: value }
-        );
-        Ok(value[Negative])
+        Ok(Tile::try_from(value)?.into())
     }
 }
 
-impl TryFrom<Area> for NodeId {
-    type Error = TooManyNodesError<Area>;
+impl TryFrom<Area> for Node
+{
+    type Error = <Tile as TryFrom<Area>>::Error;
 
     fn try_from(value: Area) -> Result<Self, Self::Error> {
-        ensure!(
-            value[NORTH_WEST] == value[NORTH_EAST]
-                && value[NORTH_WEST] == value[SOUTH_EAST]
-                && value[NORTH_WEST] == value[SOUTH_WEST],
-            TooManyNodesSnafu { key: value }
-        );
-        Ok(value[NORTH_WEST])
+        Ok(Tile::try_from(value)?.into())
     }
 }
 
-query_impl! {From<Caret> | TryFrom<Line | Area> for NodeId}
+query_impl! { TryFrom<Line | Area> for Node }
+query_impl! { <N> From<Caret<N>> for Node where N : CanonNode }
 
-pub trait NodeQuery: GraphQuery + ElementInformation2D + Deref<Target = NodeId> {
-    fn to_side(self, side: Cardinal) -> Self::Query<Caret> {
-        self.to(Caret::new(*self, side))
-    }
-    fn to_surface(self) -> Self;
-
-    /// If and only if this is a non-empty surface return the area,
-    /// made up of tile corners, that encloses all of the interior tiles  
-    fn to_interior(self) -> Option<Self::Query<Area>>;
+pub trait NodeQuery<'a, N>: GraphQuery<'a> where N: CanonNode {
+    fn to_side(self, side: Cardinal) -> Query<'a, Caret<N>>;
 }
 
-impl ElementInformation for Query<'_, NodeId> {
+impl<N> ElementInformation for Query<'_, N>
+where
+    N: CanonNode,
+{
     fn kind(&self) -> ElementKind {
-        if self.context.containing_surfaces.contains_key(self) {
+        if self.context.containing_surfaces.contains_key(self.as_ref()) {
             ElementKind::Tile
         } else {
             ElementKind::Surface
@@ -67,35 +107,22 @@ impl ElementInformation for Query<'_, NodeId> {
     }
 }
 
-impl ElementInformation2D for Query<'_, NodeId> {
+impl<N> ElementInformation2D for Query<'_, N>
+where
+    N: CanonNode,
+{
     fn bounds(&self) -> AreaBounds {
-        self.context.bounds[self]
+        self.context.bounds[self.as_ref()]
     }
 }
 
-impl<'a> NodeQuery for Query<'a, NodeId> {
-    fn to_surface(self) -> Query<'a, NodeId> {
-        self.to(self
-            .context
-            .containing_surfaces
-            .get(&*self)
-            .copied()
-            .unwrap_or(*self))
-    }
-
-    fn to_interior(self) -> Option<Self::Query<Area>> {
-        if self.kind() == Surface {
-            let mut neighbours = self.to(NeighbourTiles(*self.to_side(WEST))).into_iter();
-            let neg = neighbours.next()?;
-            let pos = neighbours.next_back().unwrap_or(neg);
-            let mut neighbours = self.to(NeighbourTiles(*self.to_side(WEST))).into_iter();
-            let neg = neighbours.next()?;
-            let pos = neighbours.next_back().unwrap_or(neg);
-            self.to(Line::new(*neg, *pos, WEST))
-                .to_area(|iter| iter.last())
-        } else {
-            None
-        }
+impl<'a, N> NodeQuery<'a, N> for Query<'a, N>
+where
+    N: CanonNode,
+    Self: GraphQuery<'a> + Deref<Target = N>
+{
+    fn to_side(self, side: Cardinal) -> Query<'a, Caret<N>> {
+        self.to(Caret::new(*self, side))
     }
 }
 
@@ -115,3 +142,17 @@ where
 #[snafu(visibility(pub))]
 #[snafu(display("No matching node could be found"))]
 pub struct NodeNotFound;
+
+impl QueryContext<Node> for Graph
+{
+    type OutKey = Node;
+    type ErrorDetail = NodeNotFound;
+
+    fn resolve(&self, key: Node) -> Result<Query<'_, Self::OutKey>, KeyedError<Node, Self::ErrorDetail>> {
+        if !self.bounds.contains_key(key.as_ref()) {
+            Err(NodeNotFound).with_context(|_| KeyedSnafu { key })
+        } else {
+            Ok(Query::new(self, key))
+        }
+    }
+}

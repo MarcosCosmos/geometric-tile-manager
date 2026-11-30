@@ -1,10 +1,8 @@
 use proc_macro::TokenStream;
+use std::io::ErrorKind::QuotaExceeded;
 use proc_macro2::Span;
-use quote::quote;
-use syn::{
-    Data, DataStruct, DeriveInput, Expr, Fields, FieldsNamed, FieldsUnnamed, LitInt, LitStr,
-    parse_macro_input,
-};
+use quote::{quote, ToTokens};
+use syn::{parse_macro_input, Data, DataStruct, DeriveInput, Expr, Fields, FieldsNamed, FieldsUnnamed, LitInt, LitStr, Type, DataEnum, Field};
 
 #[proc_macro_derive(QueryKey)]
 pub fn query_key_derive(input: TokenStream) -> TokenStream {
@@ -34,26 +32,43 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
         })
         .expect("Missing required attribute encode(\"...\") for Display/Debug impl");
 
-    let fields = match input.data {
-        Data::Struct(DataStruct { fields, .. }) => match fields {
-            Fields::Named(FieldsNamed { named, .. }) => named
-                .iter()
-                .map(|field| {
-                    let name = field.ident.as_ref().unwrap();
-                    quote! { #name=self.#name, }
-                })
-                .collect::<Vec<_>>(),
-            Fields::Unnamed(FieldsUnnamed { unnamed, .. }) => unnamed
-                .iter()
+    fn map_fields<I>(iter: I, fmt: &LitStr) -> impl ToTokens where I: Iterator<Item=Fields> {
+        let result = iter.map(|field| match field {
+            Fields::Named(FieldsNamed { named, .. }) => {
+                let result = named
+                    .iter()
+                    .filter(|field| !matches!(&field.ty, Type::Path(path) if path.path.segments.last().is_some_and(|seg| seg.ident == "PhantomData")))
+                    .map(|field| {
+                        let name = field.ident.as_ref().unwrap();
+                        quote! { #name=self.#name, }
+                    });
+                quote! {#(#result)*}
+            },
+            Fields::Unnamed(FieldsUnnamed { unnamed, .. }) =>
+            {
+                let result = unnamed.iter()
+                .filter( | field| ! matches!( & field.ty,
+                Type::Path(path) if path.path.segments.last().is_some_and( | seg| seg.ident == "PhantomData")))
                 .enumerate()
-                .map(|(i, _)| {
-                    let i = LitInt::new(&i.to_string(), Span::call_site());
-                    quote! { self.#i, }
-                })
-                .collect::<Vec<_>>(),
-            Fields::Unit => Vec::new(),
-        },
-        _ => {
+                .map( | (i,
+                _) | {
+            let i = LitInt::new( & i.to_string(), Span::call_site());
+            quote ! { self.# i, }
+            });
+
+                quote! {#(#result)*}
+
+            },
+            Fields::Unit => quote!{},
+        });
+
+        quote!{write!(f, #fmt, #(#result)*)}
+    }
+
+    let body = match input.data {
+        Data::Struct(DataStruct { fields, .. }) => map_fields(std::iter::once(fields), &fmt),
+        // Data::Enum(DataEnum { variants, .. }) => map_fields(variants.iter().flat_map(|variant| variant.fields)),
+            _ => {
             panic!("This can only be derived on structs")
         }
     };
@@ -61,7 +76,7 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
         #[automatically_derived]
         impl #impl_generics Display for #name #ty_generics #where_clause {
             fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-                write!(f, #fmt, #(#fields)*)
+                #body
             }
         }
         #[automatically_derived]

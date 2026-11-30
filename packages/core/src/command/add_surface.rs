@@ -2,17 +2,19 @@ use crate::command::{Command, RawCommandExecutor};
 use crate::context::QueryContext;
 use crate::error::{KeyedError, QueryError};
 use crate::geometry::AreaBounds;
-use crate::graph::{Graph, NeighbourhoodGroup, NodeId};
+use crate::graph::{Graph, NeighbourhoodGroup};
 use crate::key::QueryKey;
+use crate::node::Node;
 use crate::query::Query;
 use geotm_macros::QueryKey;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::Deref;
+use uuid::Uuid;
+use crate::surface::Surface;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Command, QueryKey)]
 pub struct AddSurface(pub AreaBounds);
-
 impl Deref for AddSurface {
     type Target = AreaBounds;
 
@@ -41,15 +43,15 @@ impl QueryContext<AddSurface> for Graph {
 }
 
 impl RawCommandExecutor<AddSurface> for Graph {
-    type Response = NodeId;
+    type Response = Surface;
 
     fn execute(&mut self, command: AddSurface) -> Self::Response {
-        let id = NodeId::new();
+        let id = Uuid::new_v4();
         self.bounds.insert(id, *command);
         self.tile_neighbourhoods
             .insert(id, NeighbourhoodGroup::new());
-        self.surface_neighbourhoods
+        self.sentinel_neighbourhoods
             .insert(id, NeighbourhoodGroup::new());
-        id
+        Surface(id)
     }
 }

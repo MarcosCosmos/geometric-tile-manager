@@ -1,4 +1,3 @@
-use crate::caret::Caret;
 use crate::command::transform::SegmentedArea;
 use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
@@ -8,23 +7,21 @@ use crate::geometry::{
     AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_EAST, NORTH_WEST, SOUTH,
     SOUTH_EAST, SOUTH_WEST, WEST,
 };
-use crate::graph::{Graph, NodeId};
+use crate::graph::Graph;
 use crate::iter::IterativeQueryNavigation;
-use crate::key::{NodeKey, QueryKey, query_impl};
+use crate::key::{QueryKey, query_impl};
 use crate::line::{Line, LineQuery};
-use crate::node::NodeQuery;
-use crate::query::ElementKind::Surface;
-use crate::query::{
-    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GraphQuery,
-    GroupInformation, Query, Standardisation,
-};
+use crate::node::CanonNode;
+use crate::query::{ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GraphQuery, GroupInformation, Query, Standardisation};
+use crate::surface::Surface;
+use crate::tile::Tile;
 use geotm_macros::{Encode, QueryKey, ValidationError};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt::{Debug, Display, Formatter};
-use std::ops::{Index, IndexMut};
+use std::ops::{Deref, Index, IndexMut};
 
 /// Generally dividers will be clean lines that don't intersect any tiles,
 /// but the start or end may or may not result in cutting through some tiles
@@ -32,25 +29,22 @@ use std::ops::{Index, IndexMut};
 ///     in this case it is a single row/column or even single tile.
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
 #[encode("[{}..{}..{}..{}]")]
-pub struct Area<Node = NodeId>
+pub struct Area<K = Tile>
 where
-    Node: NodeKey,
+    K: QueryKey,
 {
-    #[serde(bound(deserialize = "Node: NodeKey"))]
-    north_west: Node,
-    #[serde(bound(deserialize = "Node: NodeKey"))]
-    north_east: Node,
-    #[serde(bound(deserialize = "Node: NodeKey"))]
-    south_west: Node,
-    #[serde(bound(deserialize = "Node: NodeKey"))]
-    south_east: Node,
+    #[serde(bound(deserialize = "K: QueryKey"))]
+    pub north_west: K,
+    #[serde(bound(deserialize = "K: QueryKey"))]
+    pub north_east: K,
+    #[serde(bound(deserialize = "K: QueryKey"))]
+    pub south_west: K,
+    #[serde(bound(deserialize = "K: QueryKey"))]
+    pub south_east: K,
 }
 
-impl<Node> From<Node> for Area<Node>
-where
-    Node: NodeKey,
-{
-    fn from(value: Node) -> Self {
+impl <N> From<N> for Area<N> where N: QueryKey {
+    fn from(value: N) -> Self {
         Area {
             north_west: value,
             north_east: value,
@@ -60,13 +54,13 @@ where
     }
 }
 
-query_impl! { From<NodeId> for Area }
+query_impl! { From<Tile> for Area }
 
-impl<Node> Area<Node>
+impl<K> Area<K>
 where
-    Node: NodeKey,
+    K: QueryKey,
 {
-    pub fn new(north_west: Node, north_east: Node, south_west: Node, south_east: Node) -> Self {
+    pub fn new(north_west: K, north_east: K, south_west: K, south_east: K) -> Self {
         Self {
             north_west,
             north_east,
@@ -76,11 +70,11 @@ where
     }
 }
 
-impl<Node> Index<Diagonal> for Area<Node>
+impl<K> Index<Diagonal> for Area<K>
 where
-    Node: NodeKey,
+    K: QueryKey,
 {
-    type Output = Node;
+    type Output = K;
 
     fn index(&self, index: Diagonal) -> &Self::Output {
         match index {
@@ -104,9 +98,9 @@ where
     }
 }
 
-impl<Node> IndexMut<Diagonal> for Area<Node>
+impl<K> IndexMut<Diagonal> for Area<K>
 where
-    Node: NodeKey,
+    K: CanonNode,
 {
     fn index_mut(&mut self, index: Diagonal) -> &mut Self::Output {
         match index {
@@ -130,9 +124,10 @@ where
     }
 }
 
-pub trait AreaQuery: GraphQuery + ElementInformation2D {
-    fn to_side(self, side: Cardinal) -> Self::Query<Line>;
-    fn to_corner(self, corner: Diagonal) -> Self::Query<NodeId>;
+pub trait AreaQuery<'a>: GraphQuery<'a>
+{
+    fn to_side(self, side: Cardinal) -> Query<'a,Line>;
+    fn to_corner(self, corner: Diagonal) -> Query<'a,Tile>;
 
     fn to_segmented(self, axis: Axis) -> SegmentedArea {
         SegmentedArea::new(self.to_segments(axis).collect(), axis)
@@ -145,26 +140,15 @@ pub trait AreaQuery: GraphQuery + ElementInformation2D {
     fn with_side(self, constraint: Line) -> Self;
 }
 
-impl ElementInformation for Query<'_, Area> {
+impl ElementInformation for Query<'_, Area>
+{
     fn kind(&self) -> ElementKind {
-        match (
-            self.to(Caret::new(self.north_west, NORTH)).kind(),
-            self.to(Caret::new(self.north_east, NORTH)).kind(),
-            self.to(Caret::new(self.south_east, NORTH)).kind(),
-            self.to(Caret::new(self.south_west, NORTH)).kind(),
-        ) {
-            (ElementKind::Tile, ElementKind::Tile, ElementKind::Tile, ElementKind::Tile) => {
-                ElementKind::Tile
-            }
-            (ElementKind::Surface, ElementKind::Surface, ElementKind::Tile, ElementKind::Tile) => {
-                ElementKind::Surface
-            }
-            _ => ElementKind::Mixed,
-        }
+        ElementKind::Tile
     }
 }
 
-impl ElementInformation2D for Query<'_, Area> {
+impl ElementInformation2D for Query<'_, Area>
+{
     fn bounds(&self) -> AreaBounds {
         AreaBounds::new(
             AxisBounds::new(
@@ -179,7 +163,8 @@ impl ElementInformation2D for Query<'_, Area> {
     }
 }
 
-impl<'a> GroupInformation for Query<'a, Area> {
+impl<'a> GroupInformation for Query<'a, Area>
+{
     fn is_connected(&self) -> bool {
         self.to_side(NORTH).is_connected()
             && self.to_side(EAST).is_connected()
@@ -196,8 +181,9 @@ pub enum AreaError {
     WrongOrder { bad_sides: Vec<Cardinal> },
 }
 
-impl<'a> AreaQuery for Query<'a, Area> {
-    fn to_side(self, side: Cardinal) -> Self::Query<Line> {
+impl<'a> AreaQuery<'a> for Query<'a, Area>
+{
+    fn to_side(self, side: Cardinal) -> Query<'a,Line> {
         self.to(match side {
             Cardinal {
                 axis: Horizontal,
@@ -218,48 +204,11 @@ impl<'a> AreaQuery for Query<'a, Area> {
         })
     }
 
-    fn to_corner(self, corner: Diagonal) -> Self::Query<NodeId> {
+    fn to_corner(self, corner: Diagonal) -> Query<'a, Tile> {
         self.to(self[corner])
     }
 
-    /// Constrain an area by updating one of its sides with a line.
-    /// Useful for constraining selection areas e.g. delete selections cannot include the deleted tile, and generally need to start from a given line.
-    /// Note: the resulting area may become invalid. If not pre-asserted, check with into_validated!
-    fn with_side(mut self, side: Line) -> Self {
-        match side.side {
-            Cardinal {
-                axis: Horizontal,
-                sign: Negative,
-            } => {
-                self[NORTH_WEST] = side[Negative];
-                self[SOUTH_WEST] = side[Positive];
-            }
-            Cardinal {
-                axis: Horizontal,
-                sign: Positive,
-            } => {
-                self[NORTH_EAST] = side[Negative];
-                self[SOUTH_EAST] = side[Positive];
-            }
-            Cardinal {
-                axis: Vertical,
-                sign: Negative,
-            } => {
-                self[NORTH_WEST] = side[Negative];
-                self[NORTH_EAST] = side[Positive];
-            }
-            Cardinal {
-                axis: Vertical,
-                sign: Positive,
-            } => {
-                self[SOUTH_WEST] = side[Negative];
-                self[SOUTH_EAST] = side[Positive];
-            }
-        }
-        self
-    }
-
-    fn to_segments(self, axis: Axis) -> impl Iterator<Item = Self::Target> {
+    fn to_segments(self, axis: Axis) -> impl Iterator<Item = Area> {
         debug_assert!(self.is_connected());
 
         let start_side = Cardinal::new(axis, Negative);
@@ -309,14 +258,52 @@ impl<'a> AreaQuery for Query<'a, Area> {
             }
         })
     }
+
+    /// Constrain an area by updating one of its sides with a line.
+    /// Useful for constraining selection areas e.g. delete selections cannot include the deleted tile, and generally need to start from a given line.
+    /// Note: the resulting area may become invalid. If not pre-asserted, check with into_validated!
+    fn with_side(mut self, side: Line) -> Self {
+        match side.side {
+            Cardinal {
+                axis: Horizontal,
+                sign: Negative,
+            } => {
+                self[NORTH_WEST] = side[Negative];
+                self[SOUTH_WEST] = side[Positive];
+            }
+            Cardinal {
+                axis: Horizontal,
+                sign: Positive,
+            } => {
+                self[NORTH_EAST] = side[Negative];
+                self[SOUTH_EAST] = side[Positive];
+            }
+            Cardinal {
+                axis: Vertical,
+                sign: Negative,
+            } => {
+                self[NORTH_WEST] = side[Negative];
+                self[NORTH_EAST] = side[Positive];
+            }
+            Cardinal {
+                axis: Vertical,
+                sign: Positive,
+            } => {
+                self[SOUTH_WEST] = side[Negative];
+                self[SOUTH_EAST] = side[Positive];
+            }
+        }
+        self
+    }
 }
 
-impl Standardisation for Query<'_, Area> {
+impl<'a> Standardisation for Query<'_, Area>
+{
     type Error = AreaError;
 
     fn to_validated(self) -> Result<Self, AreaError> {
         if [NORTH_WEST, NORTH_EAST, SOUTH_EAST, SOUTH_WEST]
-            .map(|diagonal| *self.to_corner(diagonal).to_surface())
+            .map(|diagonal| Query::<Surface>::from(self.to_corner(diagonal)).0)
             .iter()
             .collect::<HashSet<_>>()
             .len()
@@ -337,19 +324,16 @@ impl Standardisation for Query<'_, Area> {
     }
 }
 
-impl<Node> QueryContext<Area<Node>> for Graph
-where
-    Self: QueryContext<Node, OutKey = NodeId>,
-    Node: NodeKey,
+impl QueryContext<Area> for Graph
 {
     type OutKey = Area;
 
-    type ErrorDetail = QueryError<Node, <Self as QueryContext<Node>>::ErrorDetail, AreaError>;
+    type ErrorDetail = QueryError<Tile, <Self as QueryContext<Tile>>::ErrorDetail, AreaError>;
 
     fn resolve(
         &self,
-        key: Area<Node>,
-    ) -> Result<Query<'_, Self::OutKey>, KeyedError<Area<Node>, Self::ErrorDetail>> {
+        key: Area,
+    ) -> Result<Query<'_, Self::OutKey>, KeyedError<Area, Self::ErrorDetail>> {
         (|| {
             Ok(Query::new(
                 self,

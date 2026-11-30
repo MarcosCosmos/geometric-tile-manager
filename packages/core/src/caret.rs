@@ -1,16 +1,14 @@
 use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign};
-use crate::graph::{Graph, NodeId};
-use crate::key::{NodeKey, QueryKey};
+use crate::graph::Graph;
+use crate::key::QueryKey;
 use crate::line::Line;
-use crate::neighbours::{NeighbourSurfaces, NeighbourTiles, Neighbours};
-use crate::node::TooManyNodesError;
-use crate::query::{
-    ElementInformation, ElementInformation1D, ElementKind, GraphQuery, Navigation, NavigationMut,
-    Query,
-};
+use crate::links::Neighbours;
+use crate::node::{CanonNode, Node, NodeQuery};
+use crate::query::{ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GraphQuery, Navigation, NavigationMut, Query};
 use crate::query_impl;
+use crate::tile::Tile;
 use geotm_macros::{Encode, QueryKey};
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
@@ -18,98 +16,105 @@ use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use std::iter::Map;
 use std::ops::Deref;
+use serde::de::value;
+use crate::surface::Surface;
 
 /// A caret is a position on the side of a node.
 /// they provide the step function for navigating along the gutter of carets parallel to them.
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
-#[encode("{id}.{side}")]
-pub struct Caret<Node = NodeId>
+#[encode("{node}.{side}")]
+pub struct Caret<K>
 where
-    Node: NodeKey,
+    K: QueryKey,
 {
-    #[serde(bound(deserialize = "Node: NodeKey"))]
-    pub id: Node,
+    #[serde(bound(deserialize = "K: QueryKey"))]
+    pub node: K,
     pub side: Cardinal,
 }
 
-impl<Node> Caret<Node>
+impl<K> Caret<K>
 where
-    Node: NodeKey,
+    K: QueryKey,
 {
-    pub fn new(id: Node, side: Cardinal) -> Self {
-        Self { id, side }
+    pub fn new(node: K, side: Cardinal) -> Self {
+        Self { node, side }
     }
 }
 
-impl TryFrom<Line> for Caret {
-    type Error = TooManyNodesError<Line>;
-    fn try_from(value: Line) -> Result<Self, Self::Error> {
-        Ok(Caret::new(NodeId::try_from(value)?, value.side))
-    }
-}
-impl<T> From<T> for Caret
-where
-    T: QueryKey + Deref<Target = Caret>,
+impl <K> TryFrom<Line<K>> for Caret<K>
+    where K: QueryKey + TryFrom<Line<K>>
 {
-    fn from(value: T) -> Self {
-        *value
+    type Error = <K as TryFrom<Line<K>>>::Error;
+    fn try_from(value: Line<K>) -> Result<Self, Self::Error> {
+        let node = K::try_from(value)?;
+        Ok(Caret::new(node, value.side))
     }
 }
 
-impl<Node> From<NeighbourTiles<Node>> for Caret<Node>
-where
-    Node: NodeKey,
+impl<N> From<Neighbours<N>> for Caret<N>
+    where N: QueryKey
 {
-    fn from(value: NeighbourTiles<Node>) -> Self {
+    fn from(value: Neighbours<N>) -> Self {
         value.0
     }
 }
 
-impl<Node> From<NeighbourSurfaces<Node>> for Caret<Node>
-where
-    Node: NodeKey,
+query_impl! { TryFrom<Line> for Caret<Tile> }
+query_impl! { <N> From<Neighbours<N>> for Caret<N> where N: CanonNode }
+
+impl <'a> TryFrom<Query<'a, Caret<Node>>> for Query<'a, Caret<Tile>>
 {
-    fn from(value: NeighbourSurfaces<Node>) -> Self {
-        value.0
+    type Error = <Query<'a, Tile> as TryFrom<Query<'a, Node>>>::Error;
+    fn try_from(value: Query<'a, Caret<Node>>) -> Result<Self, Self::Error> {
+        let tile = Query::<Tile>::try_from(Query::<Node>::from(value))?;
+        Ok(value.to(Caret::new(*tile, value.side)))
     }
 }
 
-impl<Node> From<Neighbours<Node>> for Caret<Node>
-where
-    Node: NodeKey,
-{
-    fn from(value: Neighbours<Node>) -> Self {
-        match value {
-            Neighbours::Tiles(NeighbourTiles(caret)) => caret,
-            Neighbours::Surfaces(NeighbourSurfaces(caret)) => caret,
-        }
+impl From<Caret<Tile>> for Caret<Node> {
+    fn from(value: Caret<Tile>) -> Self {
+        Self::new(value.node.into(), value.side)
     }
 }
 
-query_impl! { From<NeighbourTiles | NeighbourSurfaces | Neighbours> | TryFrom<Line> for Caret }
-
-pub trait CaretQuery:
-    GraphQuery + Deref<Target = Caret> + Navigation<Direction = Sign> + Ord
-{
-    fn to_node(self) -> Self::Query<NodeId>;
+impl From<Caret<Surface>> for Caret<Node> {
+    fn from(value: Caret<Surface>) -> Self {
+        Self::new(value.node.into(), value.side)
+    }
 }
 
-pub trait CaretNavigationMut: NavigationMut + Deref<Target = Caret> {
-    fn set_node(&mut self, node_id: NodeId);
+pub trait CaretQuery<'a, N>: GraphQuery<'a> + Deref<Target = Caret<N>>
+where
+    N: QueryKey
+{
+    fn to_node(self) -> Query<'a,N>;
+}
+
+pub trait CaretNavigationMut<N>: NavigationMut + Deref<Target = Caret<N>>
+where
+    N: QueryKey,
+{
+    fn set_node(&mut self, node: N);
 
     fn set_side(&mut self, side: Cardinal);
 }
 
-impl ElementInformation for Query<'_, Caret> {
+impl<N> ElementInformation for Query<'_, Caret<N>>
+where
+    N: CanonNode,
+{
     fn kind(&self) -> ElementKind {
-        self.to(self.id).kind()
+        self.to(self.node).kind()
     }
 }
 
-impl ElementInformation1D for Query<'_, Caret> {
+impl<N> ElementInformation1D for Query<'_, Caret<N>>
+where
+    N: CanonNode,
+{
     fn bounds(&self) -> LineBounds {
-        let bounds = self.context.bounds[&self.id];
+        let bounds = self.to(self.node).bounds();
         LineBounds {
             side: self.side,
             side_location: bounds[self.side.axis][self.side.sign],
@@ -118,67 +123,62 @@ impl ElementInformation1D for Query<'_, Caret> {
     }
 }
 
-impl<'a> CaretQuery for Query<'a, Caret> {
-    fn to_node(self) -> Self::Query<NodeId> {
-        self.to(self.id)
+impl<'a, N> CaretQuery<'a, N> for Query<'_, Caret<N>>
+where
+    N: CanonNode,
+    Self: GraphQuery<'a> + Deref<Target = Caret<N>>
+{
+    fn to_node(self) -> Query<'a, N> {
+        self.to(self.node)
     }
 }
 
-impl Ord for Query<'_, Caret> {
+impl<N> Ord for Query<'_, Caret<N>>
+where
+    N: CanonNode
+{
     fn cmp(&self, other: &Self) -> Ordering {
         self.bounds().axis_bounds.cmp(&other.bounds().axis_bounds)
     }
 }
 
 /// For `Caret` queries, navigation is amongst collinear carets.
-impl Navigation for Query<'_, Caret> {
+impl Navigation for Query<'_, Caret<Tile>> where
+{
     type Direction = Sign;
 
-    fn peek(&self, direction: Sign) -> Option<Caret> {
+    fn peek(&self, direction: Sign) -> Option<Caret<Tile>> {
         let location = self.bounds().side_location;
         let search_direction = Cardinal {
             axis: !self.side.axis,
             sign: direction,
         };
-        self.to(NeighbourTiles(Caret::new(self.id, search_direction)))
+        self.to(Neighbours::new(self.node, search_direction))
             .into_iter()
-            .map(|node| self.to(Caret::new(*node, self.side)))
-            .take_while(|c| c.kind() == ElementKind::Tile)
-            .find(|&c| c.bounds().side_location == location)
+            .map(|node| node.to_side(self.side))
+            .find(|c| c.bounds().side_location == location)
             .map(|c| *c)
     }
 }
 
-pub trait CaretIterExt
+impl<N> QueryContext<Caret<N>> for Graph
 where
-    Self: Iterator<Item: Deref<Target = Caret>>,
+    Self: QueryContext<N, OutKey=N>,
+    N: CanonNode,
 {
-    fn ids(self) -> Map<Self, fn(Self::Item) -> NodeId>
-    where
-        Self: Sized,
-    {
-        self.map(|c| c.id)
-    }
-}
-
-impl<T: ?Sized> CaretIterExt for T where T: Iterator<Item: Deref<Target = Caret>> {}
-
-impl<Node> QueryContext<Caret<Node>> for Graph
-where
-    Self: QueryContext<Node, OutKey = NodeId>,
-    Node: NodeKey,
-{
-    type OutKey = Caret;
-    type ErrorDetail = KeyedError<Node, <Self as QueryContext<Node>>::ErrorDetail>;
+    type OutKey = Caret<N>;
+    type ErrorDetail = KeyedError<N, <Self as QueryContext<N>>::ErrorDetail>;
 
     fn resolve(
         &self,
-        key: Caret<Node>,
-    ) -> Result<Query<'_, Self::OutKey>, KeyedError<Caret<Node>, Self::ErrorDetail>> {
+        key: Caret<N>,
+    ) -> Result<Query<'_, Self::OutKey>, KeyedError<Caret<N>, Self::ErrorDetail>> {
         Ok(Query::new(
             self,
             Caret::new(
-                *self.resolve(key.id).with_context(|_| KeyedSnafu { key })?,
+                *self
+                    .resolve(key.node)
+                    .with_context(|_| KeyedSnafu { key })?,
                 key.side,
             ),
         ))
