@@ -73,14 +73,14 @@ pub trait SentinelQuery: CaretQuery<Surface> + Deref<Target = Caret<Surface>> {
     fn to_interior(self) -> Option<Self::Query<Line>>;
 }
 
-pub trait SurfaceQuery<'a>: NodeQuery<Surface> + Deref<Target = Surface> {
+pub trait SurfaceQuery: NodeQuery<Surface> + Deref<Target = Surface> {
     /// If and only if this is a non-empty surface return the area,
     /// made up of tile corners, that encloses all of the interior tiles
     fn to_interior(self) -> Option<Self::Query<Area>>;
 }
 
-impl<'a> SentinelQuery for Qry<'a, Caret<Surface>> {
-    fn to_interior(self) -> Option<Qry<'a, Line>> {
+impl SentinelQuery for Qry<'_, Caret<Surface>> {
+    fn to_interior(self) -> Option<Self::Query<Line>> {
         let mut tiles = Qry::<SentinelLinks>::from(self).into_iter();
         let neg = *tiles.next()?;
         Some(self.to(Line::new(
@@ -91,8 +91,8 @@ impl<'a> SentinelQuery for Qry<'a, Caret<Surface>> {
     }
 }
 
-impl<'a> SurfaceQuery<'a> for Qry<'a, Surface> {
-    fn to_interior(self) -> Option<Qry<'a, Area>> {
+impl SurfaceQuery for Qry<'_, Surface> {
+    fn to_interior(self) -> Option<Self::Query<Area>> {
         let mut west = Qry::<SentinelLinks>::from(self.to_side(WEST)).into_iter();
         let north_west = *west.next()?;
         let south_west = west.next_back().map(|n| *n).unwrap_or(north_west);

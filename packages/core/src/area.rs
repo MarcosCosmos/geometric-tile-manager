@@ -184,8 +184,8 @@ pub enum AreaError {
     WrongOrder { bad_sides: Vec<Cardinal> },
 }
 
-impl<'a> AreaQuery for Qry<'a, Area> {
-    fn to_side(self, side: Cardinal) -> Qry<'a, Line> {
+impl AreaQuery for Qry<'_, Area> {
+    fn to_side(self, side: Cardinal) -> Self::Query<Line> {
         self.to(match side {
             Cardinal {
                 axis: Horizontal,
@@ -206,7 +206,7 @@ impl<'a> AreaQuery for Qry<'a, Area> {
         })
     }
 
-    fn to_corner(self, corner: Diagonal) -> Qry<'a, Tile> {
+    fn to_corner(self, corner: Diagonal) -> Self::Query<Tile> {
         self.to(self[corner])
     }
 
@@ -268,7 +268,7 @@ impl<'a> AreaQuery for Qry<'a, Area> {
         self
     }
 
-    fn to_lines(self, axis: Axis) -> RangeIter<Qry<'a, Line>, Sign> {
+    fn to_lines(self, axis: Axis) -> RangeIter<Self::Query<Line>, Sign> {
         let [start, end] = axis.to_cardinals().map(|direction| self.to_side(direction));
         RangeIter::new(start, end, Positive)
     }

@@ -320,15 +320,11 @@ impl Graph {
             let original_bounds = self.to(original_caret).bounds().axis_bounds;
 
             for &replacement_caret in &replacements {
-                let replacement_bounds =
-                    self.to(replacement_caret).bounds().axis_bounds;
+                let replacement_bounds = self.to(replacement_caret).bounds().axis_bounds;
                 match replacement_bounds.alignment(&original_bounds) {
                     BoundsAlignment::Before | BoundsAlignment::After => {}
                     _ => {
-                        self.link(
-                            original_caret,
-                            replacement_caret,
-                        );
+                        self.link(original_caret, replacement_caret);
                     }
                 }
             }
@@ -406,7 +402,7 @@ impl Graph {
 impl<'a> IntoIterator for &'a Graph {
     type Item = Qry<'a, Node>;
     /// Note: The type of the inner iter should not be considered stable information
-    type IntoIter = MapWith<Keys<'a, Uuid, AreaBounds>, Self, fn(Self, &Uuid) -> Qry<'a, Node>>;
+    type IntoIter = MapWith<Keys<'a, Uuid, AreaBounds>, Self, fn(Self, &Uuid) -> Self::Item>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()

@@ -13,7 +13,7 @@ impl ValidationError for ! {}
 #[snafu(display("Invalid key {key}"))]
 pub struct KeyedError<K, E>
 where
-    K: QueryKey,
+    K: QueryKey + 'static,
     E: Error + 'static,
 {
     key: K,
@@ -24,7 +24,7 @@ where
 #[snafu(visibility(pub))]
 pub enum QueryError<K, T, V>
 where
-    K: QueryKey,
+    K: QueryKey + 'static,
     T: Error + 'static,
     V: ValidationError + 'static,
 {

@@ -112,7 +112,7 @@ pub trait LineQuery:
 
     fn to_area<F>(self, f: F) -> Option<Self::Query<Area>>
     where
-        F: FnOnce(NavIter<Qry<Line>>) -> Option<Qry<Line>>;
+        F: FnOnce(NavIter<Self>) -> Option<Self>;
 }
 
 pub trait LineNavigationMut: NavigationMut + Deref<Target = Line> {
@@ -190,8 +190,8 @@ impl Standardisation for Qry<'_, Line> {
     }
 }
 
-impl<'a> LineQuery for Qry<'a, Line> {
-    fn to_end(self, sign: Sign) -> Qry<'a, Caret<Tile>> {
+impl LineQuery for Qry<'_, Line> {
+    fn to_end(self, sign: Sign) -> Self::Query<Caret<Tile>> {
         self.to(Caret::new(self[sign], self.side))
     }
 
@@ -237,7 +237,7 @@ impl<'a> LineQuery for Qry<'a, Line> {
         )
     }
 
-    fn to_sentinel(self) -> Option<Qry<'a, Caret<Surface>>> {
+    fn to_sentinel(self) -> Option<Self::Query<Caret<Surface>>> {
         let surface = Qry::<Surface>::from(self.to_end(Negative).to_node());
         let sentinel = surface.to_side(self.side);
         if self.kind() == ElementKind::Surface
@@ -281,9 +281,9 @@ impl<'a> LineQuery for Qry<'a, Line> {
         }
     }
 
-    fn to_area<F>(self, f: F) -> Option<Qry<'a, Area>>
+    fn to_area<F>(self, f: F) -> Option<Self::Query<Area>>
     where
-        F: FnOnce(NavIter<Qry<Line>>) -> Option<Qry<Line>>,
+        F: FnOnce(NavIter<Self::Query<Line>>) -> Option<Self::Query<Line>>,
     {
         let opp = f(self.to_siblings(!self.side.sign))?;
         let base_area: Qry<Area> = self.to_end(Negative).to_node().into();

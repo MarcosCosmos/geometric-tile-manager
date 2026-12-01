@@ -31,7 +31,7 @@ impl Display for Links {
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
 #[encode("[{}]")]
 #[repr(transparent)]
-pub struct Neighbours<K>(pub Caret<K>)
+pub struct Neighbours<K>(#[serde(bound(deserialize = "K: QueryKey"))] pub Caret<K>)
 where
     K: QueryKey;
 
@@ -99,10 +99,10 @@ query_impl! { From<Caret<Surface>> for SentinelLinks }
 
 query_impl! { From<Neighbours<Tile> | Neighbours<Surface> | SentinelLinks> for Links }
 
-impl<'a, N> ElementInformation for Qry<'a, Neighbours<N>>
+impl<N> ElementInformation for Qry<'_, Neighbours<N>>
 where
     N: CanonNode,
-    Qry<'a, Caret<N>>: ElementInformation,
+    Self: ToQuery<Query<Caret<N>>: ElementInformation>,
 {
     fn kind(&self) -> ElementKind {
         self.to(self.0).kind()
@@ -192,7 +192,7 @@ impl<'a> IntoIterator for Qry<'a, Links> {
 impl<K> QueryContext<Neighbours<K>> for Graph
 where
     Self: QueryContext<K, OutKey: CanonNode>,
-    K: CanonNode,
+    K: CanonNode + 'static,
 {
     type OutKey = Neighbours<<Self as QueryContext<K>>::OutKey>;
     type ErrorDetail = QueryError<K, <Self as QueryContext<K>>::ErrorDetail, WrongKindError>;

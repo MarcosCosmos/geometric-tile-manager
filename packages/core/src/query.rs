@@ -31,7 +31,7 @@ pub trait Standardisation: Sized {
 
 // todo: add serialisation requirement to output the results once other testing has started.
 pub trait ToQuery: Sized + Copy {
-    type Query<K>: Query<K>
+    type Query<K>: Query<K> + Sized
     where
         K: QueryKey;
     fn to<K>(self, key: K) -> Self::Query<K>
@@ -39,7 +39,7 @@ pub trait ToQuery: Sized + Copy {
         K: QueryKey;
 }
 
-pub trait Query<K>: ToQuery + Information + Deref<Target = K> {}
+pub trait Query<K>: Information + Deref<Target = K> {}
 
 pub trait Information: Deref<Target: QueryKey> + Sized {}
 

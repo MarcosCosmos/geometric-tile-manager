@@ -4,7 +4,7 @@ use std::fmt::{Debug, Display};
 use uuid::Uuid;
 
 pub trait QueryKey:
-    Sized + Copy + Clone + Debug + Display + Eq + PartialEq + Serialize + DeserializeOwned + 'static
+    Sized + Copy + Clone + Debug + Display + Eq + PartialEq + Serialize + DeserializeOwned
 {
 }
 

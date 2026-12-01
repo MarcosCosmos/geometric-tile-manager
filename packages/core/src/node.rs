@@ -117,10 +117,10 @@ where
     }
 }
 
-impl<'a, N> NodeQuery<N> for Qry<'a, N>
+impl<N> NodeQuery<N> for Qry<'_, N>
 where
     N: CanonNode,
-    Self: ToQuery<Query<Caret<N>> = Qry<'a, Caret<N>>> + Deref<Target = N>,
+    Self: Deref<Target = N>,
 {
     fn to_side(self, side: Cardinal) -> Self::Query<Caret<N>> {
         self.to(Caret::new(*self, side))

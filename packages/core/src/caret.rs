@@ -165,7 +165,7 @@ impl Navigation for Qry<'_, Caret<Tile>> {
 impl<N> QueryContext<Caret<N>> for Graph
 where
     Self: QueryContext<N, OutKey = N>,
-    N: CanonNode,
+    N: CanonNode + 'static,
 {
     type OutKey = Caret<N>;
     type ErrorDetail = KeyedError<N, <Self as QueryContext<N>>::ErrorDetail>;
