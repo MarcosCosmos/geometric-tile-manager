@@ -8,13 +8,13 @@ use crate::geometry::{
     SOUTH_EAST, SOUTH_WEST, Sign, WEST,
 };
 use crate::graph::Graph;
-use crate::iter::{IterExt, IterativeQueryNavigation, RangeIter};
+use crate::iter::RangeIter;
 use crate::key::{QueryKey, query_impl};
-use crate::line::{Line, LineQuery};
+use crate::line::Line;
 use crate::node::CanonNode;
 use crate::query::{
     ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation,
-    Qry, Query, Standardisation, ToQuery,
+    Qry, Standardisation, ToQuery,
 };
 use crate::surface::Surface;
 use crate::tile::Tile;
@@ -22,7 +22,6 @@ use geotm_macros::{Encode, QueryKey, ValidationError};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
-use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Index, IndexMut};

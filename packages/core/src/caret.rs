@@ -8,7 +8,7 @@ use crate::links::Neighbours;
 use crate::node::{CanonNode, Node, NodeQuery};
 use crate::query::{
     ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, Navigation,
-    NavigationMut, Qry, Query, ToQuery,
+    NavigationMut, Qry, ToQuery,
 };
 use crate::query_impl;
 use crate::surface::Surface;

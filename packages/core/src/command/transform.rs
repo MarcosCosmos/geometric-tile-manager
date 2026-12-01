@@ -11,7 +11,6 @@ use crate::graph::Graph;
 use crate::iter::IterativeQueryNavigation;
 use crate::key::QueryKey;
 use crate::line::LineQuery;
-use crate::node::Node;
 use crate::query::{
     ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation,
     Information, Qry, Standardisation, ToQuery,

@@ -8,7 +8,7 @@ use crate::key::QueryKey;
 use crate::line::Line;
 use crate::links::SentinelLinks;
 use crate::node::{CanonNode, Node, NodeQuery};
-use crate::query::{ElementInformation, ElementKind, Qry, Query, Standardisation, ToQuery};
+use crate::query::{ElementInformation, ElementKind, Qry, Standardisation, ToQuery};
 use crate::tile::Tile;
 use geotm_macros::{Encode, QueryKey};
 use serde::{Deserialize, Serialize};

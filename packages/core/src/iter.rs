@@ -1,6 +1,4 @@
-use crate::graph::Graph;
-use crate::key::QueryKey;
-use crate::query::{Navigation, Qry, ToQuery};
+use crate::query::Navigation;
 use std::iter::{Chain, Once};
 use std::ops::{Deref, DerefMut};
 

@@ -4,7 +4,6 @@ use crate::command::transform::SegmentedArea;
 use crate::geometry::{
     AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*,
 };
-use crate::iter;
 use crate::iter::{IterExt, MapWith};
 use crate::key::QueryKey;
 use crate::line::{Line, LineQuery};
@@ -12,7 +11,7 @@ use crate::links::{LinkQuery, Neighbours, SentinelLinks};
 use crate::node::{CanonNode, Node};
 use crate::query::{
     ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation,
-    Qry, Query, ToQuery,
+    Qry, ToQuery,
 };
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
@@ -346,7 +345,7 @@ impl Graph {
             .flat_map(|&caret| self.to(Neighbours(caret)).into_iter().map(|query| *query))
             .collect();
 
-        if opposites.len() > 0 {
+        if !opposites.is_empty() {
             // sentinels are special and connect on the same side as where they are located.
             let opposing_side = !target.side;
 
