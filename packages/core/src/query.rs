@@ -1,6 +1,6 @@
 use crate::geometry::{AreaBounds, LineBounds};
 use crate::graph::Graph;
-use crate::key::{QueryKey};
+use crate::key::QueryKey;
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut, Not};
@@ -30,9 +30,16 @@ pub trait Standardisation: Sized {
 }
 
 // todo: add serialisation requirement to output the results once other testing has started.
-pub trait GraphQuery<'a>: Deref<Target: QueryKey> + DerefMut + Sized + Copy { 
-    fn to<Q>(self, key: Q) -> Query<'a, Q> where Q: QueryKey;
+pub trait ToQuery: Sized + Copy {
+    type Query<K>: Query<K>
+    where
+        K: QueryKey;
+    fn to<K>(self, key: K) -> Self::Query<K>
+    where
+        K: QueryKey;
 }
+
+pub trait Query<K>: ToQuery + Information + Deref<Target = K> {}
 
 pub trait Information: Deref<Target: QueryKey> + Sized {}
 
@@ -79,15 +86,15 @@ pub trait NavigationMut: Navigation {
 ///   - Note: in principle, `Query<K>` should also mirror all `(Try)From/Into` traits of K that exist, mainly for convenience. A query_impl macro is provided for this, but it is not a procedural macro (yet).
 /// - `GraphQuery` implements Deref<K> and DerefMut, rather than exposing the key directly, so that it acts more like a smart `K` and there is less
 #[derive(Copy, Clone, Debug)]
-pub struct Query<'a, K>
+pub struct Qry<'a, K>
 where
-    K: QueryKey
+    K: QueryKey,
 {
     pub context: &'a Graph,
     key: K,
 }
 
-impl<'a, K> Query<'a, K>
+impl<'a, K> Qry<'a, K>
 where
     K: QueryKey,
 {
@@ -96,7 +103,7 @@ where
     }
 }
 
-impl<K> Deref for Query<'_, K>
+impl<K> Deref for Qry<'_, K>
 where
     K: QueryKey,
 {
@@ -107,7 +114,7 @@ where
     }
 }
 
-impl<K> DerefMut for Query<'_, K>
+impl<K> DerefMut for Qry<'_, K>
 where
     K: QueryKey,
 {
@@ -116,20 +123,27 @@ where
     }
 }
 
-impl<'a, K> GraphQuery<'a> for Query<'a, K>
+impl<'a, K> ToQuery for Qry<'a, K>
 where
     K: QueryKey,
 {
-    fn to<Q>(self, key: Q) -> Query<'a, Q>
+    type Query<Q>
+        = Qry<'a, Q>
+    where
+        Q: QueryKey;
+
+    fn to<Q>(self, key: Q) -> Qry<'a, Q>
     where
         Q: QueryKey,
     {
-        Query::new(self.context, key)
+        self.context.to(key)
     }
 }
-impl<'a, K> Information for Query<'a, K> where K: QueryKey {}
+impl<K> Information for Qry<'_, K> where K: QueryKey {}
 
-impl<K> PartialEq<Self> for Query<'_, K>
+impl<K> Query<K> for Qry<'_, K> where K: QueryKey {}
+
+impl<K> PartialEq<Self> for Qry<'_, K>
 where
     K: QueryKey,
 {
@@ -138,9 +152,9 @@ where
     }
 }
 
-impl<K> Eq for Query<'_, K> where K: QueryKey {}
+impl<K> Eq for Qry<'_, K> where K: QueryKey {}
 
-impl<K> PartialOrd<Self> for Query<'_, K>
+impl<K> PartialOrd<Self> for Qry<'_, K>
 where
     K: QueryKey,
     Self: Ord,

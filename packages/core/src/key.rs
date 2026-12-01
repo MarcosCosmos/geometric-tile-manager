@@ -21,20 +21,20 @@ macro_rules! query_impl {
         query_impl!{$(<$($generics),*>)? $trait_type<$($extra_source)|+> for $dest$(<$($dest_generics),+>)? $(where $($clause)+)?}
     };
     ($(<$($generics:ident),*>)? From<$source:ty> for $dest:ident$(<$($dest_generics:ident),+>)? $(where $($clause:tt)+)?) => {
-        impl<'a$($(,$generics)*)?> From<Query<'a, $source>> for Query<'a, $dest$(<$($dest_generics),+>)?> $(where $($clause)+)?
+        impl<'a$($(,$generics)*)?> From<Qry<'a, $source>> for Qry<'a, $dest$(<$($dest_generics),+>)?> $(where $($clause)+)?
         {
-            fn from(value: Query<'a, $source>) -> Self {
+            fn from(value: Qry<'a, $source>) -> Self {
                 use std::ops::Deref;
-                Query::new(value.context, $dest$(::<$($dest_generics),+>)?::from(*(value.deref())))
+                value.context.to($dest$(::<$($dest_generics),+>)?::from(*(value.deref())))
             }
         }
     };
     ($(<$($generics:ident),*>)? TryFrom<$source:ty> for $dest:ident$(<$($dest_generics:ident),+>)? $(where $($clause:tt)+)?) => {
-        impl<'a$($(,$generics)*)?> TryFrom<Query<'a, $source>> for Query<'a, $dest$(<$($dest_generics),+>)?> $(where $($clause)+)?
+        impl<'a$($(,$generics)*)?> TryFrom<Qry<'a, $source>> for Qry<'a, $dest$(<$($dest_generics),+>)?> $(where $($clause)+)?
         {
             type Error = <$dest$(<$($dest_generics),+>)? as TryFrom<$source>>::Error;
-            fn try_from(value: Query<'a, $source>) -> Result<Self, Self::Error> {
-                $dest$(::<$($dest_generics),+>)?::try_from(*value).map(|dest| Query::new(value.context, dest))
+            fn try_from(value: Qry<'a, $source>) -> Result<Self, Self::Error> {
+                $dest$(::<$($dest_generics),+>)?::try_from(*value).map(|dest| value.context.to(dest))
             }
         }
     };

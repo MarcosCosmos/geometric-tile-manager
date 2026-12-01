@@ -5,17 +5,21 @@ use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_EAST, NORTH_WEST, SOUTH,
-    SOUTH_EAST, SOUTH_WEST, WEST,
+    SOUTH_EAST, SOUTH_WEST, Sign, WEST,
 };
 use crate::graph::Graph;
-use crate::iter::IterativeQueryNavigation;
+use crate::iter::{IterExt, IterativeQueryNavigation, RangeIter};
 use crate::key::{QueryKey, query_impl};
 use crate::line::{Line, LineQuery};
 use crate::node::CanonNode;
-use crate::query::{ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GraphQuery, GroupInformation, Query, Standardisation};
+use crate::query::{
+    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation,
+    Qry, Query, Standardisation, ToQuery,
+};
 use crate::surface::Surface;
 use crate::tile::Tile;
 use geotm_macros::{Encode, QueryKey, ValidationError};
+use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::cmp::Ordering;
@@ -43,7 +47,10 @@ where
     pub south_east: K,
 }
 
-impl <N> From<N> for Area<N> where N: QueryKey {
+impl<N> From<N> for Area<N>
+where
+    N: QueryKey,
+{
     fn from(value: N) -> Self {
         Area {
             north_west: value,
@@ -124,10 +131,9 @@ where
     }
 }
 
-pub trait AreaQuery<'a>: GraphQuery<'a>
-{
-    fn to_side(self, side: Cardinal) -> Query<'a,Line>;
-    fn to_corner(self, corner: Diagonal) -> Query<'a,Tile>;
+pub trait AreaQuery: ToQuery {
+    fn to_side(self, side: Cardinal) -> Self::Query<Line>;
+    fn to_corner(self, corner: Diagonal) -> Self::Query<Tile>;
 
     fn to_segmented(self, axis: Axis) -> SegmentedArea {
         SegmentedArea::new(self.to_segments(axis).collect(), axis)
@@ -138,17 +144,16 @@ pub trait AreaQuery<'a>: GraphQuery<'a>
     /// Useful for constraining selection areas e.g. delete selections cannot include the deleted tile, and generally need to start from a given line.
     /// Note: the resulting area may become invalid. If not pre-asserted, check with into_validated!
     fn with_side(self, constraint: Line) -> Self;
+    fn to_lines(self, axis: Axis) -> RangeIter<Self::Query<Line>, Sign>;
 }
 
-impl ElementInformation for Query<'_, Area>
-{
+impl ElementInformation for Qry<'_, Area> {
     fn kind(&self) -> ElementKind {
         ElementKind::Tile
     }
 }
 
-impl ElementInformation2D for Query<'_, Area>
-{
+impl ElementInformation2D for Qry<'_, Area> {
     fn bounds(&self) -> AreaBounds {
         AreaBounds::new(
             AxisBounds::new(
@@ -163,8 +168,7 @@ impl ElementInformation2D for Query<'_, Area>
     }
 }
 
-impl<'a> GroupInformation for Query<'a, Area>
-{
+impl GroupInformation for Qry<'_, Area> {
     fn is_connected(&self) -> bool {
         self.to_side(NORTH).is_connected()
             && self.to_side(EAST).is_connected()
@@ -181,9 +185,8 @@ pub enum AreaError {
     WrongOrder { bad_sides: Vec<Cardinal> },
 }
 
-impl<'a> AreaQuery<'a> for Query<'a, Area>
-{
-    fn to_side(self, side: Cardinal) -> Query<'a,Line> {
+impl<'a> AreaQuery for Qry<'a, Area> {
+    fn to_side(self, side: Cardinal) -> Qry<'a, Line> {
         self.to(match side {
             Cardinal {
                 axis: Horizontal,
@@ -204,59 +207,29 @@ impl<'a> AreaQuery<'a> for Query<'a, Area>
         })
     }
 
-    fn to_corner(self, corner: Diagonal) -> Query<'a, Tile> {
+    fn to_corner(self, corner: Diagonal) -> Qry<'a, Tile> {
         self.to(self[corner])
     }
 
     fn to_segments(self, axis: Axis) -> impl Iterator<Item = Area> {
         debug_assert!(self.is_connected());
 
-        let start_side = Cardinal::new(axis, Negative);
-        let end_location = self.to_side(!start_side).bounds().side_location;
-
-        let terminal_ordering = match start_side.sign {
-            Negative => Ordering::Greater,
-            Positive => Ordering::Less,
-        };
-
-        let mut iter = self
-            .to_side(start_side)
-            .to_iter(!start_side.sign)
-            .inclusive()
-            .take_while(move |line| {
-                line.to_end(Negative)
-                    .bounds()
-                    .side_location
-                    .cmp(&end_location)
-                    != terminal_ordering
-                    && line
-                        .to_end(Positive)
-                        .bounds()
-                        .side_location
-                        .cmp(&end_location)
-                        != terminal_ordering
-            });
-
-        std::iter::from_fn(move || {
-            if let (Some(each_start), Some(each_end)) = (iter.next(), iter.next()) {
-                Some(match axis {
-                    Horizontal => Area {
-                        north_west: each_start[Negative],
-                        north_east: each_end[Negative],
-                        south_east: each_end[Positive],
-                        south_west: each_start[Positive],
-                    },
-                    Vertical => Area {
-                        north_west: each_start[Negative],
-                        north_east: each_start[Positive],
-                        south_west: each_end[Negative],
-                        south_east: each_end[Positive],
-                    },
-                })
-            } else {
-                None
-            }
-        })
+        self.to_lines(axis)
+            .tuples()
+            .map(move |(start, end)| match axis {
+                Horizontal => Area {
+                    north_west: start[Negative],
+                    north_east: end[Negative],
+                    south_east: end[Positive],
+                    south_west: start[Positive],
+                },
+                Vertical => Area {
+                    north_west: start[Negative],
+                    north_east: start[Positive],
+                    south_west: end[Negative],
+                    south_east: end[Positive],
+                },
+            })
     }
 
     /// Constrain an area by updating one of its sides with a line.
@@ -295,15 +268,19 @@ impl<'a> AreaQuery<'a> for Query<'a, Area>
         }
         self
     }
+
+    fn to_lines(self, axis: Axis) -> RangeIter<Qry<'a, Line>, Sign> {
+        let [start, end] = axis.to_cardinals().map(|direction| self.to_side(direction));
+        RangeIter::new(start, end, Positive)
+    }
 }
 
-impl Standardisation for Query<'_, Area>
-{
+impl Standardisation for Qry<'_, Area> {
     type Error = AreaError;
 
     fn to_validated(self) -> Result<Self, AreaError> {
-        if [NORTH_WEST, NORTH_EAST, SOUTH_EAST, SOUTH_WEST]
-            .map(|diagonal| Query::<Surface>::from(self.to_corner(diagonal)).0)
+        if Diagonal::ALL
+            .map(|diagonal| Qry::<Surface>::from(self.to_corner(diagonal)).0)
             .iter()
             .collect::<HashSet<_>>()
             .len()
@@ -311,7 +288,7 @@ impl Standardisation for Query<'_, Area>
         {
             Err(AreaError::MultipleSurfaces)
         } else {
-            let bad_sides: Vec<Cardinal> = [WEST, NORTH, EAST, SOUTH]
+            let bad_sides: Vec<Cardinal> = Cardinal::ALL
                 .into_iter()
                 .filter(|&side| self.to_side(side).to_validated().is_err())
                 .collect();
@@ -324,8 +301,7 @@ impl Standardisation for Query<'_, Area>
     }
 }
 
-impl QueryContext<Area> for Graph
-{
+impl QueryContext<Area> for Graph {
     type OutKey = Area;
 
     type ErrorDetail = QueryError<Tile, <Self as QueryContext<Tile>>::ErrorDetail, AreaError>;
@@ -333,18 +309,16 @@ impl QueryContext<Area> for Graph
     fn resolve(
         &self,
         key: Area,
-    ) -> Result<Query<'_, Self::OutKey>, KeyedError<Area, Self::ErrorDetail>> {
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Area, Self::ErrorDetail>> {
         (|| {
-            Ok(Query::new(
-                self,
-                Area {
+            Ok(self
+                .to(Area {
                     north_west: *self.resolve(key.north_west)?,
                     north_east: *self.resolve(key.north_east)?,
                     south_east: *self.resolve(key.south_east)?,
                     south_west: *self.resolve(key.south_west)?,
-                },
-            )
-            .to_validated()?)
+                })
+                .to_validated()?)
         })()
         .with_context(|_| KeyedSnafu { key })
     }

@@ -13,6 +13,13 @@ pub enum Axis {
     Vertical,
 }
 
+impl Axis {
+    pub const ALL: [Axis; 2] = [Horizontal, Vertical];
+    pub fn to_cardinals(self) -> [Cardinal; 2] {
+        [Cardinal::new(self, Negative), Cardinal::new(self, Positive)]
+    }
+}
+
 impl Display for Axis {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -32,6 +39,10 @@ impl Debug for Axis {
 pub enum Sign {
     Negative,
     Positive,
+}
+
+impl Sign {
+    pub(crate) const ALL: [Sign; 2] = [Negative, Positive];
 }
 
 impl Display for Sign {
@@ -223,23 +234,31 @@ pub struct Cardinal {
     pub sign: Sign,
 }
 
+pub const NORTH: Cardinal = Cardinal {
+    axis: Vertical,
+    sign: Negative,
+};
+pub const EAST: Cardinal = Cardinal {
+    axis: Horizontal,
+    sign: Positive,
+};
+pub const SOUTH: Cardinal = Cardinal {
+    axis: Vertical,
+    sign: Positive,
+};
+pub const WEST: Cardinal = Cardinal {
+    axis: Horizontal,
+    sign: Negative,
+};
+
 impl Cardinal {
+    pub const ALL: [Cardinal; 4] = [NORTH, EAST, SOUTH, WEST];
     pub fn new(axis: Axis, sign: Sign) -> Self {
         Self { axis, sign }
     }
 
-    pub fn perpendicular_directions(&self) -> (Cardinal, Cardinal) {
-        let axis = !self.axis;
-        (
-            Cardinal {
-                axis,
-                sign: Negative,
-            },
-            Cardinal {
-                axis,
-                sign: Positive,
-            },
-        )
+    pub fn to_perpendicular(self) -> [Cardinal; 2] {
+        (!self.axis).to_cardinals()
     }
 }
 
@@ -340,28 +359,32 @@ impl Not for Cardinal {
     }
 }
 
-pub const NORTH: Cardinal = Cardinal {
-    axis: Vertical,
-    sign: Negative,
-};
-pub const SOUTH: Cardinal = Cardinal {
-    axis: Vertical,
-    sign: Positive,
-};
-pub const EAST: Cardinal = Cardinal {
-    axis: Horizontal,
-    sign: Positive,
-};
-pub const WEST: Cardinal = Cardinal {
-    axis: Horizontal,
-    sign: Negative,
-};
-
 #[derive(Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 /// Usually associated with a corner of a box
 pub struct Diagonal {
     pub horizontal: Sign,
     pub vertical: Sign,
+}
+
+pub const NORTH_WEST: Diagonal = Diagonal {
+    horizontal: Negative,
+    vertical: Negative,
+};
+pub const NORTH_EAST: Diagonal = Diagonal {
+    horizontal: Positive,
+    vertical: Negative,
+};
+pub const SOUTH_EAST: Diagonal = Diagonal {
+    horizontal: Positive,
+    vertical: Positive,
+};
+pub const SOUTH_WEST: Diagonal = Diagonal {
+    horizontal: Negative,
+    vertical: Positive,
+};
+
+impl Diagonal {
+    pub const ALL: [Diagonal; 4] = [NORTH_WEST, NORTH_EAST, SOUTH_EAST, SOUTH_WEST];
 }
 
 impl Debug for Diagonal {
@@ -426,20 +449,3 @@ impl Display for Diagonal {
         )
     }
 }
-
-pub const NORTH_WEST: Diagonal = Diagonal {
-    horizontal: Negative,
-    vertical: Negative,
-};
-pub const NORTH_EAST: Diagonal = Diagonal {
-    horizontal: Positive,
-    vertical: Negative,
-};
-pub const SOUTH_EAST: Diagonal = Diagonal {
-    horizontal: Positive,
-    vertical: Positive,
-};
-pub const SOUTH_WEST: Diagonal = Diagonal {
-    horizontal: Negative,
-    vertical: Positive,
-};

@@ -6,8 +6,8 @@ use geotm_core::graph::Graph;
 use geotm_core::links::{LinkQuery, Links, Neighbours, SentinelLinks};
 use geotm_core::node::{Node, NodeQuery};
 use geotm_core::query::{
-    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GraphQuery,
-    Navigation, NavigationMut, Query,
+    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, Navigation,
+    NavigationMut, Qry, ToQuery,
 };
 use geotm_core::surface::Surface;
 use geotm_core::tile::Tile;
@@ -43,7 +43,8 @@ impl FocusState {
     /// checks if the current Caret<Node> still exists in the graph, and sets it to none if so
     fn prune(&mut self, graph: &Graph) {
         self.target.take_if(|c| graph.resolve(c.node).is_err());
-        self.cursors.retain(|&id, _| graph.resolve(Surface(id)).is_ok());
+        self.cursors
+            .retain(|&id, _| graph.resolve(Surface(id)).is_ok());
     }
 
     /// returns none if there is no current focus
@@ -99,7 +100,7 @@ pub struct FocusNavigator<'a, 'b> {
 /// todo: this may potentially manage shrinking and expanding selection gutters about the focus in future
 impl<'a, 'b> FocusNavigator<'a, 'b> {
     fn active_cursor(&self) -> &HistoryCursor {
-        &self.state.cursors[Query::<Surface>::from(Query::new(self.context, self.node)).as_ref()]
+        &self.state.cursors[Qry::<Surface>::from(self.context.to(self.node)).as_ref()]
     }
 }
 
@@ -114,10 +115,11 @@ impl Deref for FocusNavigator<'_, '_> {
 impl Navigation for FocusNavigator<'_, '_> {
     type Direction = Cardinal;
     fn peek(&self, direction: Cardinal) -> Option<Caret<Node>> {
-        let current = Query::new(self.context, **self);
+        let current = self.context.to(**self);
 
         if direction.axis != self.side.axis
-            && let Some(result) = Query::<Caret<Tile>>::try_from(current).ok()
+            && let Some(result) = Qry::<Caret<Tile>>::try_from(current)
+                .ok()
                 .and_then(|tile_caret| tile_caret.peek(direction.sign))
         {
             Some(result.into())
@@ -126,30 +128,31 @@ impl Navigation for FocusNavigator<'_, '_> {
             let axis = direction.axis;
             let historical_location = cursor.coord[axis];
             let candidates = {
-                let prelims: Query<Links> = match current.kind() {
+                let prelims: Qry<Links> = match current.kind() {
                     ElementKind::Tile => {
-                        let tiles: Query<Neighbours<Tile>> =
-                            Query::<Caret<Tile>>::try_from(current).unwrap().into();
+                        let tiles: Qry<Neighbours<_>> =
+                            Qry::<Caret<Tile>>::try_from(current).unwrap().into();
                         if !tiles.items().is_empty() {
                             tiles.into()
                         } else {
-                            let surfaces: Query<Neighbours<Surface>> =
-                                Query::<Surface>::from(current).to_side(current.side).into();
+                            let surfaces: Qry<Neighbours<_>> =
+                                Qry::<Surface>::from(current).to_side(current.side).into();
                             surfaces.into()
                         }
                     }
-                    ElementKind::Surface => Query::new(
-                        self.context,
-                        Neighbours::new(Surface(current.node.0), current.side),
-                    ).into(),
+                    ElementKind::Surface => self
+                        .context
+                        .to(Neighbours::new(Surface(current.node.0), current.side))
+                        .into(),
                 };
                 match *prelims {
                     Links::Surface(surfaces)
-                        if let Some(next_surface) = current.to(surfaces).into_iter().min_by_key(|node| {
-                            node.bounds()[axis].distance_to(historical_location)
-                        }) =>
+                        if let Some(next_surface) =
+                            current.to(surfaces).into_iter().min_by_key(|node| {
+                                node.bounds()[axis].distance_to(historical_location)
+                            }) =>
                     {
-                        let distant = Query::<SentinelLinks>::from(next_surface.to_side(direction));
+                        let distant = Qry::<SentinelLinks>::from(next_surface.to_side(direction));
                         if distant
                             .into_iter()
                             .any(|node| node.kind() == ElementKind::Tile)
@@ -191,8 +194,8 @@ impl NavigationMut for FocusNavigator<'_, '_> {
         let target = self.peek(direction)?;
         self.state.target = Some(target);
         // this is the history for the new target now!
-        let target = Query::new(self.context, target);
-        let target_surface_id = *Query::<Surface>::from(Query::<Node>::from(target));
+        let target = self.context.to(target);
+        let target_surface_id = *Qry::<Surface>::from(Qry::<Node>::from(target));
         let bounds = target.bounds();
         if let Some(cursor) = self.state.cursors.get_mut(target_surface_id.as_ref()) {
             if direction.axis == cursor.axis {
@@ -223,9 +226,9 @@ impl NavigationMut for FocusNavigator<'_, '_> {
     fn set_target(&mut self, target: Caret<Node>) {
         if target != **self {
             self.state.target = Some(target);
-            let target = Query::new(self.context, target);
+            let target = self.context.to(target);
             let bounds = target.bounds();
-            let surface_id = *Query::<Surface>::from(Query::<Node>::from(target));
+            let surface_id = *Qry::<Surface>::from(Qry::<Node>::from(target));
             let axis = target.side.axis;
             let mut location = Coord::default();
             location[axis] = bounds.axis_bounds.center();

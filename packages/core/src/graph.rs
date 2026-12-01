@@ -4,12 +4,16 @@ use crate::command::transform::SegmentedArea;
 use crate::geometry::{
     AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*,
 };
-use crate::iter::QueryIter;
+use crate::iter;
+use crate::iter::{IterExt, MapWith};
 use crate::key::QueryKey;
-use crate::line::Line;
+use crate::line::{Line, LineQuery};
 use crate::links::{LinkQuery, Neighbours, SentinelLinks};
 use crate::node::{CanonNode, Node};
-use crate::query::{ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation, Query};
+use crate::query::{
+    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation,
+    Qry, Query, ToQuery,
+};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
 use serde::{Deserialize, Serialize};
@@ -97,6 +101,20 @@ impl NeighbourhoodGroup {
     }
 }
 
+impl<'a> ToQuery for &'a Graph {
+    type Query<K>
+        = Qry<'a, K>
+    where
+        K: QueryKey;
+
+    fn to<Q>(self, key: Q) -> Qry<'a, Q>
+    where
+        Q: QueryKey,
+    {
+        Qry::new(self, key)
+    }
+}
+
 impl Graph {
     pub fn new() -> Self {
         Self::default()
@@ -111,13 +129,11 @@ impl Graph {
         packing_tiebreaker: Sign,
     ) {
         self.bounds.get_mut(&node_id).unwrap()[axis] = new_bounds;
-        let node = Query::new(self, Node(node_id));
-        if node.kind() == ElementKind::Surface && let Some(interior) = Query::<Surface>::from(node).to_interior() {
-            self.transform_area(
-                &interior.to_segmented(axis),
-                new_bounds,
-                packing_tiebreaker,
-            );
+        let node = self.to(Node(node_id));
+        if node.kind() == ElementKind::Surface
+            && let Some(interior) = Qry::<Surface>::from(node).to_interior()
+        {
+            self.transform_area(&interior.to_segmented(axis), new_bounds, packing_tiebreaker);
         }
     }
 
@@ -136,14 +152,14 @@ impl Graph {
         let new_segment_bounds = if container.segments.len() == 1 {
             vec![new_bounds]
         } else {
-            let old_container_bounds = Query::new(self, container.area()).bounds()[container.axis];
+            let old_container_bounds = self.to(container.area()).bounds()[container.axis];
             let old_container_size = old_container_bounds.extent();
             let new_container_size = new_bounds.extent();
             let (mut result, repairs): (Vec<AxisBounds>, Vec<AxisBounds>) = container
                 .segments
                 .iter()
                 .map(|&segment| {
-                    let original = Query::new(self, segment).bounds()[container.axis];
+                    let original = self.to(segment).bounds()[container.axis];
                     let clamped = original.clamp(&old_container_bounds);
                     let repair = AxisBounds::new(
                         original[Negative] - clamped[Negative],
@@ -209,116 +225,89 @@ impl Graph {
         };
 
         for (segment, segment_bounds) in container.segments.iter().zip(new_segment_bounds) {
-            for cross_segment in Query::new(self, *segment)
+            for cross_segment in self
+                .to(*segment)
                 .to_segments(!container.axis)
                 .collect::<Vec<_>>()
             {
-                let subcontainer = Query::new(self, cross_segment).to_segmented(container.axis);
+                println!("cross_segment: {:#?}", cross_segment);
+                let subcontainer = self.to(cross_segment).to_segmented(container.axis);
+                println!("subcontainer: {:#?}", subcontainer);
                 self.transform_area(&subcontainer, segment_bounds, packing_tiebreaker);
             }
         }
     }
 
-    fn find_insertion_index<'a, N>(&'a self, destination: &'a [Uuid], target: Caret<N>) -> Option<usize>
+    fn find_insertion_index<'a, N>(&'a self, destination: &'a [Uuid], target: Caret<N>) -> usize
     where
         N: CanonNode + AsRef<Uuid> + From<Uuid>,
-        Query<'a, Caret<N>>: CaretQuery<'a, N> + Deref<Target=Caret<N>>
+        Qry<'a, Caret<N>>: CaretQuery<N> + Deref<Target = Caret<N>>,
     {
-        if !destination.iter().any(|id| id == target.node.as_ref()) {
-            let target = Query::new(self, target);
-            Some(
-                destination
-                    .iter()
-                    .position(|sib| Query::new(self, Caret::new(N::from(*sib), target.side)) < target)
-                    .unwrap_or(destination.len()),
-            )
-        } else {
-            None
-        }
+        let target = self.to(target);
+        destination
+            .iter()
+            .position(|sib| self.to(Caret::new(N::from(*sib), target.side)) > target)
+            .unwrap_or(destination.len())
     }
 
     fn link<N>(&mut self, a: Caret<N>, b: Caret<N>)
     where
         N: CanonNode,
-        for<'a> Query<'a, Neighbours<N>>: LinkQuery<'a>,
+        for<'a> Qry<'a, Neighbours<N>>: LinkQuery<'a>,
         Self: NeighbourIndexMut<Neighbours<N>>,
     {
         debug_assert_ne!(a.node, b.node);
 
-        if let Some(index) = self.find_insertion_index(Query::new(self, Neighbours(a)).items(), b) {
-            self.neighbours_mut(Neighbours(a)).insert(index, b.node.into());
-        }
+        let index = self.find_insertion_index(self.to(Neighbours(a)).items(), b);
+        self.neighbours_mut(Neighbours(a))
+            .insert(index, b.node.into());
 
-        if let Some(index) = self.find_insertion_index(Query::new(self, Neighbours(b)).items(), a) {
-            self.neighbours_mut(Neighbours(b)).insert(index, a.node.into());
-        }
+        let index = self.find_insertion_index(self.to(Neighbours(b)).items(), a);
+        self.neighbours_mut(Neighbours(b))
+            .insert(index, a.node.into());
     }
 
-    fn unlink<N>(&mut self, a:Caret<N>, b: Caret<N>)
+    fn unlink<N>(&mut self, a: Caret<N>, b: Caret<N>)
     where
         N: CanonNode,
         Self: NeighbourIndexMut<Neighbours<N>>,
     {
         debug_assert_ne!(a.node.as_ref(), b.node.as_ref());
-        self.neighbours_mut(Neighbours(a)).retain(|id| id != b.node.as_ref());
-        self.neighbours_mut(Neighbours(b)).retain(|id| id != a.node.as_ref());
-    }
-
-    pub(crate) fn replace_sentinels(&mut self, sentinel: Caret<Surface>, replacement: Line) {
-        let mut replacements: Vec<Uuid> = Query::new(self, replacement).into_iter().map(|caret| caret.node.0).collect();
-        let links = self.neighbours_mut(SentinelLinks(sentinel));
-        std::mem::swap(links, &mut replacements);
-    }
-
-    pub(crate) fn link_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
-        let key = SentinelLinks(sentinel);
-        let target = Caret::new(target, sentinel.side);
-        if let Some(index) = self.find_insertion_index(Query::new(self, key).items(), target) {
-            self.neighbours_mut(key).insert(index, target.node.into());
-        }
-    }
-
-    pub(crate) fn unlink_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
-        self.neighbours_mut(SentinelLinks(sentinel)).retain(|id| id != target.as_ref());
+        self.neighbours_mut(Neighbours(a))
+            .retain(|id| id != b.node.as_ref());
+        self.neighbours_mut(Neighbours(b))
+            .retain(|id| id != a.node.as_ref());
     }
 
     pub(crate) fn replace_neighbours(&mut self, target: Line, replacement: Line) {
-        debug_assert!(Query::new(self, target).is_connected());
-        debug_assert!(Query::new(self, replacement).is_connected());
-        let target = Query::new(self, target);
+        debug_assert_ne!(target[Negative], replacement[Negative]);
+        debug_assert_ne!(target[Positive], replacement[Positive]);
+        debug_assert_ne!(target.side, replacement.side);
+        debug_assert!(self.to(target).is_connected());
+        debug_assert!(self.to(replacement).is_connected());
+        let target = self.to(target);
 
         let targets: Vec<_> = target.into_iter().map(|c| *c).collect();
 
         let opposites: Vec<_> = targets
             .iter()
-            .flat_map(|&caret| {
-                Query::new(self, Neighbours(caret))
-                    .into_iter()
-                    .map(|query| *query)
-            })
+            .flat_map(|&caret| self.to(Neighbours(caret)).into_iter().map(|query| *query))
             .collect();
 
         let (full_replacement_bounds, replacements) = {
-            let replacement = Query::new(self, replacement);
+            let replacement = self.to(replacement);
             (
                 replacement.bounds().axis_bounds,
                 replacement.into_iter().map(|c| *c).collect::<Vec<_>>(),
             )
         };
 
-        // sentinels are special and connect on the same side as where they are located.
         let opposing_side = !target.side;
-
-        let target = *target;
-
-        // println!("targ: {:?}", targets);
-        // println!("op: {:?}", opposites);
-        // println!("rep: {:?}", replacements);
 
         for &target_caret in &targets {
             for &opposing_id in &opposites {
                 let opposing_caret = Caret::new(opposing_id, opposing_side);
-                let opposing_bounds = Query::new(self, opposing_caret).bounds().axis_bounds;
+                let opposing_bounds = self.to(opposing_caret).bounds().axis_bounds;
                 match full_replacement_bounds.alignment(&opposing_bounds) {
                     BoundsAlignment::Before | BoundsAlignment::After => {}
                     _ => {
@@ -328,22 +317,19 @@ impl Graph {
             }
         }
 
-        // sentinels are also special in that they don't connect to each other
-        if target != replacement {
-            for original_caret in targets {
-                let original_bounds = Query::new(self, original_caret).bounds().axis_bounds;
+        for original_caret in targets {
+            let original_bounds = self.to(original_caret).bounds().axis_bounds;
 
-                for &replacement_caret in &replacements {
-                    let replacement_bounds =
-                        Query::new(self, replacement_caret).bounds().axis_bounds;
-                    match replacement_bounds.alignment(&original_bounds) {
-                        BoundsAlignment::Before | BoundsAlignment::After => {}
-                        _ => {
-                            self.link(
-                                original_caret,
-                                replacement_caret,
-                            );
-                        }
+            for &replacement_caret in &replacements {
+                let replacement_bounds =
+                    self.to(replacement_caret).bounds().axis_bounds;
+                match replacement_bounds.alignment(&original_bounds) {
+                    BoundsAlignment::Before | BoundsAlignment::After => {}
+                    _ => {
+                        self.link(
+                            original_caret,
+                            replacement_caret,
+                        );
                     }
                 }
             }
@@ -352,49 +338,76 @@ impl Graph {
 
     /// note: the replacements are attached to the scope, since it's possible that at this stage the scope has no opposites yet
     pub(crate) fn update_connections(&mut self, target: Line) {
-        let target = Query::new(self, target);
+        let target = self.to(target);
         let targets: Vec<_> = target.into_iter().map(|c| *c).collect();
 
         let opposites: Vec<_> = targets
             .iter()
-            .flat_map(|&caret| {
-                Query::new(self, Neighbours(caret))
-                    .into_iter()
-                    .map(|query| *query)
-            })
+            .flat_map(|&caret| self.to(Neighbours(caret)).into_iter().map(|query| *query))
             .collect();
 
-        println!("source: {:?}", *target);
+        if opposites.len() > 0 {
+            // sentinels are special and connect on the same side as where they are located.
+            let opposing_side = !target.side;
 
-        println!("targ: {:?}", targets);
-        println!("op: {:?}", opposites);
-
-        // sentinels are special and connect on the same side as where they are located.
-        let opposing_side = !target.side;
-
-        for target_caret in targets {
-            let target_bounds = Query::new(self, target_caret).bounds().axis_bounds;
-            for &opposing_id in &opposites {
-                let opposing_caret = Caret::new(opposing_id, opposing_side);
-                let opposing_bounds = Query::new(self, opposing_caret).bounds().axis_bounds;
-                self.unlink(target_caret, opposing_caret);
-                if !matches!(target_bounds.alignment(&opposing_bounds), BoundsAlignment::Before | BoundsAlignment::After)
-                {
-                    self.link(target_caret, opposing_caret);
+            for target_caret in targets {
+                let target_bounds = self.to(target_caret).bounds().axis_bounds;
+                for &opposing_id in &opposites {
+                    let opposing_caret = Caret::new(opposing_id, opposing_side);
+                    let opposing_bounds = self.to(opposing_caret).bounds().axis_bounds;
+                    self.unlink(target_caret, opposing_caret);
+                    if !matches!(
+                        target_bounds.alignment(&opposing_bounds),
+                        BoundsAlignment::Before | BoundsAlignment::After
+                    ) {
+                        self.link(target_caret, opposing_caret);
+                    }
                 }
+            }
+        } else if let Some(sentinel) = target.to_sentinel() {
+            let sentinel = *sentinel;
+            for target_caret in targets {
+                self.unlink_sentinel(sentinel, target_caret.node);
+                self.link_sentinel(sentinel, target_caret.node);
             }
         }
     }
 
-    pub fn iter(&self) -> QueryIter<'_, Node, Uuid, Keys<'_, Uuid, AreaBounds>> {
-        QueryIter::new(self, self.bounds.keys())
+    pub(crate) fn link_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
+        let key = SentinelLinks(sentinel);
+        let target = Caret::new(target, sentinel.side);
+        let index = self.find_insertion_index(self.to(key).items(), target);
+        self.neighbours_mut(key).insert(index, target.node.into());
+    }
+
+    pub(crate) fn unlink_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
+        self.neighbours_mut(SentinelLinks(sentinel))
+            .retain(|id| id != target.as_ref());
+    }
+
+    pub(crate) fn replace_sentinels(&mut self, sentinel: Caret<Surface>, replacement: Line) {
+        let mut replacements: Vec<Uuid> = self
+            .to(replacement)
+            .into_iter()
+            .map(|caret| caret.node.0)
+            .collect();
+        let links = self.neighbours_mut(SentinelLinks(sentinel));
+        std::mem::swap(links, &mut replacements);
+    }
+
+    pub fn iter<'a>(
+        &'a self,
+    ) -> MapWith<Keys<'a, Uuid, AreaBounds>, &'a Self, fn(&'a Self, &Uuid) -> Qry<'a, Node>> {
+        self.bounds
+            .keys()
+            .map_with(self, |graph, id| graph.to((*id).into()))
     }
 }
 
 impl<'a> IntoIterator for &'a Graph {
-    type Item = Query<'a, Node>;
+    type Item = Qry<'a, Node>;
     /// Note: The type of the inner iter should not be considered stable information
-    type IntoIter = QueryIter<'a, Node, Uuid, Keys<'a, Uuid, AreaBounds>>;
+    type IntoIter = MapWith<Keys<'a, Uuid, AreaBounds>, Self, fn(Self, &Uuid) -> Qry<'a, Node>>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()
@@ -405,25 +418,34 @@ impl<'a> IntoIterator for &'a Graph {
 /// Don't want to make it public because I don't want to expose the implementation details of the graph other than through queries.
 trait NeighbourIndexMut<Idx>
 where
-    Idx: QueryKey
+    Idx: QueryKey,
 {
     fn neighbours_mut(&mut self, index: Idx) -> &mut Vec<Uuid>;
 }
 
 impl NeighbourIndexMut<Neighbours<Tile>> for Graph {
     fn neighbours_mut(&mut self, index: Neighbours<Tile>) -> &mut Vec<Uuid> {
-        &mut self.tile_neighbourhoods.get_mut(index.0.node.as_ref()).unwrap()[index.0.side]
+        &mut self
+            .tile_neighbourhoods
+            .get_mut(index.0.node.as_ref())
+            .unwrap()[index.0.side]
     }
 }
 
 impl NeighbourIndexMut<Neighbours<Surface>> for Graph {
     fn neighbours_mut(&mut self, index: Neighbours<Surface>) -> &mut Vec<Uuid> {
-        &mut self.surface_neighbourhoods.get_mut(index.0.node.as_ref()).unwrap()[index.0.side]
+        &mut self
+            .surface_neighbourhoods
+            .get_mut(index.0.node.as_ref())
+            .unwrap()[index.0.side]
     }
 }
 
 impl NeighbourIndexMut<SentinelLinks> for Graph {
     fn neighbours_mut(&mut self, index: SentinelLinks) -> &mut Vec<Uuid> {
-        &mut self.sentinel_neighbourhoods.get_mut(index.0.node.as_ref()).unwrap()[index.0.side]
+        &mut self
+            .sentinel_neighbourhoods
+            .get_mut(index.0.node.as_ref())
+            .unwrap()[index.0.side]
     }
 }

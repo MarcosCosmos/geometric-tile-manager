@@ -4,13 +4,13 @@ use crate::error::{KeyedError, QueryError};
 use crate::geometry::AreaBounds;
 use crate::graph::{Graph, NeighbourhoodGroup};
 use crate::key::QueryKey;
-use crate::query::Query;
+use crate::query::{Qry, ToQuery};
+use crate::surface::Surface;
 use geotm_macros::QueryKey;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::Deref;
 use uuid::Uuid;
-use crate::surface::Surface;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Command, QueryKey)]
 pub struct AddSurface(pub AreaBounds);
@@ -36,8 +36,8 @@ impl QueryContext<AddSurface> for Graph {
     fn resolve(
         &self,
         key: AddSurface,
-    ) -> Result<Query<'_, Self::OutKey>, KeyedError<AddSurface, Self::ErrorDetail>> {
-        Ok(Query::new(self, key))
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<AddSurface, Self::ErrorDetail>> {
+        Ok(self.to(key))
     }
 }
 
@@ -47,7 +47,7 @@ impl RawCommandExecutor<AddSurface> for Graph {
     fn execute(&mut self, command: AddSurface) -> Self::Response {
         let id = Uuid::new_v4();
         self.bounds.insert(id, *command);
-        self.tile_neighbourhoods
+        self.surface_neighbourhoods
             .insert(id, NeighbourhoodGroup::new());
         self.sentinel_neighbourhoods
             .insert(id, NeighbourhoodGroup::new());

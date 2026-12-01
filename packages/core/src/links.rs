@@ -3,11 +3,12 @@ use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError};
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
-use crate::iter::QueryIter;
+use crate::iter;
+use crate::iter::{IterExt, MapWith};
 use crate::key::{QueryKey, query_impl};
 use crate::node::{CanonNode, Node};
-use crate::query::{ElementInformation, ElementKind, GraphQuery, Query,
-};
+use crate::query::Query;
+use crate::query::{ElementInformation, ElementKind, Qry, ToQuery};
 use crate::surface::Surface;
 use crate::tile::Tile;
 use geotm_macros::{Encode, QueryKey};
@@ -20,7 +21,7 @@ use uuid::Uuid;
 pub enum Links {
     Tile(Neighbours<Tile>),
     Surface(Neighbours<Surface>),
-    Sentinel(SentinelLinks)
+    Sentinel(SentinelLinks),
 }
 
 impl Display for Links {
@@ -31,16 +32,21 @@ impl Display for Links {
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
 #[encode("[{}]")]
+#[repr(transparent)]
 pub struct Neighbours<K>(pub Caret<K>)
 where
     K: QueryKey;
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
 #[encode("|{}|")]
-pub struct SentinelLinks<K=Uuid>(#[serde(bound(deserialize = "K: QueryKey"))]pub Caret<Surface<K>>) where K: QueryKey;
+#[repr(transparent)]
+pub struct SentinelLinks<K = Uuid>(
+    #[serde(bound(deserialize = "K: QueryKey"))] pub Caret<Surface<K>>,
+)
+where
+    K: QueryKey;
 
-pub trait LinkQuery<'a>
-{
+pub trait LinkQuery<'a> {
     fn items(&self) -> &'a [Uuid];
 }
 
@@ -53,43 +59,37 @@ where
     }
 }
 
-impl From<Caret<Tile>> for Neighbours<Tile>
-{
+impl From<Caret<Tile>> for Neighbours<Tile> {
     fn from(value: Caret<Tile>) -> Self {
         Self(value)
     }
 }
 
-impl From<Caret<Surface>> for Neighbours<Surface>
-{
+impl From<Caret<Surface>> for Neighbours<Surface> {
     fn from(value: Caret<Surface>) -> Self {
         Self(value)
     }
 }
 
-impl From<Caret<Surface>> for SentinelLinks
-{
+impl From<Caret<Surface>> for SentinelLinks {
     fn from(value: Caret<Surface>) -> Self {
         Self(value)
     }
 }
 
-impl From<Neighbours<Tile>> for Links
-{
+impl From<Neighbours<Tile>> for Links {
     fn from(value: Neighbours<Tile>) -> Self {
         Self::Tile(value)
     }
 }
 
-impl From<Neighbours<Surface>> for Links
-{
+impl From<Neighbours<Surface>> for Links {
     fn from(value: Neighbours<Surface>) -> Self {
         Self::Surface(value)
     }
 }
 
-impl From<SentinelLinks> for Links
-{
+impl From<SentinelLinks> for Links {
     fn from(value: SentinelLinks) -> Self {
         Self::Sentinel(value)
     }
@@ -101,20 +101,19 @@ query_impl! { From<Caret<Surface>> for SentinelLinks }
 
 query_impl! { From<Neighbours<Tile> | Neighbours<Surface> | SentinelLinks> for Links }
 
-impl<'a, N> ElementInformation for Query<'a, Neighbours<N>>
+impl<'a, N> ElementInformation for Qry<'a, Neighbours<N>>
 where
     N: CanonNode,
-    Query<'a, Caret<N>>: ElementInformation,
+    Qry<'a, Caret<N>>: ElementInformation,
 {
     fn kind(&self) -> ElementKind {
         self.to(self.0).kind()
     }
 }
 
-impl<'a> LinkQuery<'a> for Query<'a, Neighbours<Tile>> {
+impl<'a> LinkQuery<'a> for Qry<'a, Neighbours<Tile>> {
     fn items(&self) -> &'a [Uuid] {
-        self
-            .context
+        self.context
             .tile_neighbourhoods
             .get(self.0.node.as_ref())
             .map(|group| group[self.0.side].as_slice())
@@ -122,7 +121,7 @@ impl<'a> LinkQuery<'a> for Query<'a, Neighbours<Tile>> {
     }
 }
 
-impl<'a> LinkQuery<'a> for Query<'a, Neighbours<Surface>> {
+impl<'a> LinkQuery<'a> for Qry<'a, Neighbours<Surface>> {
     fn items(&self) -> &'a [Uuid] {
         self.context
             .surface_neighbourhoods
@@ -132,10 +131,9 @@ impl<'a> LinkQuery<'a> for Query<'a, Neighbours<Surface>> {
     }
 }
 
-impl<'a> LinkQuery<'a> for Query<'a, SentinelLinks> {
+impl<'a> LinkQuery<'a> for Qry<'a, SentinelLinks> {
     fn items(&self) -> &'a [Uuid] {
-        self
-            .context
+        self.context
             .sentinel_neighbourhoods
             .get(self.0.node.as_ref())
             .map(|group| group[self.0.side].as_slice())
@@ -143,20 +141,23 @@ impl<'a> LinkQuery<'a> for Query<'a, SentinelLinks> {
     }
 }
 
-impl<'a, N> IntoIterator for Query<'a, Neighbours<N>>
+impl<'a, N> IntoIterator for Qry<'a, Neighbours<N>>
 where
-    Query<'a, Neighbours<N>>: LinkQuery<'a>,
-    N: CanonNode
+    Qry<'a, Neighbours<N>>: LinkQuery<'a>,
+    N: CanonNode,
 {
-    type Item = Query<'a, N>;
-    type IntoIter = QueryIter<'a, N, Uuid, std::slice::Iter<'a, Uuid>>;
+    type Item = Qry<'a, N>;
+    type IntoIter =
+        MapWith<std::slice::Iter<'a, Uuid>, &'a Graph, fn(&'a Graph, &Uuid) -> Self::Item>;
 
     fn into_iter(self) -> Self::IntoIter {
-        QueryIter::new(self.context, self.items().iter())
+        self.items()
+            .iter()
+            .map_with(self.context, |graph, id| graph.to((*id).into()))
     }
 }
 
-impl<'a> LinkQuery<'a> for Query<'a, Links> {
+impl<'a> LinkQuery<'a> for Qry<'a, Links> {
     fn items(&self) -> &'a [Uuid] {
         match **self {
             Links::Tile(tiles) => self.to(tiles).items(),
@@ -166,24 +167,29 @@ impl<'a> LinkQuery<'a> for Query<'a, Links> {
     }
 }
 
-impl<'a> IntoIterator for Query<'a, SentinelLinks> {
-    type Item = Query<'a, Tile>;
-    type IntoIter = QueryIter<'a, Tile, Uuid, std::slice::Iter<'a, Uuid>>;
+impl<'a> IntoIterator for Qry<'a, SentinelLinks> {
+    type Item = Qry<'a, Tile>;
+    type IntoIter =
+        MapWith<std::slice::Iter<'a, Uuid>, &'a Graph, fn(&'a Graph, &Uuid) -> Self::Item>;
 
     fn into_iter(self) -> Self::IntoIter {
-        QueryIter::new(self.context, self.items().iter())
+        self.items()
+            .iter()
+            .map_with(self.context, |graph, id| graph.to((*id).into()))
     }
 }
 
-impl<'a> IntoIterator for Query<'a, Links> {
-    type Item = Query<'a, Node>;
-    type IntoIter = QueryIter<'a, Node, Uuid, std::slice::Iter<'a, Uuid>>;
+impl<'a> IntoIterator for Qry<'a, Links> {
+    type Item = Qry<'a, Node>;
+    type IntoIter =
+        MapWith<std::slice::Iter<'a, Uuid>, &'a Graph, fn(&'a Graph, &Uuid) -> Self::Item>;
 
     fn into_iter(self) -> Self::IntoIter {
-        QueryIter::new(self.context, self.items().iter())
+        self.items()
+            .iter()
+            .map_with(self.context, |graph, id| graph.to((*id).into()))
     }
 }
-
 
 impl<K> QueryContext<Neighbours<K>> for Graph
 where
@@ -196,13 +202,10 @@ where
     fn resolve(
         &self,
         key: Neighbours<K>,
-    ) -> Result<Query<'_, Self::OutKey>, KeyedError<Neighbours<K>, Self::ErrorDetail>> {
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Neighbours<K>, Self::ErrorDetail>> {
         (|| {
             let caret: Caret<K> = key.into();
-            Ok(Query::new(
-                self,
-                Neighbours::new(*self.resolve(caret.node)?, caret.side),
-            ))
+            Ok(self.to(Neighbours::new(*self.resolve(caret.node)?, caret.side)))
         })()
         .with_context(|_| KeyedSnafu { key })
     }

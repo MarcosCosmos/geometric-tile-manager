@@ -6,8 +6,12 @@ use crate::key::QueryKey;
 use crate::line::Line;
 use crate::links::Neighbours;
 use crate::node::{CanonNode, Node, NodeQuery};
-use crate::query::{ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GraphQuery, Navigation, NavigationMut, Query};
+use crate::query::{
+    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, Navigation,
+    NavigationMut, Qry, Query, ToQuery,
+};
 use crate::query_impl;
+use crate::surface::Surface;
 use crate::tile::Tile;
 use geotm_macros::{Encode, QueryKey};
 use serde::{Deserialize, Serialize};
@@ -15,7 +19,6 @@ use snafu::ResultExt;
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::Deref;
-use crate::surface::Surface;
 
 /// A caret is a position on the side of a node.
 /// they provide the step function for navigating along the gutter of carets parallel to them.
@@ -40,8 +43,9 @@ where
     }
 }
 
-impl <K> TryFrom<Line<K>> for Caret<K>
-    where K: QueryKey + TryFrom<Line<K>>
+impl<K> TryFrom<Line<K>> for Caret<K>
+where
+    K: QueryKey + TryFrom<Line<K>>,
 {
     type Error = <K as TryFrom<Line<K>>>::Error;
     fn try_from(value: Line<K>) -> Result<Self, Self::Error> {
@@ -51,7 +55,8 @@ impl <K> TryFrom<Line<K>> for Caret<K>
 }
 
 impl<N> From<Neighbours<N>> for Caret<N>
-    where N: QueryKey
+where
+    N: QueryKey,
 {
     fn from(value: Neighbours<N>) -> Self {
         value.0
@@ -61,11 +66,10 @@ impl<N> From<Neighbours<N>> for Caret<N>
 query_impl! { TryFrom<Line> for Caret<Tile> }
 query_impl! { <N> From<Neighbours<N>> for Caret<N> where N: CanonNode }
 
-impl <'a> TryFrom<Query<'a, Caret<Node>>> for Query<'a, Caret<Tile>>
-{
-    type Error = <Query<'a, Tile> as TryFrom<Query<'a, Node>>>::Error;
-    fn try_from(value: Query<'a, Caret<Node>>) -> Result<Self, Self::Error> {
-        let tile = Query::<Tile>::try_from(Query::<Node>::from(value))?;
+impl<'a> TryFrom<Qry<'a, Caret<Node>>> for Qry<'a, Caret<Tile>> {
+    type Error = <Qry<'a, Tile> as TryFrom<Qry<'a, Node>>>::Error;
+    fn try_from(value: Qry<'a, Caret<Node>>) -> Result<Self, Self::Error> {
+        let tile = Qry::<Tile>::try_from(Qry::<Node>::from(value))?;
         Ok(value.to(Caret::new(*tile, value.side)))
     }
 }
@@ -82,11 +86,11 @@ impl From<Caret<Surface>> for Caret<Node> {
     }
 }
 
-pub trait CaretQuery<'a, N>: GraphQuery<'a> + Deref<Target = Caret<N>>
+pub trait CaretQuery<N>: ToQuery + Deref<Target = Caret<N>>
 where
-    N: QueryKey
+    N: QueryKey,
 {
-    fn to_node(self) -> Query<'a,N>;
+    fn to_node(self) -> Self::Query<N>;
 }
 
 pub trait CaretNavigationMut<N>: NavigationMut + Deref<Target = Caret<N>>
@@ -98,7 +102,7 @@ where
     fn set_side(&mut self, side: Cardinal);
 }
 
-impl<N> ElementInformation for Query<'_, Caret<N>>
+impl<N> ElementInformation for Qry<'_, Caret<N>>
 where
     N: CanonNode,
 {
@@ -107,7 +111,7 @@ where
     }
 }
 
-impl<N> ElementInformation1D for Query<'_, Caret<N>>
+impl<N> ElementInformation1D for Qry<'_, Caret<N>>
 where
     N: CanonNode,
 {
@@ -121,19 +125,19 @@ where
     }
 }
 
-impl<'a, N> CaretQuery<'a, N> for Query<'_, Caret<N>>
+impl<'a, N> CaretQuery<N> for Qry<'_, Caret<N>>
 where
     N: CanonNode,
-    Self: GraphQuery<'a> + Deref<Target = Caret<N>>
+    Self: ToQuery<Query<N> = Qry<'a, N>> + Deref<Target = Caret<N>>,
 {
-    fn to_node(self) -> Query<'a, N> {
+    fn to_node(self) -> Self::Query<N> {
         self.to(self.node)
     }
 }
 
-impl<N> Ord for Query<'_, Caret<N>>
+impl<N> Ord for Qry<'_, Caret<N>>
 where
-    N: CanonNode
+    N: CanonNode,
 {
     fn cmp(&self, other: &Self) -> Ordering {
         self.bounds().axis_bounds.cmp(&other.bounds().axis_bounds)
@@ -141,8 +145,7 @@ where
 }
 
 /// For `Caret` queries, navigation is amongst collinear carets.
-impl Navigation for Query<'_, Caret<Tile>> where
-{
+impl Navigation for Qry<'_, Caret<Tile>> {
     type Direction = Sign;
 
     fn peek(&self, direction: Sign) -> Option<Caret<Tile>> {
@@ -161,7 +164,7 @@ impl Navigation for Query<'_, Caret<Tile>> where
 
 impl<N> QueryContext<Caret<N>> for Graph
 where
-    Self: QueryContext<N, OutKey=N>,
+    Self: QueryContext<N, OutKey = N>,
     N: CanonNode,
 {
     type OutKey = Caret<N>;
@@ -170,15 +173,12 @@ where
     fn resolve(
         &self,
         key: Caret<N>,
-    ) -> Result<Query<'_, Self::OutKey>, KeyedError<Caret<N>, Self::ErrorDetail>> {
-        Ok(Query::new(
-            self,
-            Caret::new(
-                *self
-                    .resolve(key.node)
-                    .with_context(|_| KeyedSnafu { key })?,
-                key.side,
-            ),
-        ))
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Caret<N>, Self::ErrorDetail>> {
+        Ok(self.to(Caret::new(
+            *self
+                .resolve(key.node)
+                .with_context(|_| KeyedSnafu { key })?,
+            key.side,
+        )))
     }
 }

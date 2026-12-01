@@ -1220,6 +1220,7 @@ name = "geotm-core"
 version = "0.1.0"
 dependencies = [
  "geotm-macros",
+ "itertools",
  "serde",
  "snafu",
  "uuid",

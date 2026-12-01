@@ -16,7 +16,7 @@
 //     type OutKey = TransformArea;
 //
 //     fn desugar(&self, sugar: Sugar<TransformArea<Line, i32>>) -> Self::OutKey {
-//         let line = Query::new(self.0, sugar.0.target);
+//         let line = self.0.to(sugar.0.target);
 //         // here we assume that the line has already resolved, because the code for that is local to our sugar!
 //         let area = line.to_area(|iter| iter.last()).unwrap();
 //         let mut bounds = area.bounds()[line.side.axis];

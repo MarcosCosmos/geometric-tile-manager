@@ -1,14 +1,13 @@
 use crate::graph::Graph;
 use crate::key::QueryKey;
-use crate::query::{Navigation, Query};
+use crate::query::{Navigation, Qry, ToQuery};
 use std::iter::{Chain, Once};
-use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 
 pub trait IterativeQueryNavigation: Navigation + Ord {
     fn to_next(self, direction: Self::Direction) -> Option<Self>;
 
-    fn to_iter(self, direction: Self::Direction) -> NavIter<Self>
+    fn to_siblings(self, direction: Self::Direction) -> NavIter<Self>
     where
         Self: Copy,
     {
@@ -28,7 +27,7 @@ where
 #[derive(Copy, Clone, Debug)]
 pub struct NavIter<T>
 where
-    T: IterativeQueryNavigation
+    T: IterativeQueryNavigation,
 {
     current: T,
     direction: T::Direction,
@@ -70,57 +69,38 @@ where
 }
 
 #[derive(Copy, Clone, Debug)]
-pub struct QueryIter<'a, Q, K, Iter>
+pub struct MapWith<I, C, F>
 where
-    Q: QueryKey,
-    K: QueryKey + Into<Q>,
-    Iter: Iterator<Item = &'a K>,
+    I: Iterator,
 {
-    context: &'a Graph,
-    inner: Iter,
-    _phantom: PhantomData<Q>,
+    inner: I,
+    f: F,
+    context: C,
 }
 
-impl<'a, Q, K, Iter> QueryIter<'a, Q, K, Iter>
+impl<I, C, F, K, O> Iterator for MapWith<I, C, F>
 where
-    Q: QueryKey,
-    K: QueryKey + Into<Q>,
-    Iter: Iterator<Item = &'a K>,
+    F: Fn(C, K) -> O,
+    I: Iterator<Item = K>,
+    C: Copy,
 {
-    pub fn new(context: &'a Graph, inner: Iter) -> Self {
-        Self {
-            context,
-            inner,
-            _phantom: Default::default(),
-        }
-    }
-}
-
-impl<'a, Q, K, Iter> Iterator for QueryIter<'a, Q, K, Iter>
-where
-    Q: QueryKey,
-    K: QueryKey + Into<Q>,
-    Iter: Iterator<Item = &'a K>,
-{
-    type Item = Query<'a, Q>;
+    type Item = O;
 
     fn next(&mut self) -> Option<Self::Item> {
-        self.inner
-            .next()
-            .map(|&item| Query::new(self.context, item.into()))
+        self.inner.next().map(|item| (self.f)(self.context, item))
     }
 }
 
-impl<'a, Q, K, Iter> DoubleEndedIterator for QueryIter<'a, Q, K, Iter>
+impl<I, C, F, K, O> DoubleEndedIterator for MapWith<I, C, F>
 where
-    Q: QueryKey,
-    K: QueryKey + Into<Q>,
-    Iter: DoubleEndedIterator<Item = &'a K>,
+    F: Fn(C, K) -> O,
+    I: DoubleEndedIterator<Item = K>,
+    C: Copy,
 {
     fn next_back(&mut self) -> Option<Self::Item> {
         self.inner
             .next_back()
-            .map(|&item| Query::new(self.context, item.into()))
+            .map(|item| (self.f)(self.context, item))
     }
 }
 
@@ -129,22 +109,14 @@ where
 /// So it is a logic error to construct this iter over a range that doesn't connect.
 /// Also, this iterator technically evaluates one step ahead of it's return (mainly for inclusivity), but that should be inconsequential for queries.
 #[derive(Copy, Clone, Debug)]
-pub struct RangeIter<T>
-where
-    T: IterativeQueryNavigation + Copy,
-    <T as Deref>::Target: Sized,
-{
+pub struct RangeIter<T, D> {
     current: Option<T>,
     back_current: Option<T>,
-    direction: T::Direction,
+    direction: D,
 }
 
-impl<T> RangeIter<T>
-where
-    T: IterativeQueryNavigation + Copy,
-    <T as Deref>::Target: Sized,
-{
-    pub fn new(start: T, end: T, direction: T::Direction) -> Self {
+impl<T, D> RangeIter<T, D> {
+    pub fn new(start: T, end: T, direction: D) -> Self {
         Self {
             current: Some(start),
             back_current: Some(end),
@@ -153,7 +125,7 @@ where
     }
 }
 
-impl<T> Iterator for RangeIter<T>
+impl<T> Iterator for RangeIter<T, T::Direction>
 where
     T: IterativeQueryNavigation + Copy,
     <T as Deref>::Target: Sized,
@@ -175,7 +147,7 @@ where
     }
 }
 
-impl<T> DoubleEndedIterator for RangeIter<T>
+impl<T> DoubleEndedIterator for RangeIter<T, T::Direction>
 where
     T: IterativeQueryNavigation + Copy,
     <T as Deref>::Target: Sized,
@@ -191,3 +163,24 @@ where
         Some(back_current)
     }
 }
+
+pub trait IterExt
+where
+    Self: Iterator + Sized,
+{
+    /// A specialized version of [std::iter::Iterator::map] that allows IntoIterator to be implemented for what would otherwise be a capturing closure.
+    /// The moat common usage is wrapping some underlying data into a [`Qry`] for some newtype
+    fn map_with<C, F, K, O>(self, context: C, f: F) -> MapWith<Self, C, F>
+    where
+        F: Fn(C, K) -> O,
+        Self: Iterator<Item = K>,
+        C: Copy,
+    {
+        MapWith {
+            inner: self,
+            context,
+            f,
+        }
+    }
+}
+impl<T> IterExt for T where T: Iterator + Sized {}

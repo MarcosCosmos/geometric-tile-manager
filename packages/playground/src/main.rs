@@ -7,5 +7,6 @@ fn main() {
         "My egui App",
         native_options,
         Box::new(|cc| Ok(Box::new(Playground::new(cc)))),
-    ).unwrap();
+    )
+    .unwrap();
 }

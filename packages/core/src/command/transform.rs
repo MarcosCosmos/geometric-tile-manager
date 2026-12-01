@@ -13,8 +13,8 @@ use crate::key::QueryKey;
 use crate::line::LineQuery;
 use crate::node::Node;
 use crate::query::{
-    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GraphQuery,
-    GroupInformation, Information, Query, Standardisation,
+    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation,
+    Information, Qry, Standardisation, ToQuery,
 };
 use geotm_macros::{QueryKey, ValidationError};
 use serde::de::DeserializeOwned;
@@ -23,7 +23,7 @@ use snafu::{ResultExt, Snafu};
 use std::fmt::{Debug, Display, Formatter};
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, QueryKey, Command)]
-pub struct Transform<K = Area, B = AxisBounds>
+pub struct Transform<K, B = AxisBounds>
 where
     K: QueryKey,
     B: 'static + Copy + Clone + Debug + Eq + PartialEq + Serialize + Display + DeserializeOwned,
@@ -199,7 +199,7 @@ pub trait TransformInformation: Information + ElementInformation2D {
 }
 
 #[derive(Debug, Snafu, ValidationError)]
-#[snafu(visibility(pub (crate)))]
+#[snafu(visibility(pub(crate)))]
 pub enum TransformError {
     /// The area to transform is not cleanly connected! To be transformable, all sides of the area must be a straight line of parallel tiles.
     NotConnected,
@@ -213,24 +213,24 @@ pub enum TransformError {
     InsufficientSpace,
 }
 
-impl ElementInformation for Query<'_, Transform> {
+impl ElementInformation for Qry<'_, Transform<Area>> {
     fn kind(&self) -> ElementKind {
         self.to(self.target).kind()
     }
 }
 
-impl ElementInformation2D for Query<'_, Transform> {
+impl ElementInformation2D for Qry<'_, Transform<Area>> {
     fn bounds(&self) -> AreaBounds {
         self.to(self.target).bounds()
     }
 }
 
-impl TransformInformation for Query<'_, Transform> {
+impl TransformInformation for Qry<'_, Transform<Area>> {
     fn surroundings(&self) -> Option<TransformSurroundings> {
         let target = self.to(self.target);
         let initial_bounds = target.bounds()[self.axis];
 
-        let [maybe_neg, maybe_pos] = [Negative, Positive].map(|sign| {
+        let [maybe_neg, maybe_pos] = Sign::ALL.map(|sign| {
             if self.intended_bounds[sign] == initial_bounds[sign] {
                 None
             } else {
@@ -250,14 +250,14 @@ impl TransformInformation for Query<'_, Transform> {
     }
 }
 
-impl Standardisation for Query<'_, Transform> {
+impl Standardisation for Qry<'_, Transform<Area>> {
     type Error = TransformError;
 
     fn to_normalized(mut self) -> Self {
         let mut target = self.to(self.target);
 
         let initial_bounds = self.bounds()[self.axis];
-        for sign in [Negative, Positive] {
+        for sign in Sign::ALL {
             if self.intended_bounds[sign] != initial_bounds[sign] {
                 let direction = Cardinal::new(self.axis, sign);
                 // todo: this can probably be improved by outscanning in a more complex way but for now it's not that important.
@@ -280,10 +280,10 @@ impl Standardisation for Query<'_, Transform> {
 
         let initial_bounds = self.bounds()[self.axis];
 
-        for sign in [Negative, Positive] {
+        for sign in Sign::ALL {
             if self.intended_bounds[sign] != initial_bounds[sign] {
                 if let Some(start) = target.to_side(Cardinal::new(self.axis, sign)).to_opposing()
-                    && let Some(end) = start.to_iter(sign).last()
+                    && let Some(end) = start.to_siblings(sign).last()
                 {
                     debug_assert_eq!(end.side, !start.side);
                     let end_location = end.bounds().side_location;
@@ -302,74 +302,56 @@ impl Standardisation for Query<'_, Transform> {
     }
 }
 
-impl<K> QueryContext<Transform<K>> for Graph
-where
-    K: QueryKey,
-    Self: QueryContext<K>,
-    for<'a> Query<'a, <Self as QueryContext<K>>::OutKey>: Into<Query<'a, Area>>,
-{
-    type OutKey = Transform;
+impl QueryContext<Transform<Area>> for Graph {
+    type OutKey = Transform<Area>;
 
-    type ErrorDetail = QueryError<K, <Self as QueryContext<K>>::ErrorDetail, TransformError>;
+    type ErrorDetail = QueryError<Area, <Self as QueryContext<Area>>::ErrorDetail, TransformError>;
 
     fn resolve(
         &self,
-        key: Transform<K>,
-    ) -> Result<Query<'_, Self::OutKey>, KeyedError<Transform<K>, Self::ErrorDetail>> {
+        key: Transform<Area>,
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Transform<Area>, Self::ErrorDetail>> {
         (|| {
-            let area: Area = *Into::<Query<Area>>::into(self.resolve(key.target)?);
-            Ok(
-                Query::new(self, Transform::new(area, key.axis, key.intended_bounds))
-                    .to_normalized()
-                    .to_validated()?,
-            )
+            let area: Area = *Into::<Qry<Area>>::into(self.resolve(key.target)?);
+            Ok(self
+                .to(Transform::new(area, key.axis, key.intended_bounds))
+                .to_normalized()
+                .to_validated()?)
         })()
         .with_context(|_| KeyedSnafu { key })
     }
 }
 
-impl RawCommandExecutor<Transform> for Graph {
+impl RawCommandExecutor<Transform<Area>> for Graph {
     type Response = ();
 
-    fn execute(&mut self, command: Transform) -> Self::Response {
-        if let Ok(node) = Node::try_from(command.target) {
-            self.transform_node(node.0, command.axis, command.intended_bounds, Positive);
-        } else {
-
-            let surrounding_area = if let Some(surroundings) = Query::new(self, command).surroundings() // todo: get surroundings isn't working here.
-            {
-                if let Some(negative_area) = surroundings.part(Negative) {
-                    let area = Query::new(self, negative_area.area());
+    fn execute(&mut self, command: Transform<Area>) -> Self::Response {
+        let mut surrounding_area = command.target;
+        if let Some(surroundings) = self.to(command).surroundings() {
+            for sign in Sign::ALL {
+                if let Some(part) = surroundings.part(sign) {
+                    let area = self.to(part.area());
                     let mut new_bounds = area.bounds()[command.axis];
-                    new_bounds[Positive] = command.intended_bounds[Negative] - 1;
-                    let _side_line = *area.to_side(Cardinal::new(command.axis, Positive));
-                    self.transform_area(negative_area, new_bounds, Negative);
+                    new_bounds[!sign] = command.intended_bounds[sign] - 1;
+                    self.transform_area(part, new_bounds, sign);
+                    let area = self.to(part.area());
+                    surrounding_area = *self
+                        .to(surrounding_area)
+                        .with_side(*area.to_side(Cardinal::new(command.axis, sign)));
                 }
-                if let Some(positive_area) = surroundings.part(Negative) {
-                    let area = Query::new(self, positive_area.area());
-                    let mut new_bounds = area.bounds()[command.axis];
-                    new_bounds[Positive] = command.intended_bounds[Positive] + 1;
-                    let _side_line = *area.to_side(Cardinal::new(command.axis, Negative));
-                    self.transform_area(positive_area, new_bounds, Positive);
-                }
-                surroundings.area()
-            } else {
-                command.target //todo: we need an area that spans
-            };
-
-            self.transform_area(
-                &Query::new(self, command.target).to_segmented(command.axis),
-                command.intended_bounds,
-                Positive,
-            );
-            let cross_neg =
-                *Query::new(self, surrounding_area).to_side(Cardinal::new(!command.axis, Negative));
-
-            let cross_pos =
-                *Query::new(self, surrounding_area).to_side(Cardinal::new(!command.axis, Positive));
-            self.update_connections(cross_neg);
-            self.update_connections(cross_pos);
+            }
         }
-
+        self.transform_area(
+            &self.to(command.target).to_segmented(command.axis),
+            command.intended_bounds,
+            Positive,
+        );
+        for sign in Sign::ALL {
+            self.update_connections(
+                *self
+                    .to(surrounding_area)
+                    .to_side(Cardinal::new(!command.axis, sign)),
+            );
+        }
     }
 }

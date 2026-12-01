@@ -7,7 +7,7 @@ use crate::graph::Graph;
 use crate::key::QueryKey;
 use crate::line::Line;
 use crate::node::{CanonNode, Node, TooManyNodesError, TooManyNodesSnafu};
-use crate::query::{ElementInformation, ElementKind, GraphQuery, Query, Standardisation};
+use crate::query::{ElementInformation, ElementKind, Qry, Standardisation, ToQuery};
 use geotm_macros::{Encode, QueryKey};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, ensure};
@@ -18,12 +18,12 @@ use uuid::Uuid;
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
 #[encode("#{}")]
+#[repr(transparent)]
 pub struct Tile<Id = Uuid>(#[serde(bound(deserialize = "Id: QueryKey"))] pub Id)
 where
     Id: QueryKey;
 
-impl CanonNode for Tile {
-}
+impl CanonNode for Tile {}
 
 impl AsRef<Uuid> for Tile {
     fn as_ref(&self) -> &Uuid {
@@ -43,15 +43,14 @@ impl From<Uuid> for Tile {
     }
 }
 
-impl<'a> TryFrom<Query<'a, Node>> for Query<'a, Tile> {
+impl<'a> TryFrom<Qry<'a, Node>> for Qry<'a, Tile> {
     type Error = WrongKindError;
-    fn try_from(value: Query<'a, Node>) -> Result<Self, Self::Error> {
+    fn try_from(value: Qry<'a, Node>) -> Result<Self, Self::Error> {
         value.to(Tile(*value.as_ref())).to_validated()
     }
 }
 
-impl TryFrom<Line> for Tile
-{
+impl TryFrom<Line> for Tile {
     type Error = TooManyNodesError<Line>;
 
     fn try_from(value: Line) -> Result<Self, Self::Error> {
@@ -63,8 +62,7 @@ impl TryFrom<Line> for Tile
     }
 }
 
-impl TryFrom<Area> for Tile
-{
+impl TryFrom<Area> for Tile {
     type Error = TooManyNodesError<Area>;
 
     fn try_from(value: Area) -> Result<Self, Self::Error> {
@@ -78,8 +76,7 @@ impl TryFrom<Area> for Tile
     }
 }
 
-
-impl Standardisation for Query<'_, Tile> {
+impl Standardisation for Qry<'_, Tile> {
     type Error = WrongKindError;
 
     fn to_validated(self) -> Result<Self, Self::Error> {
@@ -95,15 +92,24 @@ impl Standardisation for Query<'_, Tile> {
     }
 }
 
-impl QueryContext<Tile> for Graph
-{
+impl QueryContext<Tile> for Graph {
     type OutKey = Tile;
-    type ErrorDetail = QueryError<<Self as QueryContext<Node>>::OutKey, <Self as QueryContext<Node>>::ErrorDetail, WrongKindError>;
+    type ErrorDetail = QueryError<
+        <Self as QueryContext<Node>>::OutKey,
+        <Self as QueryContext<Node>>::ErrorDetail,
+        WrongKindError,
+    >;
 
-    fn resolve(&self, key: Tile) -> Result<Query<'_, Self::OutKey>, KeyedError<Tile, Self::ErrorDetail>> {
+    fn resolve(
+        &self,
+        key: Tile,
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Tile, Self::ErrorDetail>> {
         (|| {
-            Ok(Query::new(self, Tile(self.resolve(Node::from(key))?.0)).to_normalized().to_validated()?)
+            Ok(self
+                .to(Tile(self.resolve(Node::from(key))?.0))
+                .to_normalized()
+                .to_validated()?)
         })()
-            .with_context(|_| KeyedSnafu { key })
+        .with_context(|_| KeyedSnafu { key })
     }
 }

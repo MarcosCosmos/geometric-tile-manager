@@ -1,7 +1,10 @@
 use proc_macro::TokenStream;
 use proc_macro2::Span;
-use quote::{quote, ToTokens};
-use syn::{parse_macro_input, Data, DataStruct, DeriveInput, Fields, FieldsNamed, FieldsUnnamed, LitInt, LitStr, Type};
+use quote::{ToTokens, quote};
+use syn::{
+    Data, DataStruct, DeriveInput, Fields, FieldsNamed, FieldsUnnamed, LitInt, LitStr, Type,
+    parse_macro_input,
+};
 
 #[proc_macro_derive(QueryKey)]
 pub fn query_key_derive(input: TokenStream) -> TokenStream {
@@ -31,7 +34,10 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
         })
         .expect("Missing required attribute encode(\"...\") for Display/Debug impl");
 
-    fn map_fields<I>(iter: I, fmt: &LitStr) -> impl ToTokens where I: Iterator<Item=Fields> {
+    fn map_fields<I>(iter: I, fmt: &LitStr) -> impl ToTokens
+    where
+        I: Iterator<Item = Fields>,
+    {
         let result = iter.map(|field| match field {
             Fields::Named(FieldsNamed { named, .. }) => {
                 let result = named
@@ -61,13 +67,13 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
             Fields::Unit => quote!{},
         });
 
-        quote!{write!(f, #fmt, #(#result)*)}
+        quote! {write!(f, #fmt, #(#result)*)}
     }
 
     let body = match input.data {
         Data::Struct(DataStruct { fields, .. }) => map_fields(std::iter::once(fields), &fmt),
         // Data::Enum(DataEnum { variants, .. }) => map_fields(variants.iter().flat_map(|variant| variant.fields)),
-            _ => {
+        _ => {
             panic!("This can only be derived on structs")
         }
     };
