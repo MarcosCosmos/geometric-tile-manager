@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::fmt::{Display, Formatter};
-use std::ops::{Index, IndexMut, Not};
+use std::ops::{Index, IndexMut, Mul, Not};
 
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub enum Axis {
@@ -15,7 +15,7 @@ pub enum Axis {
 
 impl Axis {
     pub const ALL: [Axis; 2] = [Horizontal, Vertical];
-    pub fn to_cardinals(self) -> [Cardinal; 2] {
+    pub const fn to_cardinals(self) -> [Cardinal; 2] {
         [Cardinal::new(self, Negative), Cardinal::new(self, Positive)]
     }
 }
@@ -43,6 +43,17 @@ pub enum Sign {
 
 impl Sign {
     pub(crate) const ALL: [Sign; 2] = [Negative, Positive];
+}
+
+impl Mul<i32> for Sign {
+    type Output = i32;
+
+    fn mul(self, rhs: i32) -> Self::Output {
+        match self {
+            Negative => -rhs,
+            Positive => rhs,
+        }
+    }
 }
 
 impl Display for Sign {
@@ -93,7 +104,7 @@ impl From<BoundsAlignment> for Ordering {
 }
 
 impl AxisBounds {
-    pub fn new(negative: i32, positive: i32) -> Self {
+    pub const fn new(negative: i32, positive: i32) -> Self {
         Self { negative, positive }
     }
     pub fn extent(&self) -> i32 {
@@ -201,7 +212,7 @@ pub struct AreaBounds {
 }
 
 impl AreaBounds {
-    pub fn new(horizontal: AxisBounds, vertical: AxisBounds) -> Self {
+    pub const fn new(horizontal: AxisBounds, vertical: AxisBounds) -> Self {
         Self {
             horizontal,
             vertical,
@@ -253,12 +264,20 @@ pub const WEST: Cardinal = Cardinal {
 
 impl Cardinal {
     pub const ALL: [Cardinal; 4] = [NORTH, EAST, SOUTH, WEST];
-    pub fn new(axis: Axis, sign: Sign) -> Self {
+    pub const fn new(axis: Axis, sign: Sign) -> Self {
         Self { axis, sign }
     }
 
-    pub fn to_perpendicular(self) -> [Cardinal; 2] {
+    pub fn to_perpendiculars(self) -> [Cardinal; 2] {
         (!self.axis).to_cardinals()
+    }
+
+    pub fn to_diagonals(self) -> [Diagonal; 2] {
+        Sign::ALL.map(|sign| {
+            let mut diag = Diagonal::new(sign, sign);
+            diag[self.axis] = self.sign;
+            diag
+        })
     }
 }
 
@@ -385,6 +404,13 @@ pub const SOUTH_WEST: Diagonal = Diagonal {
 
 impl Diagonal {
     pub const ALL: [Diagonal; 4] = [NORTH_WEST, NORTH_EAST, SOUTH_EAST, SOUTH_WEST];
+
+    pub const fn new(horizontal: Sign, vertical: Sign) -> Self {
+        Self {
+            horizontal,
+            vertical,
+        }
+    }
 }
 
 impl Debug for Diagonal {

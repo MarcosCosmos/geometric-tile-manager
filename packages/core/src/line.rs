@@ -198,7 +198,7 @@ impl LineQuery for Qry<'_, Line> {
     /// Opposable as in is facing towards an opposing line.
     /// That is, a line with the same axis-bounds, on the inverse side of the opposing tile(s).
     fn to_opposable(mut self) -> Option<Self> {
-        let [cross_neg, cross_pos] = self.side.to_perpendicular();
+        let [cross_neg, cross_pos] = self.side.to_perpendiculars();
         self[Negative] = self
             .to_end(Negative)
             .to_siblings(Negative)
@@ -223,7 +223,7 @@ impl LineQuery for Qry<'_, Line> {
     }
 
     fn to_opposing(self) -> Option<Self> {
-        let [cross_neg, cross_pos] = self.side.to_perpendicular();
+        let [cross_neg, cross_pos] = self.side.to_perpendiculars();
         Some(
             self.to(Line::new(
                 self.to(Caret::new(self[Negative], cross_neg))
@@ -254,7 +254,7 @@ impl LineQuery for Qry<'_, Line> {
     /// This method finds the line that includes at least one of the existing ends but where both ends have the same `bounds().side_location`, if any exists.
     /// It will use given sign to choose which direction to scan towards.
     fn to_straightened(mut self, direction: Sign) -> Option<Self> {
-        let [cross_neg, cross_pos] = self.side.to_perpendicular();
+        let [cross_neg, cross_pos] = self.side.to_perpendiculars();
         let neg_location = self.to_end(Negative).bounds().side_location;
         let pos_location = self.to_end(Positive).bounds().side_location;
         let current_neg = self.to(Caret::new(self[Negative], cross_neg));
@@ -286,8 +286,8 @@ impl LineQuery for Qry<'_, Line> {
         F: FnOnce(NavIter<Self::Query<Line>>) -> Option<Self::Query<Line>>,
     {
         let opp = f(self.to_siblings(!self.side.sign))?;
-        let base_area: Qry<Area> = self.to_end(Negative).to_node().into();
-        Some(base_area.with_side(*self).with_side(*opp))
+        let result: Qry<Area> = self.to(Area::default());
+        Some(result.with_side(*self).with_side(*opp))
     }
 }
 
@@ -305,75 +305,79 @@ impl Navigation for Qry<'_, Line> {
     type Direction = Sign;
 
     fn peek(&self, direction: Self::Direction) -> Option<Line> {
-        match self.kind() {
-            ElementKind::Tile => {
-                let target_side = Cardinal::new(self.side.axis, direction);
-                let candidate = Line {
-                    side: target_side,
-                    ..**self
-                };
-                if self.side.sign != direction && self.to(candidate).is_connected() {
+        let target_side = Cardinal::new(self.side.axis, direction);
+        let candidate = Line {
+            side: target_side,
+            ..**self
+        };
+        if self.side.sign != direction && self.to(candidate).is_connected() {
+            Some(candidate)
+        } else {
+            let [cross_neg, cross_pos] = self.side.to_perpendiculars();
+            let mut neg_iter = self
+                .to(Caret::new(self[Negative], cross_neg))
+                .to_siblings(direction);
+            let mut pos_iter = self
+                .to(Caret::new(self[Positive], cross_pos))
+                .to_siblings(direction);
+
+            println!(
+                "{:?}: {:?}, {:?}",
+                self,
+                self.to(Caret::new(self[Negative], cross_pos))
+                    .to_siblings(direction)
+                    .next(),
+                self.to(Caret::new(self[Positive], cross_pos))
+                    .to_siblings(direction)
+                    .next()
+            );
+            if let (Some(next_neg), Some(next_pos)) = (neg_iter.next(), pos_iter.next()) {
+                if self.side.sign == direction && self.is_connected() {
+                    let candidate = Line::new(next_neg.node, next_pos.node, !self.side);
+                    assert!(self.to(candidate).is_connected());
                     Some(candidate)
                 } else {
-                    let [cross_neg, cross_pos] = self.side.to_perpendicular();
-                    let mut neg_iter = self
-                        .to(Caret::new(self[Negative], cross_neg))
-                        .to_siblings(direction);
-                    let mut pos_iter = self
-                        .to(Caret::new(self[Positive], cross_pos))
-                        .to_siblings(direction);
-                    if let (Some(next_neg), Some(next_pos)) = (neg_iter.next(), pos_iter.next()) {
-                        if self.side.sign == direction && self.is_connected() {
-                            let candidate = Line::new(next_neg.node, next_pos.node, !self.side);
-                            assert!(self.to(candidate).is_connected());
-                            Some(candidate)
+                    let mut neg = self.to(Caret::new(next_neg.node, target_side));
+                    let mut pos = self.to(Caret::new(next_pos.node, target_side));
+                    let mut neg_location;
+                    let mut pos_location;
+                    loop {
+                        let candidate = self.to(Line::new(neg.node, pos.node, target_side));
+                        if !candidate.is_connected()
+                            && let (Some(next_neg), Some(next_pos)) =
+                                (neg_iter.next(), pos_iter.next())
+                        {
+                            neg.node = next_neg.node;
+                            pos.node = next_pos.node;
+
+                            neg_location = neg.bounds().side_location;
+                            pos_location = pos.bounds().side_location;
                         } else {
-                            let mut neg = self.to(Caret::new(next_neg.node, target_side));
-                            let mut pos = self.to(Caret::new(next_pos.node, target_side));
-                            let mut neg_location;
-                            let mut pos_location;
-                            loop {
-                                let candidate = self.to(Line::new(neg.node, pos.node, target_side));
-                                if !candidate.is_connected()
-                                    && let (Some(next_neg), Some(next_pos)) =
-                                        (neg_iter.next(), pos_iter.next())
+                            break Some(*candidate);
+                        }
+
+                        loop {
+                            match (direction, neg_location.cmp(&pos_location)) {
+                                (Negative, Ordering::Greater) | (Positive, Ordering::Less)
+                                    if let Some(next_neg) = neg_iter.next() =>
                                 {
                                     neg.node = next_neg.node;
-                                    pos.node = next_pos.node;
-
                                     neg_location = neg.bounds().side_location;
-                                    pos_location = pos.bounds().side_location;
-                                } else {
-                                    break Some(*candidate);
                                 }
-
-                                loop {
-                                    match (direction, neg_location.cmp(&pos_location)) {
-                                        (Negative, Ordering::Greater)
-                                        | (Positive, Ordering::Less)
-                                            if let Some(next_neg) = neg_iter.next() =>
-                                        {
-                                            neg.node = next_neg.node;
-                                            neg_location = neg.bounds().side_location;
-                                        }
-                                        (Negative, Ordering::Less)
-                                        | (Positive, Ordering::Greater)
-                                            if let Some(next_pos) = pos_iter.next() =>
-                                        {
-                                            pos.node = next_pos.node;
-                                            pos_location = self.bounds().side_location;
-                                        }
-                                        _ => break,
-                                    };
+                                (Negative, Ordering::Less) | (Positive, Ordering::Greater)
+                                    if let Some(next_pos) = pos_iter.next() =>
+                                {
+                                    pos.node = next_pos.node;
+                                    pos_location = self.bounds().side_location;
                                 }
-                            }
+                                _ => break,
+                            };
                         }
-                    } else {
-                        None
                     }
                 }
+            } else {
+                None
             }
-            _ => None,
         }
     }
 }

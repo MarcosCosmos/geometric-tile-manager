@@ -16,7 +16,7 @@ use std::fmt::Display;
 use std::fmt::Formatter;
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
 #[encode("#{}")]
 #[repr(transparent)]
 pub struct Tile<Id = Uuid>(#[serde(bound(deserialize = "Id: QueryKey"))] pub Id)

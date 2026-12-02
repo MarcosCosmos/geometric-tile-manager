@@ -45,7 +45,7 @@ impl RawCommandExecutor<AddSurface> for Graph {
     type Response = Surface;
 
     fn execute(&mut self, command: AddSurface) -> Self::Response {
-        let id = Uuid::new_v4();
+        let id = Self::new_id();
         self.bounds.insert(id, *command);
         self.surface_neighbourhoods
             .insert(id, NeighbourhoodGroup::new());

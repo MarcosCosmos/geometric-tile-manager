@@ -8,29 +8,27 @@ use crate::geometry::{
     SOUTH_EAST, SOUTH_WEST, Sign, WEST,
 };
 use crate::graph::Graph;
-use crate::iter::RangeIter;
+use crate::iter::{IterExt, MapWith, RangeIter};
 use crate::key::{QueryKey, query_impl};
 use crate::line::Line;
 use crate::node::CanonNode;
-use crate::query::{
-    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation,
-    Qry, Standardisation, ToQuery,
-};
+use crate::query::{ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation, Qry, Query, Standardisation, ToQuery};
 use crate::surface::Surface;
 use crate::tile::Tile;
 use geotm_macros::{Encode, QueryKey, ValidationError};
-use itertools::Itertools;
+use itertools::{Itertools, Tuples};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::collections::HashSet;
 use std::fmt::{Debug, Display, Formatter};
+use std::iter::Map;
 use std::ops::{Index, IndexMut};
 
 /// Generally dividers will be clean lines that don't intersect any tiles,
 /// but the start or end may or may not result in cutting through some tiles
 /// Note: it is possible for a transform container to start and end with the same pair of ids and have no dividers.
 ///     in this case it is a single row/column or even single tile.
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
 #[encode("[{north_west}..{north_east}..{south_west}..{south_east}]")]
 pub struct Area<K = Tile>
 where
@@ -91,11 +89,11 @@ where
             Diagonal {
                 horizontal: Negative,
                 vertical: Positive,
-            } => &self.north_east,
+            } => &self.south_west,
             Diagonal {
                 horizontal: Positive,
                 vertical: Negative,
-            } => &self.south_west,
+            } => &self.north_east,
             Diagonal {
                 horizontal: Positive,
                 vertical: Positive,
@@ -117,11 +115,11 @@ where
             Diagonal {
                 horizontal: Negative,
                 vertical: Positive,
-            } => &mut self.north_east,
+            } => &mut self.south_west,
             Diagonal {
                 horizontal: Positive,
                 vertical: Negative,
-            } => &mut self.south_west,
+            } => &mut self.north_east,
             Diagonal {
                 horizontal: Positive,
                 vertical: Positive,
@@ -131,14 +129,15 @@ where
 }
 
 pub trait AreaQuery: ToQuery {
+    type SegmentIter: Iterator<Item=Self::Query<Area>>;
     fn to_side(self, side: Cardinal) -> Self::Query<Line>;
     fn to_corner(self, corner: Diagonal) -> Self::Query<Tile>;
 
     fn to_segmented(self, axis: Axis) -> SegmentedArea {
-        SegmentedArea::new(self.to_segments(axis).collect(), axis)
+        SegmentedArea::new(self.to_segments(axis).map(|qry| *qry).collect(), axis)
     }
 
-    fn to_segments(self, axis: Axis) -> impl Iterator<Item = Area>;
+    fn to_segments(self, axis: Axis) -> Self::SegmentIter;
     /// Constrain an area by updating one of its sides with a line.
     /// Useful for constraining selection areas e.g. delete selections cannot include the deleted tile, and generally need to start from a given line.
     /// Note: the resulting area may become invalid. If not pre-asserted, check with into_validated!
@@ -169,10 +168,9 @@ impl ElementInformation2D for Qry<'_, Area> {
 
 impl GroupInformation for Qry<'_, Area> {
     fn is_connected(&self) -> bool {
-        self.to_side(NORTH).is_connected()
-            && self.to_side(EAST).is_connected()
-            && self.to_side(SOUTH).is_connected()
-            && self.to_side(WEST).is_connected()
+        Cardinal::ALL
+            .iter()
+            .all(|&dir| self.to_side(dir).is_connected())
     }
 }
 
@@ -185,85 +183,40 @@ pub enum AreaError {
 }
 
 impl AreaQuery for Qry<'_, Area> {
+    type SegmentIter = Map<
+        Tuples<RangeIter<Self::Query<Line>, Sign>, (Self::Query<Line>, Self::Query<Line>)>,
+        fn((Self::Query<Line>, Self::Query<Line>)) -> Self::Query<Area>,
+    >;
     fn to_side(self, side: Cardinal) -> Self::Query<Line> {
-        self.to(match side {
-            Cardinal {
-                axis: Horizontal,
-                sign: Negative,
-            } => Line::new(self.north_west, self.south_west, side),
-            Cardinal {
-                axis: Horizontal,
-                sign: Positive,
-            } => Line::new(self.north_east, self.south_east, side),
-            Cardinal {
-                axis: Vertical,
-                sign: Negative,
-            } => Line::new(self.north_east, self.north_west, side),
-            Cardinal {
-                axis: Vertical,
-                sign: Positive,
-            } => Line::new(self.south_east, self.south_west, side),
-        })
+        let [neg, pos] = side.to_diagonals();
+        self.to(Line::new(self[neg], self[pos], side))
     }
 
     fn to_corner(self, corner: Diagonal) -> Self::Query<Tile> {
         self.to(self[corner])
     }
 
-    fn to_segments(self, axis: Axis) -> impl Iterator<Item = Area> {
+    fn to_segments(self, axis: Axis) -> Self::SegmentIter {
         debug_assert!(self.is_connected());
+
+        println!("{:?}", self.to_lines(axis).collect_vec());
 
         self.to_lines(axis)
             .tuples()
-            .map(move |(start, end)| match axis {
-                Horizontal => Area {
-                    north_west: start[Negative],
-                    north_east: end[Negative],
-                    south_east: end[Positive],
-                    south_west: start[Positive],
-                },
-                Vertical => Area {
-                    north_west: start[Negative],
-                    north_east: start[Positive],
-                    south_west: end[Negative],
-                    south_east: end[Positive],
-                },
-            })
+            .map(|(start, end)| start.to(Area::default()).with_side(*start).with_side(*end))
     }
 
     /// Constrain an area by updating one of its sides with a line.
     /// Useful for constraining selection areas e.g. delete selections cannot include the deleted tile, and generally need to start from a given line.
     /// Note: the resulting area may become invalid. If not pre-asserted, check with into_validated!
     fn with_side(mut self, side: Line) -> Self {
-        match side.side {
-            Cardinal {
-                axis: Horizontal,
-                sign: Negative,
-            } => {
-                self[NORTH_WEST] = side[Negative];
-                self[SOUTH_WEST] = side[Positive];
-            }
-            Cardinal {
-                axis: Horizontal,
-                sign: Positive,
-            } => {
-                self[NORTH_EAST] = side[Negative];
-                self[SOUTH_EAST] = side[Positive];
-            }
-            Cardinal {
-                axis: Vertical,
-                sign: Negative,
-            } => {
-                self[NORTH_WEST] = side[Negative];
-                self[NORTH_EAST] = side[Positive];
-            }
-            Cardinal {
-                axis: Vertical,
-                sign: Positive,
-            } => {
-                self[SOUTH_WEST] = side[Negative];
-                self[SOUTH_EAST] = side[Positive];
-            }
+        for (dir, sign) in side
+            .side
+            .to_diagonals()
+            .into_iter()
+            .zip(Sign::ALL.into_iter())
+        {
+            self[dir] = side[sign]
         }
         self
     }
@@ -310,14 +263,11 @@ impl QueryContext<Area> for Graph {
         key: Area,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Area, Self::ErrorDetail>> {
         (|| {
-            Ok(self
-                .to(Area {
-                    north_west: *self.resolve(key.north_west)?,
-                    north_east: *self.resolve(key.north_east)?,
-                    south_east: *self.resolve(key.south_east)?,
-                    south_west: *self.resolve(key.south_west)?,
-                })
-                .to_validated()?)
+            let mut result = self.to(Area::default());
+            for dir in Diagonal::ALL {
+                result[dir] = *self.resolve(key[dir])?
+            }
+            Ok(result.to_validated()?)
         })()
         .with_context(|_| KeyedSnafu { key })
     }

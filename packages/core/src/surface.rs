@@ -19,7 +19,7 @@ use std::fmt::Formatter;
 use std::ops::Deref;
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
 #[encode("%{}")]
 #[repr(transparent)]
 pub struct Surface<K = Uuid>(#[serde(bound(deserialize = "K: QueryKey"))] pub K)

@@ -88,9 +88,14 @@ where
 impl TransformInformation for Qry<'_, AddTile<Line>> {
     fn surroundings(&self) -> Option<TransformSurroundings> {
         let destination = self.to(self.destination);
-        let mut maybe_neg = destination
-            .to_area(|iter| iter.last())
-            .map(|area| area.to_segmented(destination.side.axis));
+        let mut maybe_neg = destination.to_area(|iter| iter.last()).map(|area| {
+            println!("to_segment {:#?}", area);
+            area.to_segmented(destination.side.axis)
+        });
+
+        println!("destination: {:#?}", destination);
+
+        println!("maybe_neg: {:#?}", maybe_neg);
 
         // we don't need to force the opposing line here
         let mut maybe_pos = destination
@@ -98,7 +103,7 @@ impl TransformInformation for Qry<'_, AddTile<Line>> {
             .and_then(|opposing_guide| opposing_guide.to_area(|iter| iter.last()))
             .map(|area| area.to_segmented(destination.side.axis));
 
-        if self.destination.side.sign == Positive {
+        if self.destination.side.sign == Negative {
             std::mem::swap(&mut maybe_neg, &mut maybe_pos);
         }
 
@@ -229,7 +234,7 @@ impl RawCommandExecutor<AddTile<Line>> for Graph {
     type Response = Tile;
 
     fn execute(&mut self, command: AddTile<Line>) -> Self::Response {
-        let id = Uuid::new_v4();
+        let id = Self::new_id();
         let surface = Qry::<Surface>::from(self.to(command.destination[Negative]));
         let initial_bounds = self.to(command).bounds();
         // move most of this into transform's execution
@@ -280,7 +285,7 @@ impl RawCommandExecutor<AddTile<Caret<Surface>>> for Graph {
     type Response = Tile;
 
     fn execute(&mut self, command: AddTile<Caret<Surface>>) -> Self::Response {
-        let id = Uuid::new_v4();
+        let id = Self::new_id();
         let destination = self.to(command.destination);
         let initial_bounds = self.to(command.destination.node).bounds();
         self.containing_surfaces.insert(id, destination.node.0);

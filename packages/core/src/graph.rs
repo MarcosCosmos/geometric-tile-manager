@@ -47,6 +47,9 @@ pub struct Graph {
     pub(crate) sentinel_neighbourhoods: HashMap<Uuid, NeighbourhoodGroup>,
 }
 
+#[cfg(debug_assertions)]
+static mut ID_COUNTER: u8 = 1;
+
 impl Index<Cardinal> for NeighbourhoodGroup {
     type Output = Vec<Uuid>;
     fn index(&self, index: Cardinal) -> &Self::Output {
@@ -117,6 +120,22 @@ impl<'a> ToQuery for &'a Graph {
 impl Graph {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn new_id() -> Uuid {
+        let mut data: [u8; 16] = Default::default();
+        unsafe {
+            data[0] = ID_COUNTER;
+            ID_COUNTER += 1;
+        }
+        let result = Uuid::new_v8(data);
+        result
+    }
+
+    #[cfg(not(debug_assertions))]
+    pub(crate) fn new_id() -> Uuid {
+        Uuid::new_v4()
     }
 
     /// low-level resizing is always done with one side fixed in place (only the non-anchored side actually moves)
@@ -227,6 +246,7 @@ impl Graph {
             for cross_segment in self
                 .to(*segment)
                 .to_segments(!container.axis)
+                .map(|qry|*qry)
                 .collect::<Vec<_>>()
             {
                 println!("cross_segment: {:#?}", cross_segment);

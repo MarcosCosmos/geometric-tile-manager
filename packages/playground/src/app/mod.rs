@@ -4,10 +4,12 @@ use egui::epaint::RectShape;
 use egui::{Color32, Rangef, Sense, StrokeKind};
 use geotm_core::command::add_surface::AddSurface;
 use geotm_core::command::add_tile::AddTile;
+use geotm_core::command::transform::TransformInformation;
 use geotm_core::command::{CommandExecutor, RawCommandExecutor};
+use geotm_core::context::QueryContext;
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::Sign::{Negative, Positive};
-use geotm_core::geometry::{AreaBounds, AxisBounds, EAST, WEST};
+use geotm_core::geometry::{AreaBounds, AxisBounds, EAST, NORTH, WEST};
 use geotm_core::graph::Graph;
 use geotm_core::node::NodeQuery;
 use geotm_core::query::{ElementInformation, ElementInformation2D, ElementKind, ToQuery};
@@ -62,6 +64,17 @@ impl Playground {
             .unwrap();
 
         println!("{:#?}", result.graph);
+        println!(
+            "{:#?}",
+            result
+                .graph
+                .resolve(AddTile {
+                    destination: east_side,
+                    intended_bounds: AxisBounds::new(200, 300),
+                })
+                .unwrap()
+                .surroundings()
+        );
         result
             .graph
             .try_execute(AddTile {
@@ -70,14 +83,36 @@ impl Playground {
             })
             .unwrap();
         println!("{:#?}", result.graph);
-        //
-        // let north_side = *result.graph.to(surface).to_side(NORTH).to_interior().unwrap();
-        // result.graph
-        // .try_execute(AddTile {
-        //     destination: north_side,
-        //     intended_bounds: AxisBounds::new(50, 150),
-        // })
-        // .unwrap();
+
+        let north_side = *result
+            .graph
+            .to(surface)
+            .to_side(NORTH)
+            .to_interior()
+            .unwrap();
+        println!("{:#?}", north_side);
+
+        println!(
+            "surroundings: {:#?}",
+            result
+                .graph
+                .resolve(AddTile {
+                    destination: north_side,
+                    intended_bounds: AxisBounds::new(50, 150),
+                })
+                .unwrap()
+                .surroundings()
+        );
+
+        result
+            .graph
+            .try_execute(AddTile {
+                destination: north_side,
+                intended_bounds: AxisBounds::new(50, 150),
+            })
+            .unwrap();
+
+        println!("{:#?}", result.graph);
         result
     }
 }

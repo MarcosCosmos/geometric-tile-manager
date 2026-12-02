@@ -22,7 +22,7 @@ use uuid::Uuid;
 
 pub(crate) trait CanonNode: QueryKey + AsRef<Uuid> + From<Uuid> + Into<Uuid> {}
 
-#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, QueryKey, Encode)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, QueryKey, Encode)]
 #[encode("?{}")]
 #[repr(transparent)]
 pub struct Node<K = Uuid>(#[serde(bound(deserialize = "K: QueryKey"))] pub K)

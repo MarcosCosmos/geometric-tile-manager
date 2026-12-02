@@ -85,13 +85,25 @@ pub trait NavigationMut: Navigation {
 ///   - By convention, From/Into should be implemented instead of into_y when there are 0 args, since y is generally always going to relate to some concrete key type.
 ///   - Note: in principle, `Query<K>` should also mirror all `(Try)From/Into` traits of K that exist, mainly for convenience. A query_impl macro is provided for this, but it is not a procedural macro (yet).
 /// - `GraphQuery` implements Deref<K> and DerefMut, rather than exposing the key directly, so that it acts more like a smart `K` and there is less
-#[derive(Copy, Clone, Debug)]
+#[derive(Copy, Clone)]
 pub struct Qry<'a, K>
 where
     K: QueryKey,
 {
     pub context: &'a Graph,
     key: K,
+}
+
+impl<K> Debug for Qry<'_, K>
+where
+    K: QueryKey,
+{
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Qry")
+            .field("graph", &std::ptr::from_ref(self.context))
+            .field("key", &self.key)
+            .finish()
+    }
 }
 
 impl<'a, K> Qry<'a, K>
