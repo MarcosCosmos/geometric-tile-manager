@@ -1,21 +1,18 @@
 use crate::command::RawCommandExecutor;
-use crate::command::add::Add;
 use crate::command::transform::{Transform, TransformError};
 use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
-use crate::graph::{Graph, NeighbourhoodGroup};
-use crate::key::Nil;
-use crate::query::{Bounded, Qry, Standardisation, ToQuery};
+use crate::geometry::Axis;
+use crate::geometry::Sign::{Negative, Positive};
+use crate::graph::Graph;
+use crate::query::{Qry, Standardisation, ToQuery};
 use crate::surface::{Surface, SurfaceGeometry};
 use snafu::ResultExt;
-use crate::area::Area;
-use crate::geometry::{Axis, Cardinal, Sign};
-use crate::geometry::Sign::{Negative, Positive};
 
 impl Standardisation for Qry<'_, Transform<Surface, SurfaceGeometry>> {
     type Error = TransformError;
 
-    fn to_normalized(mut self) -> Self {
+    fn to_normalized(self) -> Self {
         self
     }
 

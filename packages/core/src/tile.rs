@@ -11,9 +11,6 @@ use crate::query::{ElementInformation, ElementKind, Qry, Standardisation, ToQuer
 use geotm_macros::{Encode, QueryKey};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, ensure};
-use std::fmt::Debug;
-use std::fmt::Display;
-use std::fmt::Formatter;
 use uuid::Uuid;
 
 #[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]

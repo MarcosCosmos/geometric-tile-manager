@@ -1,11 +1,10 @@
-use crate::geometry::{AreaBounds, AxisBounds, LineBounds, Sign};
+use crate::geometry::{AxisBounds, LineBounds, Sign};
 use crate::graph::Graph;
 use crate::key::QueryKey;
-use crate::surface::{Surface, SurfaceQuery};
+use crate::surface::Surface;
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut, Not};
-use uuid::Uuid;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum ElementKind {

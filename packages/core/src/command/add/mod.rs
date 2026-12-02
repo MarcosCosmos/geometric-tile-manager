@@ -1,9 +1,7 @@
 use crate::command::Command;
-use crate::geometry::AreaBounds;
 use crate::key::QueryKey;
 use crate::query::{
-    ElementInformation, Bounded, ElementKind, Information, Qry,
-    Query, ToQuery,
+    ElementInformation, ElementKind, Information, Qry, ToQuery,
 };
 use geotm_macros::QueryKey;
 use serde::de::DeserializeOwned;

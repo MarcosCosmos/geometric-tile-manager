@@ -1,20 +1,18 @@
 use crate::command::transform::SegmentedArea;
 use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
-use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
-    AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_EAST, NORTH_WEST, SOUTH,
-    SOUTH_EAST, SOUTH_WEST, Sign, WEST,
+    AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, SOUTH, Sign, WEST,
 };
 use crate::graph::Graph;
-use crate::iter::{IterExt, MapWith, RangeIter};
+use crate::iter::RangeIter;
 use crate::key::{QueryKey, query_impl};
 use crate::line::Line;
 use crate::node::CanonNode;
 use crate::query::{
     ElementInformation, Bounded, ElementKind, GroupInformation,
-    Qry, Query, Standardisation, ToQuery,
+    Qry, Standardisation, ToQuery,
 };
 use crate::surface::Surface;
 use crate::tile::Tile;
@@ -23,7 +21,7 @@ use itertools::{Itertools, Tuples};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::collections::HashSet;
-use std::fmt::{Debug, Display, Formatter};
+use std::fmt::Debug;
 use std::iter::Map;
 use std::ops::{Index, IndexMut};
 
@@ -214,7 +212,7 @@ impl AreaQuery for Qry<'_, Area> {
             .side
             .to_diagonals()
             .into_iter()
-            .zip(Sign::ALL.into_iter())
+            .zip(Sign::ALL)
         {
             self[dir] = side[sign]
         }

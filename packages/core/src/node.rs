@@ -15,8 +15,6 @@ use geotm_macros::{Encode, QueryKey};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::fmt::Debug;
-use std::fmt::Display;
-use std::fmt::Formatter;
 use std::ops::Deref;
 use uuid::Uuid;
 

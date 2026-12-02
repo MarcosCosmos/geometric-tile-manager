@@ -2,7 +2,7 @@ use crate::area::{Area, AreaQuery};
 use crate::caret::{Caret, CaretQuery};
 use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
-use crate::geometry::{AxisBounds, Cardinal, LineBounds, Sign, Sign::*};
+use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::graph::Graph;
 use crate::iter::{IterativeQueryNavigation, NavIter, RangeIter};
 use crate::key::QueryKey;
@@ -19,7 +19,7 @@ use geotm_macros::{Encode, QueryKey, ValidationError};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::cmp::Ordering;
-use std::fmt::{Debug, Display, Formatter};
+use std::fmt::Debug;
 use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
 

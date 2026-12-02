@@ -14,7 +14,6 @@ use geotm_macros::{Encode, QueryKey};
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::cmp::Ordering;
-use std::fmt::{Debug, Display, Formatter};
 use std::ops::Deref;
 
 /// A caret is a position on the side of a node.

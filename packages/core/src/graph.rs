@@ -1,7 +1,7 @@
 use crate::area::AreaQuery;
-use crate::caret::{Caret, CaretQuery};
+use crate::caret::Caret;
 use crate::command::transform::SegmentedArea;
-use crate::geometry::{AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*, NORTH_WEST};
+use crate::geometry::{AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*};
 use crate::iter::{IterExt, MapWith};
 use crate::key::QueryKey;
 use crate::line::{Line, LineQuery};
@@ -131,8 +131,8 @@ impl Graph {
             data[0] = ID_COUNTER;
             ID_COUNTER += 1;
         }
-        let result = Uuid::new_v8(data);
-        result
+        
+        Uuid::new_v8(data)
     }
 
     #[cfg(not(debug_assertions))]
