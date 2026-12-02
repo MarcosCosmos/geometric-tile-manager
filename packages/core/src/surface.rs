@@ -2,7 +2,7 @@ use crate::area::Area;
 use crate::caret::{Caret, CaretQuery};
 use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
-use crate::geometry::{EAST, WEST};
+use crate::geometry::{AreaBounds, EAST, NORTH_WEST, WEST};
 use crate::graph::Graph;
 use crate::key::QueryKey;
 use crate::line::Line;
@@ -25,6 +25,24 @@ use uuid::Uuid;
 pub struct Surface<K = Uuid>(#[serde(bound(deserialize = "K: QueryKey"))] pub K)
 where
     K: QueryKey;
+
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, QueryKey)]
+pub struct SurfaceGeometry {
+    pub gap: i32,
+    pub bounds: AreaBounds,
+}
+
+impl SurfaceGeometry {
+    pub fn new(gap: i32, bounds: AreaBounds) -> Self {
+        Self { gap, bounds }
+    }
+}
+
+impl Display for SurfaceGeometry {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        Debug::fmt(self, f)
+    }
+}
 
 impl CanonNode for Surface {}
 
@@ -64,6 +82,12 @@ where
 {
     fn from(value: Qry<'a, Caret<N>>) -> Self {
         value.to(Surface(value.node.into())).to_normalized()
+    }
+}
+
+impl<'a> From<Qry<'a, Area>> for Qry<'a, Surface> {
+    fn from(value: Qry<'a, Area>) -> Self {
+        value.to(Surface(value[NORTH_WEST].0)).to_normalized()
     }
 }
 
@@ -113,7 +137,7 @@ impl Standardisation for Qry<'_, Surface> {
 
     fn to_normalized(mut self) -> Self {
         self.0 = self
-            .context
+            .graph
             .containing_surfaces
             .get(&self.0)
             .copied()

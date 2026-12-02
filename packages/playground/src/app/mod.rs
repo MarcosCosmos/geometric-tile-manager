@@ -2,18 +2,18 @@ use eframe::emath::{Rect, Vec2};
 use eframe::epaint::{CornerRadius, Stroke};
 use egui::epaint::RectShape;
 use egui::{Color32, Rangef, Sense, StrokeKind};
-use geotm_core::command::add_surface::AddSurface;
-use geotm_core::command::add_tile::AddTile;
-use geotm_core::command::transform::TransformInformation;
+use geotm_core::command::add::Add;
+use geotm_core::command::transform::{Transform, TransformInformation};
 use geotm_core::command::{CommandExecutor, RawCommandExecutor};
 use geotm_core::context::QueryContext;
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::Sign::{Negative, Positive};
-use geotm_core::geometry::{AreaBounds, AxisBounds, EAST, NORTH, WEST};
+use geotm_core::geometry::{AreaBounds, Axis, AxisBounds, EAST, NORTH, WEST};
 use geotm_core::graph::Graph;
+use geotm_core::key::Nil;
 use geotm_core::node::NodeQuery;
-use geotm_core::query::{ElementInformation, ElementInformation2D, ElementKind, ToQuery};
-use geotm_core::surface::SentinelQuery;
+use geotm_core::query::{ElementInformation, Bounded, ElementKind, ToQuery};
+use geotm_core::surface::{SentinelQuery, Surface, SurfaceGeometry};
 use geotm_util::focus::FocusState;
 use serde::{Deserialize, Serialize};
 
@@ -32,18 +32,18 @@ impl Playground {
         // Use the cc.gl (a glow::Context) to create graphics shaders and buffers that you can use
         // for e.g. egui::PaintCallback.
         let mut result = Self::default();
-        let surface = result.graph.execute(AddSurface(AreaBounds::new(
-            AxisBounds::new(50, 450),
-            AxisBounds::new(50, 450),
-        )));
+        let surface = result.graph.execute(Add::new(
+            Nil,
+            SurfaceGeometry::new(
+                10,
+                AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
+            ),
+        ));
         let surface_bounds = result.graph.to(surface).bounds();
         let west_side = *result.graph.to(surface).to_side(WEST);
         result
             .graph
-            .try_execute(AddTile {
-                destination: west_side,
-                intended_bounds: surface_bounds[Horizontal],
-            })
+            .try_execute(Add::new(west_side, surface_bounds[Horizontal]))
             .unwrap();
 
         let east_side = *result
@@ -53,36 +53,21 @@ impl Playground {
             .to_interior()
             .unwrap();
 
-        println!("{:#?}", result.graph);
+        result
+            .graph
+            .try_execute(Add::new(east_side, AxisBounds::new(100, 450)))
+            .unwrap();
 
         result
             .graph
-            .try_execute(AddTile {
-                destination: east_side,
-                intended_bounds: AxisBounds::new(100, 450),
-            })
+            .try_execute(Add::new(east_side, AxisBounds::new(200, 300)))
             .unwrap();
 
-        println!("{:#?}", result.graph);
-        println!(
-            "{:#?}",
-            result
-                .graph
-                .resolve(AddTile {
-                    destination: east_side,
-                    intended_bounds: AxisBounds::new(200, 300),
-                })
-                .unwrap()
-                .surroundings()
-        );
+
         result
             .graph
-            .try_execute(AddTile {
-                destination: east_side,
-                intended_bounds: AxisBounds::new(200, 300),
-            })
+            .try_execute(Add::new(east_side, AxisBounds::new(150, 200)))
             .unwrap();
-        println!("{:#?}", result.graph);
 
         let north_side = *result
             .graph
@@ -90,27 +75,24 @@ impl Playground {
             .to_side(NORTH)
             .to_interior()
             .unwrap();
-        println!("{:#?}", north_side);
-
-        println!(
-            "surroundings: {:#?}",
-            result
-                .graph
-                .resolve(AddTile {
-                    destination: north_side,
-                    intended_bounds: AxisBounds::new(50, 150),
-                })
-                .unwrap()
-                .surroundings()
-        );
 
         result
             .graph
-            .try_execute(AddTile {
-                destination: north_side,
-                intended_bounds: AxisBounds::new(50, 150),
-            })
+            .try_execute(Add::new(north_side, AxisBounds::new(50, 150)))
             .unwrap();
+        result
+            .graph
+            .try_execute(Add::new(north_side, AxisBounds::new(200, 300)))
+            .unwrap();
+
+        result.graph.execute(Transform::new(
+            surface,
+            Vertical,
+            SurfaceGeometry::new(
+                30,
+                result.graph.to(surface).bounds(),
+            ),
+        ));
 
         println!("{:#?}", result.graph);
         result

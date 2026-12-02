@@ -79,15 +79,15 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
     };
     quote! {
         #[automatically_derived]
-        impl #impl_generics Display for #name #ty_generics #where_clause {
-            fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        impl #impl_generics std::fmt::Display for #name #ty_generics #where_clause {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 #body
             }
         }
         #[automatically_derived]
-        impl #impl_generics Debug for #name #ty_generics #where_clause {
-            fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-                Display::fmt(self, f)
+        impl #impl_generics std::fmt::Debug for #name #ty_generics #where_clause {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                std::fmt::Display::fmt(self, f)
             }
         }
     }

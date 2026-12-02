@@ -1,6 +1,6 @@
 // use serde::{Deserialize, Serialize};
 // use geotm_core::area::Area;
-// use geotm_core::command::add_tile::AddTile;
+// use geotm_core::command::add::AddTile;
 // use geotm_core::command::transform::{TransformError, TransformInformation};
 // use geotm_core::context::QueryContext;
 // use geotm_core::error::KeyedError;

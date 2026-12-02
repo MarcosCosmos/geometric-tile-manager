@@ -8,8 +8,7 @@ use serde::de::DeserializeOwned;
 use std::error::Error;
 use std::fmt::Debug;
 
-pub mod add_surface;
-pub mod add_tile;
+pub mod add;
 pub mod transform;
 
 pub trait Command: Copy + Clone + Debug + Eq + PartialEq + Serialize + DeserializeOwned {}

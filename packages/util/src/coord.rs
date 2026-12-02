@@ -7,7 +7,7 @@ use geotm_core::graph::Graph;
 use geotm_core::key::QueryKey;
 use geotm_core::node::{Node, NodeNotFound, NodeQuery};
 use geotm_core::query::{
-    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, Qry,
+    ElementInformation, Bounded, ElementKind, Qry,
 };
 use geotm_core::surface::Surface;
 use geotm_macros::QueryKey;

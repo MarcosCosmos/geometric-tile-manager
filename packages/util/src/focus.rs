@@ -6,7 +6,7 @@ use geotm_core::graph::Graph;
 use geotm_core::links::{LinkQuery, Links, Neighbours, SentinelLinks};
 use geotm_core::node::{Node, NodeQuery};
 use geotm_core::query::{
-    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, Navigation,
+    ElementInformation, Bounded, ElementKind, Navigation,
     NavigationMut, Qry, ToQuery,
 };
 use geotm_core::surface::Surface;

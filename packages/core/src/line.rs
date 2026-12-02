@@ -2,14 +2,14 @@ use crate::area::{Area, AreaQuery};
 use crate::caret::{Caret, CaretQuery};
 use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
-use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
+use crate::geometry::{AxisBounds, Cardinal, LineBounds, Sign, Sign::*};
 use crate::graph::Graph;
 use crate::iter::{IterativeQueryNavigation, NavIter, RangeIter};
 use crate::key::QueryKey;
 use crate::links::SentinelLinks;
 use crate::node::NodeQuery;
 use crate::query::{
-    ElementInformation, ElementInformation1D, ElementKind, GroupInformation, Navigation,
+    ElementInformation, Bounded, ElementKind, GroupInformation, Navigation,
     NavigationMut, Qry, Standardisation, ToQuery,
 };
 use crate::query_impl;
@@ -91,7 +91,7 @@ query_impl! { From<Caret<Tile>> for Line }
 pub trait LineQuery:
     ToQuery
     + Deref<Target = Line>
-    + ElementInformation1D
+    + Bounded<LineBounds>
     + IterativeQueryNavigation
     + Navigation<Direction = Sign>
 {
@@ -126,7 +126,7 @@ impl ElementInformation for Qry<'_, Line> {
     }
 }
 
-impl ElementInformation1D for Qry<'_, Line> {
+impl Bounded<LineBounds> for Qry<'_, Line> {
     fn bounds(&self) -> LineBounds {
         let neg_bounds = self.to_end(Negative).bounds();
         let pos_bounds = self.to_end(Positive).bounds();
@@ -320,17 +320,6 @@ impl Navigation for Qry<'_, Line> {
             let mut pos_iter = self
                 .to(Caret::new(self[Positive], cross_pos))
                 .to_siblings(direction);
-
-            println!(
-                "{:?}: {:?}, {:?}",
-                self,
-                self.to(Caret::new(self[Negative], cross_pos))
-                    .to_siblings(direction)
-                    .next(),
-                self.to(Caret::new(self[Positive], cross_pos))
-                    .to_siblings(direction)
-                    .next()
-            );
             if let (Some(next_neg), Some(next_pos)) = (neg_iter.next(), pos_iter.next()) {
                 if self.side.sign == direction && self.is_connected() {
                     let candidate = Line::new(next_neg.node, next_pos.node, !self.side);

@@ -1,16 +1,14 @@
 use crate::area::AreaQuery;
 use crate::caret::{Caret, CaretQuery};
 use crate::command::transform::SegmentedArea;
-use crate::geometry::{
-    AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*,
-};
+use crate::geometry::{AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*, NORTH_WEST};
 use crate::iter::{IterExt, MapWith};
 use crate::key::QueryKey;
 use crate::line::{Line, LineQuery};
 use crate::links::{LinkQuery, Neighbours, SentinelLinks};
 use crate::node::{CanonNode, Node};
 use crate::query::{
-    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation,
+    ElementInformation, Bounded, ElementKind, GroupInformation,
     Qry, ToQuery,
 };
 use crate::surface::{Surface, SurfaceQuery};
@@ -39,9 +37,8 @@ pub struct Graph {
     pub(crate) bounds: HashMap<Uuid, AreaBounds>,
     pub(crate) containing_surfaces: HashMap<Uuid, Uuid>,
     pub(crate) tile_neighbourhoods: HashMap<Uuid, NeighbourhoodGroup>,
-    /// inter_surface_neighbours are the neighbourhoods between surfaces, and therefore face outwards.
     pub(crate) surface_neighbourhoods: HashMap<Uuid, NeighbourhoodGroup>,
-
+    pub(crate) gaps: HashMap<Uuid, i32>,
     /// these are the connections from a surface to its interior tiles. Unlike other neighbourhoods these links are strictly one way: from the surface to the outermost tiles.
     /// this provides type differentiation to help mitigate bugs/confusion between normal tile connections and the outer edge. In general, e.g. due to gaps, we can't rely on the reachabilty through e.g. normal caret peek so on the whole it causes more harm than good to mingle them.
     pub(crate) sentinel_neighbourhoods: HashMap<Uuid, NeighbourhoodGroup>,
@@ -104,6 +101,7 @@ impl NeighbourhoodGroup {
 }
 
 impl<'a> ToQuery for &'a Graph {
+    type Graph = Self;
     type Query<K>
         = Qry<'a, K>
     where
@@ -114,6 +112,10 @@ impl<'a> ToQuery for &'a Graph {
         Q: QueryKey,
     {
         Qry::new(self, key)
+    }
+
+    fn graph(&self) -> Self::Graph {
+        self
     }
 }
 
@@ -171,8 +173,10 @@ impl Graph {
             vec![new_bounds]
         } else {
             let old_container_bounds = self.to(container.area()).bounds()[container.axis];
-            let old_container_size = old_container_bounds.extent();
-            let new_container_size = new_bounds.extent();
+            let gap = self.gaps[Qry::<Surface>::from(self.to(container.segments[0])).as_ref()];
+            let gap_tax = gap * container.segments.len() as i32 - 1;
+            let old_container_size = i32::max(0, old_container_bounds.extent() - gap_tax);
+            let new_container_size = i32::max(0, new_bounds.extent() - gap_tax);
             let (mut result, repairs): (Vec<AxisBounds>, Vec<AxisBounds>) = container
                 .segments
                 .iter()
@@ -226,12 +230,13 @@ impl Graph {
                 }
             }
 
-            let next_origin = new_bounds[Negative];
+            let mut next_origin = new_bounds[Negative];
 
             for segment_bounds in result.iter_mut() {
                 let size = segment_bounds.extent();
                 segment_bounds[Negative] = next_origin;
                 segment_bounds[Positive] = next_origin + size;
+                next_origin = next_origin + size + gap;
             }
 
             for (segment_bounds, repair) in result.iter_mut().zip(repairs) {
@@ -246,12 +251,10 @@ impl Graph {
             for cross_segment in self
                 .to(*segment)
                 .to_segments(!container.axis)
-                .map(|qry|*qry)
+                .map(|qry| *qry)
                 .collect::<Vec<_>>()
             {
-                println!("cross_segment: {:#?}", cross_segment);
                 let subcontainer = self.to(cross_segment).to_segmented(container.axis);
-                println!("subcontainer: {:#?}", subcontainer);
                 self.transform_area(&subcontainer, segment_bounds, packing_tiebreaker);
             }
         }
@@ -260,7 +263,7 @@ impl Graph {
     fn find_insertion_index<'a, N>(&'a self, destination: &'a [Uuid], target: Caret<N>) -> usize
     where
         N: CanonNode + AsRef<Uuid> + From<Uuid>,
-        Qry<'a, Caret<N>>: CaretQuery<N> + Deref<Target = Caret<N>>,
+        Qry<'a, Caret<N>>: Deref<Target = Caret<N>> + Ord
     {
         let target = self.to(target);
         destination
@@ -274,6 +277,7 @@ impl Graph {
         N: CanonNode,
         for<'a> Qry<'a, Neighbours<N>>: LinkQuery<'a>,
         Self: NeighbourIndexMut<Neighbours<N>>,
+        for<'a> Qry<'a, Caret<N>>: Deref<Target = Caret<N>> + Ord
     {
         debug_assert_ne!(a.node, b.node);
 

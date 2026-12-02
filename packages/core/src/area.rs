@@ -12,7 +12,10 @@ use crate::iter::{IterExt, MapWith, RangeIter};
 use crate::key::{QueryKey, query_impl};
 use crate::line::Line;
 use crate::node::CanonNode;
-use crate::query::{ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, GroupInformation, Qry, Query, Standardisation, ToQuery};
+use crate::query::{
+    ElementInformation, Bounded, ElementKind, GroupInformation,
+    Qry, Query, Standardisation, ToQuery,
+};
 use crate::surface::Surface;
 use crate::tile::Tile;
 use geotm_macros::{Encode, QueryKey, ValidationError};
@@ -129,7 +132,7 @@ where
 }
 
 pub trait AreaQuery: ToQuery {
-    type SegmentIter: Iterator<Item=Self::Query<Area>>;
+    type SegmentIter: Iterator<Item = Self::Query<Area>>;
     fn to_side(self, side: Cardinal) -> Self::Query<Line>;
     fn to_corner(self, corner: Diagonal) -> Self::Query<Tile>;
 
@@ -151,7 +154,7 @@ impl ElementInformation for Qry<'_, Area> {
     }
 }
 
-impl ElementInformation2D for Qry<'_, Area> {
+impl Bounded<AreaBounds> for Qry<'_, Area> {
     fn bounds(&self) -> AreaBounds {
         AreaBounds::new(
             AxisBounds::new(
@@ -198,9 +201,6 @@ impl AreaQuery for Qry<'_, Area> {
 
     fn to_segments(self, axis: Axis) -> Self::SegmentIter {
         debug_assert!(self.is_connected());
-
-        println!("{:?}", self.to_lines(axis).collect_vec());
-
         self.to_lines(axis)
             .tuples()
             .map(|(start, end)| start.to(Area::default()).with_side(*start).with_side(*end))

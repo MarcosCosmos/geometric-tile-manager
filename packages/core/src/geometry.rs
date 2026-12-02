@@ -1,6 +1,7 @@
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
-use geotm_macros::Encode;
+use crate::key::QueryKey;
+use geotm_macros::{Encode, QueryKey};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fmt::Debug;

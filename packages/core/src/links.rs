@@ -111,7 +111,7 @@ where
 
 impl<'a> LinkQuery<'a> for Qry<'a, Neighbours<Tile>> {
     fn items(&self) -> &'a [Uuid] {
-        self.context
+        self.graph
             .tile_neighbourhoods
             .get(self.0.node.as_ref())
             .map(|group| group[self.0.side].as_slice())
@@ -121,7 +121,7 @@ impl<'a> LinkQuery<'a> for Qry<'a, Neighbours<Tile>> {
 
 impl<'a> LinkQuery<'a> for Qry<'a, Neighbours<Surface>> {
     fn items(&self) -> &'a [Uuid] {
-        self.context
+        self.graph
             .surface_neighbourhoods
             .get(self.0.node.as_ref())
             .map(|group| group[self.0.side].as_slice())
@@ -131,7 +131,7 @@ impl<'a> LinkQuery<'a> for Qry<'a, Neighbours<Surface>> {
 
 impl<'a> LinkQuery<'a> for Qry<'a, SentinelLinks> {
     fn items(&self) -> &'a [Uuid] {
-        self.context
+        self.graph
             .sentinel_neighbourhoods
             .get(self.0.node.as_ref())
             .map(|group| group[self.0.side].as_slice())
@@ -151,7 +151,7 @@ where
     fn into_iter(self) -> Self::IntoIter {
         self.items()
             .iter()
-            .map_with(self.context, |graph, id| graph.to((*id).into()))
+            .map_with(self.graph, |graph, id| graph.to((*id).into()))
     }
 }
 
@@ -173,7 +173,7 @@ impl<'a> IntoIterator for Qry<'a, SentinelLinks> {
     fn into_iter(self) -> Self::IntoIter {
         self.items()
             .iter()
-            .map_with(self.context, |graph, id| graph.to((*id).into()))
+            .map_with(self.graph, |graph, id| graph.to((*id).into()))
     }
 }
 
@@ -185,7 +185,7 @@ impl<'a> IntoIterator for Qry<'a, Links> {
     fn into_iter(self) -> Self::IntoIter {
         self.items()
             .iter()
-            .map_with(self.context, |graph, id| graph.to((*id).into()))
+            .map_with(self.graph, |graph, id| graph.to((*id).into()))
     }
 }
 

@@ -7,7 +7,7 @@ use crate::geometry::Cardinal;
 use crate::graph::Graph;
 use crate::key::QueryKey;
 use crate::line::Line;
-use crate::query::{ElementInformation, ElementInformation2D, ElementKind, Qry, ToQuery};
+use crate::query::{ElementInformation, Bounded, ElementKind, Qry, ToQuery};
 use crate::query_impl;
 use crate::surface::Surface;
 use crate::tile::Tile;
@@ -100,7 +100,7 @@ where
     N: CanonNode,
 {
     fn kind(&self) -> ElementKind {
-        if self.context.containing_surfaces.contains_key(self.as_ref()) {
+        if self.graph.containing_surfaces.contains_key(self.as_ref()) {
             ElementKind::Tile
         } else {
             ElementKind::Surface
@@ -108,12 +108,12 @@ where
     }
 }
 
-impl<N> ElementInformation2D for Qry<'_, N>
+impl<N> Bounded<AreaBounds> for Qry<'_, N>
 where
     N: CanonNode,
 {
     fn bounds(&self) -> AreaBounds {
-        self.context.bounds[self.as_ref()]
+        self.graph.bounds[self.as_ref()]
     }
 }
 

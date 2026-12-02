@@ -1,5 +1,6 @@
-use serde::Serialize;
+use geotm_macros::{Encode, QueryKey};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
 
@@ -9,6 +10,11 @@ pub trait QueryKey:
 }
 
 impl QueryKey for Uuid {}
+
+/// a special empty struct to be used to fill out non-values in keys that kind of expect a value (mostly add surface)
+#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, QueryKey, Encode)]
+#[encode("N/A")]
+pub struct Nil;
 
 #[macro_export]
 macro_rules! query_impl {
@@ -25,7 +31,7 @@ macro_rules! query_impl {
         {
             fn from(value: Qry<'a, $source>) -> Self {
                 use std::ops::Deref;
-                value.context.to($dest$(::<$($dest_generics),+>)?::from(*(value.deref())))
+                value.graph.to($dest$(::<$($dest_generics),+>)?::from(*(value.deref())))
             }
         }
     };
@@ -34,7 +40,7 @@ macro_rules! query_impl {
         {
             type Error = <$dest$(<$($dest_generics),+>)? as TryFrom<$source>>::Error;
             fn try_from(value: Qry<'a, $source>) -> Result<Self, Self::Error> {
-                $dest$(::<$($dest_generics),+>)?::try_from(*value).map(|dest| value.context.to(dest))
+                $dest$(::<$($dest_generics),+>)?::try_from(*value).map(|dest| value.graph.to(dest))
             }
         }
     };

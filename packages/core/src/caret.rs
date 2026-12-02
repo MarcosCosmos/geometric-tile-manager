@@ -1,15 +1,12 @@
 use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu};
-use crate::geometry::{Cardinal, LineBounds, Sign};
+use crate::geometry::{AxisBounds, Cardinal, LineBounds, Sign};
 use crate::graph::Graph;
 use crate::key::QueryKey;
 use crate::line::Line;
 use crate::links::Neighbours;
 use crate::node::{CanonNode, Node, NodeQuery};
-use crate::query::{
-    ElementInformation, ElementInformation1D, ElementInformation2D, ElementKind, Navigation,
-    NavigationMut, Qry, ToQuery,
-};
+use crate::query::{ElementInformation, Bounded, ElementKind, GapBounded, Navigation, NavigationMut, Qry, ToQuery};
 use crate::query_impl;
 use crate::surface::Surface;
 use crate::tile::Tile;
@@ -111,7 +108,7 @@ where
     }
 }
 
-impl<N> ElementInformation1D for Qry<'_, Caret<N>>
+impl<N> Bounded<LineBounds> for Qry<'_, Caret<N>>
 where
     N: CanonNode,
 {
@@ -135,12 +132,13 @@ where
     }
 }
 
-impl<N> Ord for Qry<'_, Caret<N>>
+impl<'a, N> Ord for Qry<'a, Caret<N>>
 where
     N: CanonNode,
+    Self: GapBounded<AxisBounds>,
 {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.bounds().axis_bounds.cmp(&other.bounds().axis_bounds)
+        self.gapped_bounds().cmp(&other.gapped_bounds())
     }
 }
 

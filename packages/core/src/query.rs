@@ -1,9 +1,11 @@
-use crate::geometry::{AreaBounds, LineBounds};
+use crate::geometry::{AreaBounds, AxisBounds, LineBounds, Sign};
 use crate::graph::Graph;
 use crate::key::QueryKey;
+use crate::surface::{Surface, SurfaceQuery};
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut, Not};
+use uuid::Uuid;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 pub enum ElementKind {
@@ -31,12 +33,14 @@ pub trait Standardisation: Sized {
 
 // todo: add serialisation requirement to output the results once other testing has started.
 pub trait ToQuery: Sized + Copy {
+    type Graph;
     type Query<K>: Query<K> + Sized
     where
         K: QueryKey;
     fn to<K>(self, key: K) -> Self::Query<K>
     where
         K: QueryKey;
+    fn graph(&self) -> Self::Graph;
 }
 
 pub trait Query<K>: Information + Deref<Target = K> {}
@@ -47,12 +51,27 @@ pub trait ElementInformation: Information {
     fn kind(&self) -> ElementKind;
 }
 
-pub trait ElementInformation1D: ElementInformation {
-    fn bounds(&self) -> LineBounds;
+pub trait Bounded<B>: ElementInformation {
+    fn bounds(&self) -> B;
 }
 
-pub trait ElementInformation2D: ElementInformation {
-    fn bounds(&self) -> AreaBounds;
+pub trait GapBounded<B> {
+    fn gapped_bounds(&self) -> B;
+}
+
+impl<'a, K> GapBounded<AxisBounds> for Qry<'a, K>
+where
+    K: QueryKey,
+    Self: Bounded<LineBounds> + ToQuery<Graph = &'a Graph> + Into<Qry<'a, Surface>>,
+{
+    fn gapped_bounds(&self) -> AxisBounds {
+        let mut result = self.bounds().axis_bounds;
+        for sign in Sign::ALL {
+            let surface: Qry<Surface> = (*self).into();
+            result[sign] += sign * self.graph().gaps[surface.as_ref()];
+        }
+        result
+    }
 }
 
 pub trait GroupInformation: ElementInformation {
@@ -90,7 +109,7 @@ pub struct Qry<'a, K>
 where
     K: QueryKey,
 {
-    pub context: &'a Graph,
+    pub graph: &'a Graph,
     key: K,
 }
 
@@ -100,7 +119,7 @@ where
 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Qry")
-            .field("graph", &std::ptr::from_ref(self.context))
+            .field("graph", &std::ptr::from_ref(self.graph))
             .field("key", &self.key)
             .finish()
     }
@@ -111,7 +130,10 @@ where
     K: QueryKey,
 {
     pub fn new(context: &'a Graph, key: K) -> Self {
-        Self { context, key }
+        Self {
+            graph: context,
+            key,
+        }
     }
 }
 
@@ -139,6 +161,7 @@ impl<'a, K> ToQuery for Qry<'a, K>
 where
     K: QueryKey,
 {
+    type Graph = &'a Graph;
     type Query<Q>
         = Qry<'a, Q>
     where
@@ -148,12 +171,16 @@ where
     where
         Q: QueryKey,
     {
-        self.context.to(key)
+        self.graph.to(key)
+    }
+
+    fn graph(&self) -> Self::Graph {
+        self.graph
     }
 }
 impl<K> Information for Qry<'_, K> where K: QueryKey {}
 
-impl<K> Query<K> for Qry<'_, K> where K: QueryKey {}
+impl<'a, K> Query<K> for Qry<'a, K> where K: QueryKey {}
 
 impl<K> PartialEq<Self> for Qry<'_, K>
 where
