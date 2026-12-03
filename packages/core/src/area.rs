@@ -11,8 +11,7 @@ use crate::key::{QueryKey, query_impl};
 use crate::line::Line;
 use crate::node::CanonNode;
 use crate::query::{
-    ElementInformation, Bounded, ElementKind, GroupInformation,
-    Qry, Standardisation, ToQuery,
+    Bounded, ElementInformation, ElementKind, GroupInformation, Qry, Standardisation, ToQuery,
 };
 use crate::surface::Surface;
 use crate::tile::Tile;
@@ -208,12 +207,7 @@ impl AreaQuery for Qry<'_, Area> {
     /// Useful for constraining selection areas e.g. delete selections cannot include the deleted tile, and generally need to start from a given line.
     /// Note: the resulting area may become invalid. If not pre-asserted, check with into_validated!
     fn with_side(mut self, side: Line) -> Self {
-        for (dir, sign) in side
-            .side
-            .to_diagonals()
-            .into_iter()
-            .zip(Sign::ALL)
-        {
+        for (dir, sign) in side.side.to_diagonals().into_iter().zip(Sign::ALL) {
             self[dir] = side[sign]
         }
         self

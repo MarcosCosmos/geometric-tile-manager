@@ -11,6 +11,7 @@ use crate::node::{CanonNode, Node, NodeQuery};
 use crate::query::{ElementInformation, ElementKind, Qry, Standardisation, ToQuery};
 use crate::tile::Tile;
 use geotm_macros::{Encode, QueryKey};
+use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, ensure};
 use std::fmt::Debug;
@@ -117,10 +118,22 @@ impl SentinelQuery for Qry<'_, Caret<Surface>> {
 
 impl SurfaceQuery for Qry<'_, Surface> {
     fn to_interior(self) -> Option<Self::Query<Area>> {
+        println!(
+            "west: {:#?}",
+            Qry::<SentinelLinks>::from(self.to_side(WEST))
+                .into_iter()
+                .collect_vec()
+        );
         let mut west = Qry::<SentinelLinks>::from(self.to_side(WEST)).into_iter();
         let north_west = *west.next()?;
         let south_west = west.next_back().map(|n| *n).unwrap_or(north_west);
         let mut east = Qry::<SentinelLinks>::from(self.to_side(EAST)).into_iter();
+        println!(
+            "east: {:#?}",
+            Qry::<SentinelLinks>::from(self.to_side(EAST))
+                .into_iter()
+                .collect_vec()
+        );
         let north_east = *east.next()?;
         let south_east = east.next_back().map(|n| *n).unwrap_or(north_east);
         Some(self.to(Area {

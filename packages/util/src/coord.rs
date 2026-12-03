@@ -6,9 +6,7 @@ use geotm_core::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
 use geotm_core::graph::Graph;
 use geotm_core::key::QueryKey;
 use geotm_core::node::{Node, NodeNotFound, NodeQuery};
-use geotm_core::query::{
-    ElementInformation, Bounded, ElementKind, Qry,
-};
+use geotm_core::query::{Bounded, ElementInformation, ElementKind, Qry};
 use geotm_core::surface::Surface;
 use geotm_macros::QueryKey;
 use serde::{Deserialize, Serialize};

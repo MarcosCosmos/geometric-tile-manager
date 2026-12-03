@@ -6,7 +6,9 @@ use crate::key::QueryKey;
 use crate::line::Line;
 use crate::links::Neighbours;
 use crate::node::{CanonNode, Node, NodeQuery};
-use crate::query::{ElementInformation, Bounded, ElementKind, GapBounded, Navigation, NavigationMut, Qry, ToQuery};
+use crate::query::{
+    Bounded, ElementInformation, ElementKind, GapBounded, Navigation, NavigationMut, Qry, ToQuery,
+};
 use crate::query_impl;
 use crate::surface::Surface;
 use crate::tile::Tile;

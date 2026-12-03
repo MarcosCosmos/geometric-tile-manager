@@ -6,7 +6,9 @@ use crate::command::Command;
 use crate::error::ValidationError;
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
-use crate::geometry::{AreaBounds, Axis, AxisBounds, Sign, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST};
+use crate::geometry::{
+    AreaBounds, Axis, AxisBounds, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign,
+};
 use crate::key::QueryKey;
 use crate::query::{Bounded, Information};
 use geotm_macros::{QueryKey, ValidationError};

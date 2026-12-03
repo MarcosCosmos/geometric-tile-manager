@@ -7,7 +7,7 @@ use crate::geometry::Cardinal;
 use crate::graph::Graph;
 use crate::key::QueryKey;
 use crate::line::Line;
-use crate::query::{ElementInformation, Bounded, ElementKind, Qry, ToQuery};
+use crate::query::{Bounded, ElementInformation, ElementKind, Qry, ToQuery};
 use crate::query_impl;
 use crate::surface::Surface;
 use crate::tile::Tile;

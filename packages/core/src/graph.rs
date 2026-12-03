@@ -1,21 +1,21 @@
 use crate::area::AreaQuery;
 use crate::caret::Caret;
 use crate::command::transform::SegmentedArea;
-use crate::geometry::{AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*};
+use crate::geometry::{
+    AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*,
+};
 use crate::iter::{IterExt, MapWith};
 use crate::key::QueryKey;
 use crate::line::{Line, LineQuery};
 use crate::links::{LinkQuery, Neighbours, SentinelLinks};
 use crate::node::{CanonNode, Node};
-use crate::query::{
-    ElementInformation, Bounded, ElementKind, GroupInformation,
-    Qry, ToQuery,
-};
+use crate::query::{Bounded, ElementInformation, ElementKind, GroupInformation, Qry, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
+use itertools::Itertools;
 use serde::{Deserialize, Serialize};
-use std::collections::HashMap;
 use std::collections::hash_map::Keys;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
@@ -131,7 +131,7 @@ impl Graph {
             data[0] = ID_COUNTER;
             ID_COUNTER += 1;
         }
-        
+
         Uuid::new_v8(data)
     }
 
@@ -153,99 +153,112 @@ impl Graph {
         if node.kind() == ElementKind::Surface
             && let Some(interior) = Qry::<Surface>::from(node).to_interior()
         {
-            self.transform_area(&interior.to_segmented(axis), new_bounds, packing_tiebreaker);
+            let segments = interior.to_segmented(axis);
+            println!("interior: {:#?}, {:#?}, {:#?}", interior, segments, interior.to_lines(axis).collect::<Vec<_>>());
+            self.transform_area(&segments, new_bounds, packing_tiebreaker);
         }
+    }
+
+    pub(crate) fn compute_new_bounds(
+        &self,
+        container: &SegmentedArea,
+        new_bounds: AxisBounds,
+        packing_tiebreaker: Sign,
+    ) -> Vec<AxisBounds> {
+        // todo: move this into a query maybe?
+        if container.segments.len() == 1 {
+            return vec![new_bounds];
+        }
+
+        let old_container_bounds = self.to(container.area()).bounds()[container.axis];
+        let gap = self.gaps[Qry::<Surface>::from(self.to(container.segments[0])).as_ref()];
+        let gap_tax = gap * (container.segments.len() as i32 - 1);
+        let old_container_size = i32::max(0, old_container_bounds.extent() - gap_tax);
+        let new_container_size = i32::max(0, new_bounds.extent() - gap_tax);
+        let (mut result, repairs): (Vec<AxisBounds>, Vec<AxisBounds>) = container
+            .segments
+            .iter()
+            .map(|&segment| {
+                let original = self.to(segment).bounds()[container.axis];
+                let clamped = original.clamp(&old_container_bounds);
+                let repair = AxisBounds::new(
+                    original[Negative] - clamped[Negative],
+                    original[Positive] - clamped[Positive],
+                );
+                (clamped, repair)
+            })
+            .unzip();
+
+        if old_container_size > 0 {
+            let scale = new_container_size as f64 / old_container_size as f64;
+            for segment_bounds in result.iter_mut() {
+                segment_bounds[Positive] = segment_bounds[Negative]
+                    + f64::floor(segment_bounds.extent() as f64 * scale) as i32;
+            }
+        } else {
+            let portion =
+                f64::floor(new_container_size as f64 / container.segments.len() as f64) as i32;
+            for segment_bounds in result.iter_mut() {
+                segment_bounds[Positive] = segment_bounds[Negative] + portion;
+            }
+        };
+
+        let estimated_total: i32 = result.iter().map(|bounds| bounds.extent()).sum();
+        let mut remainder = new_container_size - estimated_total;
+        let signum = remainder.signum();
+        if remainder as usize >= container.segments.len() {
+            let excess_remainder = remainder / container.segments.len() as i32;
+            for bounds in result.iter_mut() {
+                bounds[Positive] += excess_remainder;
+            }
+            remainder = remainder.abs() + container.segments.len() as i32;
+        }
+        if remainder != 0 {
+            match packing_tiebreaker {
+                Negative => {
+                    for bounds in result.iter_mut().take(remainder as usize) {
+                        bounds[Positive] += signum
+                    }
+                }
+                Positive => {
+                    for bounds in result.iter_mut().rev().take(remainder as usize) {
+                        bounds[Positive] += signum;
+                    }
+                }
+            }
+        }
+
+        let mut next_origin = new_bounds[Negative];
+
+        for segment_bounds in result.iter_mut() {
+            let size = segment_bounds.extent();
+            segment_bounds[Negative] = next_origin;
+            segment_bounds[Positive] = next_origin + size;
+            next_origin = next_origin + size + gap;
+        }
+
+        for (segment_bounds, repair) in result.iter_mut().zip(repairs) {
+            segment_bounds[Negative] += repair[Negative];
+            segment_bounds[Positive] += repair[Positive];
+        }
+        // println!("{gap}, {gap_tax}, {}, {old_container_bounds}, {new_container_size}, {:#?}", container.segments.len(), result);
+
+        result
     }
 
     pub(crate) fn transform_area(
         &mut self,
         container: &SegmentedArea,
-        new_bounds: AxisBounds,
+        intended_bounds: AxisBounds,
         packing_tiebreaker: Sign,
     ) {
         if let Ok(node) = Node::try_from(container.area()) {
-            self.transform_node(node.0, container.axis, new_bounds, packing_tiebreaker);
+            self.transform_node(node.0, container.axis, intended_bounds, packing_tiebreaker);
             return;
         }
 
-        // todo: move this into a query maybe?
-        let new_segment_bounds = if container.segments.len() == 1 {
-            vec![new_bounds]
-        } else {
-            let old_container_bounds = self.to(container.area()).bounds()[container.axis];
-            let gap = self.gaps[Qry::<Surface>::from(self.to(container.segments[0])).as_ref()];
-            let gap_tax = gap * container.segments.len() as i32 - 1;
-            let old_container_size = i32::max(0, old_container_bounds.extent() - gap_tax);
-            let new_container_size = i32::max(0, new_bounds.extent() - gap_tax);
-            let (mut result, repairs): (Vec<AxisBounds>, Vec<AxisBounds>) = container
-                .segments
-                .iter()
-                .map(|&segment| {
-                    let original = self.to(segment).bounds()[container.axis];
-                    let clamped = original.clamp(&old_container_bounds);
-                    let repair = AxisBounds::new(
-                        original[Negative] - clamped[Negative],
-                        original[Positive] - clamped[Positive],
-                    );
-                    (clamped, repair)
-                })
-                .unzip();
-
-            if old_container_size > 0 {
-                let scale = new_container_size as f64 / old_container_size as f64;
-                for segment_bounds in result.iter_mut() {
-                    segment_bounds[Positive] = segment_bounds[Negative]
-                        + f64::floor(segment_bounds.extent() as f64 * scale) as i32;
-                }
-            } else {
-                let portion =
-                    f64::floor(new_container_size as f64 / container.segments.len() as f64) as i32;
-                for segment_bounds in result.iter_mut() {
-                    segment_bounds[Positive] = segment_bounds[Negative] + portion;
-                }
-            };
-
-            let estimated_total: i32 = result.iter().map(|bounds| bounds.extent()).sum();
-            let mut remainder = new_container_size - estimated_total;
-            let signum = remainder.signum();
-            if remainder as usize >= container.segments.len() {
-                let excess_remainder = remainder / container.segments.len() as i32;
-                for bounds in result.iter_mut() {
-                    bounds[Positive] += excess_remainder;
-                }
-                remainder = remainder.abs() + container.segments.len() as i32;
-            }
-            if remainder != 0 {
-                match packing_tiebreaker {
-                    Negative => {
-                        for bounds in result.iter_mut().take(remainder as usize) {
-                            bounds[Positive] += signum
-                        }
-                    }
-                    Positive => {
-                        for bounds in result.iter_mut().rev().take(remainder as usize) {
-                            bounds[Positive] += signum;
-                        }
-                    }
-                }
-            }
-
-            let mut next_origin = new_bounds[Negative];
-
-            for segment_bounds in result.iter_mut() {
-                let size = segment_bounds.extent();
-                segment_bounds[Negative] = next_origin;
-                segment_bounds[Positive] = next_origin + size;
-                next_origin = next_origin + size + gap;
-            }
-
-            for (segment_bounds, repair) in result.iter_mut().zip(repairs) {
-                segment_bounds[Negative] += repair[Negative];
-                segment_bounds[Positive] += repair[Positive];
-            }
-
-            result
-        };
+        let new_segment_bounds =
+            self.compute_new_bounds(container, intended_bounds, packing_tiebreaker);
 
         for (segment, segment_bounds) in container.segments.iter().zip(new_segment_bounds) {
             for cross_segment in self
@@ -260,16 +273,26 @@ impl Graph {
         }
     }
 
-    fn find_insertion_index<'a, N>(&'a self, destination: &'a [Uuid], target: Caret<N>) -> usize
+    fn find_insertion_index<'a, N>(
+        &'a self,
+        destination: &'a [Uuid],
+        target: Caret<N>,
+    ) -> Option<usize>
     where
         N: CanonNode + AsRef<Uuid> + From<Uuid>,
-        Qry<'a, Caret<N>>: Deref<Target = Caret<N>> + Ord
+        Qry<'a, Caret<N>>: Deref<Target = Caret<N>> + Ord,
     {
         let target = self.to(target);
-        destination
-            .iter()
-            .position(|sib| self.to(Caret::new(N::from(*sib), target.side)) > target)
-            .unwrap_or(destination.len())
+        if !destination.contains(target.node.as_ref()) {
+            Some(
+                destination
+                    .iter()
+                    .position(|sib| self.to(Caret::new(N::from(*sib), target.side)) > target)
+                    .unwrap_or(destination.len()),
+            )
+        } else {
+            None
+        }
     }
 
     fn link<N>(&mut self, a: Caret<N>, b: Caret<N>)
@@ -277,17 +300,19 @@ impl Graph {
         N: CanonNode,
         for<'a> Qry<'a, Neighbours<N>>: LinkQuery<'a>,
         Self: NeighbourIndexMut<Neighbours<N>>,
-        for<'a> Qry<'a, Caret<N>>: Deref<Target = Caret<N>> + Ord
+        for<'a> Qry<'a, Caret<N>>: Deref<Target = Caret<N>> + Ord,
     {
         debug_assert_ne!(a.node, b.node);
 
-        let index = self.find_insertion_index(self.to(Neighbours(a)).items(), b);
-        self.neighbours_mut(Neighbours(a))
-            .insert(index, b.node.into());
+        if let Some(index) = self.find_insertion_index(self.to(Neighbours(a)).items(), b) {
+            self.neighbours_mut(Neighbours(a))
+                .insert(index, b.node.into());
+        }
 
-        let index = self.find_insertion_index(self.to(Neighbours(b)).items(), a);
-        self.neighbours_mut(Neighbours(b))
-            .insert(index, a.node.into());
+        if let Some(index) = self.find_insertion_index(self.to(Neighbours(b)).items(), a) {
+            self.neighbours_mut(Neighbours(b))
+                .insert(index, a.node.into());
+        }
     }
 
     fn unlink<N>(&mut self, a: Caret<N>, b: Caret<N>)
@@ -302,7 +327,12 @@ impl Graph {
             .retain(|id| id != a.node.as_ref());
     }
 
-    pub(crate) fn replace_neighbours(&mut self, target: Line, replacement: Line) {
+    pub(crate) fn replace_neighbours(
+        &mut self,
+        target: Line,
+        remove: Option<Line>,
+        replacement: Line,
+    ) {
         debug_assert_ne!(target[Negative], replacement[Negative]);
         debug_assert_ne!(target[Positive], replacement[Positive]);
         debug_assert_ne!(target.side, replacement.side);
@@ -312,43 +342,27 @@ impl Graph {
 
         let targets: Vec<_> = target.into_iter().map(|c| *c).collect();
 
-        let opposites: Vec<_> = targets
+        let removes: Vec<Caret<Tile>> = remove
             .iter()
-            .flat_map(|&caret| self.to(Neighbours(caret)).into_iter().map(|query| *query))
+            .flat_map(|&line| self.to(line).into_iter().map(|qry| *qry))
             .collect();
 
-        let (full_replacement_bounds, replacements) = {
+        let replacements = {
             let replacement = self.to(replacement);
-            (
-                replacement.bounds().axis_bounds,
-                replacement.into_iter().map(|c| *c).collect::<Vec<_>>(),
-            )
+            replacement.into_iter().map(|c| *c).collect::<Vec<_>>()
         };
 
-        let opposing_side = !target.side;
-
         for &target_caret in &targets {
-            for &opposing_id in &opposites {
-                let opposing_caret = Caret::new(opposing_id, opposing_side);
-                let opposing_bounds = self.to(opposing_caret).bounds().axis_bounds;
-                match full_replacement_bounds.alignment(&opposing_bounds) {
-                    BoundsAlignment::Before | BoundsAlignment::After => {}
-                    _ => {
-                        self.unlink(target_caret, opposing_caret);
-                    }
-                }
+            let target_bounds = self.to(target_caret).bounds().axis_bounds;
+            for &remove_caret in &removes {
+                self.unlink(target_caret, remove_caret);
             }
-        }
-
-        for original_caret in targets {
-            let original_bounds = self.to(original_caret).bounds().axis_bounds;
-
             for &replacement_caret in &replacements {
                 let replacement_bounds = self.to(replacement_caret).bounds().axis_bounds;
-                match replacement_bounds.alignment(&original_bounds) {
+                match replacement_bounds.alignment(&target_bounds) {
                     BoundsAlignment::Before | BoundsAlignment::After => {}
                     _ => {
-                        self.link(original_caret, replacement_caret);
+                        self.link(target_caret, replacement_caret);
                     }
                 }
             }
@@ -371,22 +385,28 @@ impl Graph {
 
             for target_caret in targets {
                 let target_bounds = self.to(target_caret).bounds().axis_bounds;
-                for &opposing_id in &opposites {
-                    let opposing_caret = Caret::new(opposing_id, opposing_side);
+                for &opposing in &opposites {
+                    self.unlink(target_caret, Caret::new(opposing, opposing_side));
+                }
+
+                for &opposing in &opposites {
+                    let opposing_caret = Caret::new(opposing, opposing_side);
                     let opposing_bounds = self.to(opposing_caret).bounds().axis_bounds;
-                    self.unlink(target_caret, opposing_caret);
-                    if !matches!(
-                        target_bounds.alignment(&opposing_bounds),
-                        BoundsAlignment::Before | BoundsAlignment::After
-                    ) {
-                        self.link(target_caret, opposing_caret);
+                    match target_bounds.alignment(&opposing_bounds) {
+                        BoundsAlignment::Before | BoundsAlignment::After => {}
+                        _ => {
+                            self.link(target_caret, opposing_caret);
+                        }
                     }
                 }
             }
         } else if let Some(sentinel) = target.to_sentinel() {
             let sentinel = *sentinel;
-            for target_caret in targets {
+
+            for target_caret in &targets {
                 self.unlink_sentinel(sentinel, target_caret.node);
+            }
+            for target_caret in targets {
                 self.link_sentinel(sentinel, target_caret.node);
             }
         }
@@ -395,8 +415,9 @@ impl Graph {
     pub(crate) fn link_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
         let key = SentinelLinks(sentinel);
         let target = Caret::new(target, sentinel.side);
-        let index = self.find_insertion_index(self.to(key).items(), target);
-        self.neighbours_mut(key).insert(index, target.node.into());
+        if let Some(index) = self.find_insertion_index(self.to(key).items(), target) {
+            self.neighbours_mut(key).insert(index, target.node.into());
+        }
     }
 
     pub(crate) fn unlink_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
@@ -404,14 +425,26 @@ impl Graph {
             .retain(|id| id != target.as_ref());
     }
 
-    pub(crate) fn replace_sentinels(&mut self, sentinel: Caret<Surface>, replacement: Line) {
-        let mut replacements: Vec<Uuid> = self
+    pub(crate) fn replace_sentinels(
+        &mut self,
+        sentinel: Caret<Surface>,
+        remove: Line,
+        replacement: Line,
+    ) {
+        let originals: HashSet<_> = self.to(remove).into_iter().map(|c| c.node.0).collect();
+        let mut replacements: Vec<_> = self
             .to(replacement)
             .into_iter()
-            .map(|caret| caret.node.0)
+            .map(|caret| *caret)
             .collect();
-        let links = self.neighbours_mut(SentinelLinks(sentinel));
-        std::mem::swap(links, &mut replacements);
+        let key = SentinelLinks(sentinel);
+        self.neighbours_mut(key)
+            .retain(|id| !originals.contains(id));
+        for caret in replacements {
+            if let Some(index) = self.find_insertion_index(self.to(key).items(), caret) {
+                self.neighbours_mut(key).insert(index, caret.node.into());
+            }
+        }
     }
 
     pub fn iter<'a>(

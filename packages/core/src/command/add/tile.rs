@@ -7,15 +7,18 @@ use crate::command::transform::{TransformError, UnnecessarySentinelSnafu};
 use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
 use crate::geometry::Sign::{Negative, Positive};
-use crate::geometry::{AreaBounds, AxisBounds, Cardinal, LineBounds, Sign, EAST, NORTH, SOUTH, WEST};
+use crate::geometry::{
+    AreaBounds, AxisBounds, Cardinal, EAST, LineBounds, NORTH, SOUTH, Sign, WEST,
+};
 use crate::graph::Graph;
 use crate::iter::IterativeQueryNavigation;
 use crate::key::QueryKey;
 use crate::line::{Line, LineQuery};
+use crate::links::Neighbours;
+use crate::query::Bounded;
 use crate::query::{
     ElementInformation, ElementKind, GroupInformation, Qry, Standardisation, ToQuery,
 };
-use crate::query::{Bounded};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
 use serde::Serialize;
@@ -39,7 +42,9 @@ where
 impl TransformInformation for Qry<'_, Add<Tile, Line, AxisBounds>> {
     fn surroundings(&self) -> Option<TransformSurroundings> {
         let destination = self.to(self.destination);
-        let mut maybe_neg = destination.to_area(|iter| iter.last()).map(|area| area.to_segmented(destination.side.axis));
+        let mut maybe_neg = destination
+            .to_area(|iter| iter.last())
+            .map(|area| area.to_segmented(destination.side.axis));
 
         // we don't need to force the opposing line here
         let mut maybe_pos = destination
@@ -190,28 +195,42 @@ impl RawCommandExecutor<Add<Tile, Line, AxisBounds>> for Graph {
         self.bounds.insert(id, initial_bounds);
 
         let destination = self.to(command.destination);
-        if let Some(opposing) = destination.to_opposing() {
-            self.replace_neighbours(
-                *opposing,
-                Line::new(Tile(id), Tile(id), command.destination.side),
-            );
-        } else if let Some(sentinel) = destination.to_sentinel() {
+        let neighbouring_line = if let Some(sentinel) = destination.to_sentinel() {
             self.replace_sentinels(
                 *sentinel,
+                command.destination,
                 Line::new(Tile(id), Tile(id), command.destination.side),
-            )
-        }
+            );
+            None
+        } else {
+            let mut neighbours = self
+                .to(command.destination)
+                .into_iter()
+                .flat_map(|caret| Qry::<Neighbours<_>>::from(caret).into_iter());
+            let first = neighbours.next().unwrap();
+            let last = neighbours.next_back().unwrap_or(first);
+            let neighbouring = Line::new(*first, *last, !command.destination.side);
+            self.replace_neighbours(
+                neighbouring,
+                Some(command.destination),
+                Line::new(Tile(id), Tile(id), command.destination.side),
+            );
+            Some(neighbouring)
+        };
         self.replace_neighbours(
             command.destination,
+            neighbouring_line,
             Line::new(Tile(id), Tile(id), !command.destination.side),
         );
+
         for sign in Sign::ALL {
-            let cross_side = self.to(Line::new(
-                command.destination[sign],
+            let mut cross_side = Line::new(
+                Tile(id),
                 Tile(id),
                 Cardinal::new(!command.destination.side.axis, sign),
-            ));
-            self.update_connections(*cross_side);
+            );
+            cross_side[!command.destination.side.sign] = command.destination[sign];
+            self.update_connections(cross_side);
         }
 
         self.execute(Transform::new(

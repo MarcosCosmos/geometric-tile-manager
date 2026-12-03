@@ -1,3 +1,4 @@
+use std::process::exit;
 use eframe::emath::{Rect, Vec2};
 use eframe::epaint::{CornerRadius, Stroke};
 use egui::epaint::RectShape;
@@ -11,90 +12,181 @@ use geotm_core::geometry::{AreaBounds, AxisBounds, EAST, NORTH, WEST};
 use geotm_core::graph::Graph;
 use geotm_core::key::Nil;
 use geotm_core::node::NodeQuery;
-use geotm_core::query::{ElementInformation, Bounded, ElementKind, ToQuery};
-use geotm_core::surface::{SentinelQuery, SurfaceGeometry};
+use geotm_core::query::{Bounded, ElementInformation, ElementKind, ToQuery};
+use geotm_core::surface::{SentinelQuery, Surface, SurfaceGeometry};
 use geotm_util::focus::FocusState;
 use serde::{Deserialize, Serialize};
 
 pub mod test;
 
-#[derive(Default, Clone, Debug, Serialize, Deserialize)]
+#[derive(Default)]
 pub struct Playground {
     graph: Graph,
     focus_state: FocusState,
+    frames: Vec<Box<dyn FnOnce(&mut Playground)>>,
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::app::Playground;
+
+    #[test]
+    fn run_commands() {
+        let mut playground = Playground::new_with_frames();
+        while let Some(task)= playground.frames.pop() {
+            task(&mut playground);
+        }
+    }
 }
 
 impl Playground {
-    pub(crate) fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+    pub(crate) fn new_with_frames() -> Self {
         // Customize egui here with cc.egui_ctx.set_fonts and cc.egui_ctx.set_global_style.
         // Restore app state using cc.storage (requires the "persistence" feature).
         // Use the cc.gl (a glow::Context) to create graphics shaders and buffers that you can use
         // for e.g. egui::PaintCallback.
-        let mut result = Self::default();
-        let surface = result.graph.execute(Add::new(
-            Nil,
-            SurfaceGeometry::new(
-                10,
-                AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
-            ),
-        ));
-        let surface_bounds = result.graph.to(surface).bounds();
-        let west_side = *result.graph.to(surface).to_side(WEST);
+        let mut result = Playground {
+            frames: vec![
+                Box::new(|state| {
+                    state.graph.execute(Add::new(
+                        Nil,
+                        SurfaceGeometry::new(
+                            10,
+                            AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
+                        ),
+                    ));
+                }),
+                Box::new(|state| {
+                    let surface = state.graph.to(Surface(
+                        state
+                            .graph
+                            .iter()
+                            .find(|node| node.kind() == ElementKind::Surface)
+                            .unwrap()
+                            .0,
+                    ));
+                    let surface_bounds = surface.bounds();
+                    let west_side = *surface.to_side(WEST);
+                    state
+                        .graph
+                        .try_execute(Add::new(west_side, surface_bounds[Horizontal]))
+                        .unwrap();
+                }),
+                Box::new(|state| {
+                    let surface = state.graph.to(Surface(
+                        state
+                            .graph
+                            .iter()
+                            .find(|node| node.kind() == ElementKind::Surface)
+                            .unwrap()
+                            .0,
+                    ));
+                    let east_side = *surface
+                        .to_side(EAST)
+                        .to_interior()
+                        .unwrap();
+
+                    state.graph
+                        .try_execute(Add::new(east_side, AxisBounds::new(380, 450)))
+                        .unwrap();
+                }),
+                Box::new(|state| {
+                    let surface = state.graph.to(Surface(
+                        state
+                            .graph
+                            .iter()
+                            .find(|node| node.kind() == ElementKind::Surface)
+                            .unwrap()
+                            .0,
+                    ));
+                    let east_side = *surface
+                        .to_side(EAST)
+                        .to_interior()
+                        .unwrap();
+
+                    state.graph
+                        .try_execute(Add::new(east_side, AxisBounds::new(380, 450)))
+                        .unwrap();
+                }),
+                Box::new(|state| {
+                    let surface = state.graph.to(Surface(
+                        state
+                            .graph
+                            .iter()
+                            .find(|node| node.kind() == ElementKind::Surface)
+                            .unwrap()
+                            .0,
+                    ));
+                    let east_side = *surface
+                        .to_side(EAST)
+                        .to_interior()
+                        .unwrap();
+
+                    state.graph
+                        .try_execute(Add::new(east_side, AxisBounds::new(380, 450)))
+                        .unwrap();
+                }),
+                Box::new(|state| {
+                    let surface = state.graph.to(Surface(
+                        state
+                            .graph
+                            .iter()
+                            .find(|node| node.kind() == ElementKind::Surface)
+                            .unwrap()
+                            .0,
+                    ));
+
+                    let north_side = *surface
+                        .to_side(NORTH)
+                        .to_interior()
+                        .unwrap();
+
+                    state.graph
+                        .try_execute(Add::new(north_side, AxisBounds::new(50, 150)))
+                        .unwrap();
+                }),
+                Box::new(|state| {
+                    let surface = state.graph.to(Surface(
+                        state
+                            .graph
+                            .iter()
+                            .find(|node| node.kind() == ElementKind::Surface)
+                            .unwrap()
+                            .0,
+                    ));
+
+                    let north_side = *surface
+                        .to_side(NORTH)
+                        .to_interior()
+                        .unwrap();
+                    state.graph
+                        .try_execute(Add::new(north_side, AxisBounds::new(50, 200)))
+                        .unwrap();
+                }),
+                Box::new(|state| {
+                    let surface = state.graph.to(Surface(
+                        state
+                            .graph
+                            .iter()
+                            .find(|node| node.kind() == ElementKind::Surface)
+                            .unwrap()
+                            .0,
+                    ));
+
+                    state.graph.try_execute(Transform::new(
+                        *surface,
+                        Horizontal,
+                        SurfaceGeometry::new(30, surface.bounds()),
+                    )).unwrap();
+                }),
+            ],
+            ..Default::default()
+        };
+        result.frames.reverse();
         result
-            .graph
-            .try_execute(Add::new(west_side, surface_bounds[Horizontal]))
-            .unwrap();
-
-        let east_side = *result
-            .graph
-            .to(surface)
-            .to_side(EAST)
-            .to_interior()
-            .unwrap();
-
-        result
-            .graph
-            .try_execute(Add::new(east_side, AxisBounds::new(100, 450)))
-            .unwrap();
-
-        result
-            .graph
-            .try_execute(Add::new(east_side, AxisBounds::new(200, 300)))
-            .unwrap();
-
-
-        result
-            .graph
-            .try_execute(Add::new(east_side, AxisBounds::new(150, 200)))
-            .unwrap();
-
-        let north_side = *result
-            .graph
-            .to(surface)
-            .to_side(NORTH)
-            .to_interior()
-            .unwrap();
-
-        result
-            .graph
-            .try_execute(Add::new(north_side, AxisBounds::new(50, 150)))
-            .unwrap();
-        result
-            .graph
-            .try_execute(Add::new(north_side, AxisBounds::new(200, 300)))
-            .unwrap();
-
-        result.graph.execute(Transform::new(
-            surface,
-            Vertical,
-            SurfaceGeometry::new(
-                30,
-                result.graph.to(surface).bounds(),
-            ),
-        ));
-
-        println!("{:#?}", result.graph);
-        result
+    }
+    pub(crate) fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+        Self::new_with_frames()
     }
 }
 
@@ -110,6 +202,11 @@ impl eframe::App for Playground {
 
                 let pixels_per_point = ui.pixels_per_point();
                 let _pixel_size = 1.0 / pixels_per_point;
+
+                if let Some(task)= self.frames.pop() {
+                    task(self);
+                    println!("result: {:#?}", self.graph);
+                }
 
                 for node in self
                     .graph
@@ -192,5 +289,9 @@ impl eframe::App for Playground {
                 }
             });
         });
+
+        // if self.frames.is_empty() {
+        //     exit(0)
+        // }
     }
 }

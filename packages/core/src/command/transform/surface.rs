@@ -30,11 +30,8 @@ impl Standardisation for Qry<'_, Transform<Surface, SurfaceGeometry>> {
 impl QueryContext<Transform<Surface, SurfaceGeometry>> for Graph {
     type OutKey = Transform<Surface, SurfaceGeometry>;
 
-    type ErrorDetail = QueryError<
-        Surface,
-        <Self as QueryContext<Surface>>::ErrorDetail,
-        TransformError,
-    >;
+    type ErrorDetail =
+        QueryError<Surface, <Self as QueryContext<Surface>>::ErrorDetail, TransformError>;
 
     fn resolve(
         &self,
@@ -45,7 +42,11 @@ impl QueryContext<Transform<Surface, SurfaceGeometry>> for Graph {
     > {
         (|| {
             Ok(self
-                .to(Transform::new(*self.resolve(key.target)?, key.axis, key.shape))
+                .to(Transform::new(
+                    *self.resolve(key.target)?,
+                    key.axis,
+                    key.shape,
+                ))
                 .to_normalized()
                 .to_validated()?)
         })()
@@ -69,6 +70,8 @@ impl RawCommandExecutor<Transform<Surface, SurfaceGeometry>> for Graph {
         for axis in Axis::ALL {
             if gap_changed || initial_bounds[axis] != command.shape.bounds[axis] {
                 self.transform_node(command.target.0, axis, command.shape.bounds[axis], Positive);
+
+                println!("{axis} intermediate: {:#?}", self);
             }
         }
     }

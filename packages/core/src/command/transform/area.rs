@@ -11,11 +11,10 @@ use crate::graph::Graph;
 use crate::iter::IterativeQueryNavigation;
 use crate::line::LineQuery;
 use crate::query::{
-    ElementInformation, Bounded, ElementKind, GroupInformation,
-    Qry, Standardisation, ToQuery,
+    Bounded, ElementInformation, ElementKind, GroupInformation, Qry, Standardisation, ToQuery,
 };
-use snafu::ResultExt;
 use crate::surface::Surface;
+use snafu::ResultExt;
 
 impl ElementInformation for Qry<'_, Transform<Area>> {
     fn kind(&self) -> ElementKind {
@@ -140,7 +139,7 @@ impl RawCommandExecutor<Transform<Area>> for Graph {
             for sign in Sign::ALL {
                 if let Some(part) = surroundings.part(sign) {
                     let area = self.to(part.area());
-                    let old_bounds =  area.bounds()[command.axis];
+                    let old_bounds = area.bounds()[command.axis];
                     let mut new_bounds = old_bounds;
                     new_bounds[!sign] = command.shape[sign] + (sign * gap);
                     self.transform_area(part, new_bounds, sign);

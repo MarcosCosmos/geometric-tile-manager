@@ -1,8 +1,6 @@
 use crate::command::Command;
 use crate::key::QueryKey;
-use crate::query::{
-    ElementInformation, ElementKind, Information, Qry, ToQuery,
-};
+use crate::query::{ElementInformation, ElementKind, Information, Qry, ToQuery};
 use geotm_macros::QueryKey;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

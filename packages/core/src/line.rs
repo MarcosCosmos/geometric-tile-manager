@@ -9,8 +9,8 @@ use crate::key::QueryKey;
 use crate::links::SentinelLinks;
 use crate::node::NodeQuery;
 use crate::query::{
-    ElementInformation, Bounded, ElementKind, GroupInformation, Navigation,
-    NavigationMut, Qry, Standardisation, ToQuery,
+    Bounded, ElementInformation, ElementKind, GroupInformation, Navigation, NavigationMut, Qry,
+    Standardisation, ToQuery,
 };
 use crate::query_impl;
 use crate::surface::Surface;
@@ -19,6 +19,7 @@ use geotm_macros::{Encode, QueryKey, ValidationError};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::cmp::Ordering;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
@@ -241,9 +242,12 @@ impl LineQuery for Qry<'_, Line> {
         let surface = Qry::<Surface>::from(self.to_end(Negative).to_node());
         let sentinel = surface.to_side(self.side);
         if self.kind() == ElementKind::Surface
-            || Qry::<SentinelLinks>::from(sentinel)
+            || !(&Qry::<SentinelLinks>::from(sentinel)
                 .into_iter()
-                .any(|node| node.as_ref() == self[Negative].as_ref())
+                .map(|tile| tile.0)
+                .collect::<HashSet<_>>()
+                & &self.into_iter().map(|c| c.node.0).collect::<HashSet<_>>())
+                .is_empty()
         {
             Some(sentinel)
         } else {
