@@ -1,7 +1,7 @@
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::{AxisBounds, Cardinal, LineBounds, Sign};
 use crate::graph::Graph;
-use crate::key::{Key, SerialKey};
+use crate::key::{Key};
 use crate::links::Neighbours;
 use crate::node::{NodeKey, NodeQuery};
 use crate::query::{
@@ -11,20 +11,21 @@ use crate::resolve::QueryResolver;
 
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::Encode;
+use geotm_macros::{Encode, Key};
 use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
 use snafu::ResultExt;
 use std::cmp::Ordering;
 
 /// A caret is a position on the side of a node.
 /// they provide the step function for navigating along the gutter of carets parallel to them.
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("{node}.{side}")]
 pub struct Caret<K>
 where
     K: Key,
 {
-    #[serde(bound = "K: SerialKey")]
+    #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub node: K,
     pub side: Cardinal,
 }

@@ -3,7 +3,7 @@ use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError};
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
 use crate::iter::{IterExt, MapWith};
-use crate::key::{Key, SerialKey};
+use crate::key::{Key};
 use crate::mix::ToEnumQuery;
 use crate::node::{Node, NodeKey};
 use crate::query::{Qry, ToQuery};
@@ -11,23 +11,24 @@ use crate::resolve::QueryResolver;
 use crate::surface::Surface;
 use crate::tile::Tile;
 use crate::{CaretQuery, ToVariantsQuery};
-use geotm_macros::Encode;
+use geotm_macros::{Encode, Key};
 use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
 use snafu::ResultExt;
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("[{}]")]
 #[repr(transparent)]
-pub struct Neighbours<K>(#[serde(bound = "K: SerialKey")] pub Caret<K>)
+pub struct Neighbours<K>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub Caret<K>)
 where
     K: Key;
 
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("|{}|")]
 #[repr(transparent)]
-pub struct SentinelLinks<K = Uuid>(#[serde(bound = "K: SerialKey")] pub Caret<Surface<K>>)
+pub struct SentinelLinks<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub Caret<Surface<K>>)
 where
     K: Key;
 
@@ -47,7 +48,7 @@ where
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("?{}")]
 pub enum Links<N=Neighbours<Node>, S=SentinelLinks> where N: Display + Debug, S: Display + Debug {
     Neighbours(N),
@@ -74,7 +75,7 @@ where N: Display + Debug, S: Display + Debug
     pub fn neighbours(self) -> Option<N> {
         match self {
             Self::Neighbours(neighbours) => Some(neighbours),
-            Self::Sentinel(sentinel) => None,
+            Self::Sentinel(_sentinel) => None,
         }
     }
 
@@ -90,7 +91,7 @@ where N: Display + Debug, S: Display + Debug
             Self::Neighbours(neighbours) => neighbours,
             Self::Sentinel(sentinel) => panic!(
                 "Called `Links::unwrap_neighbours() on a `Sentinel` value: {:#?}",
-                &sentinel
+                sentinel
             ),
         }
     }
@@ -100,7 +101,7 @@ where N: Display + Debug, S: Display + Debug
             Self::Sentinel(sentinel) => sentinel,
             Self::Neighbours(neighbours) => panic!(
                 "Called `Links::unwrap_sentinel() on a `Neighbours` value: {:#?}",
-                &neighbours
+                neighbours
             ),
         }
     }
@@ -203,8 +204,8 @@ impl <'a> LinksQuery<'a> for Qry<'a, Neighbours<Node>> {
     type Node = Node;
     fn items(&self) -> &'a [Uuid] {
         match self.to_variants() {
-            Node::Tile(tile) => self.to(tile).items(),
-            Node::Surface(surface) => self.to(surface).items(),
+            Node::Tile(tile) => tile.items(),
+            Node::Surface(surface) => surface.items(),
         }
     }
     fn to_owner(self) -> Self::Query<Self::Owner> {

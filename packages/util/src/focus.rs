@@ -131,7 +131,7 @@ impl Navigation for FocusNavigator<'_, '_> {
                 match prelims.to_variants() {
                     Node::Surface(surfaces)
                         if let Some(next_surface) =
-                            current.to(surfaces).into_iter().min_by_key(|node| {
+                            surfaces.into_iter().min_by_key(|node| {
                                 node.bounds()[axis].distance_to(historical_location)
                             }) =>
                     {

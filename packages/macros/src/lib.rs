@@ -1,12 +1,9 @@
 use proc_macro::TokenStream;
 use proc_macro2::Span;
-use quote::quote;
+use quote::{quote, ToTokens};
 use syn::punctuated::Punctuated;
 use syn::token::Comma;
-use syn::{
-    Data, DataEnum, DataStruct, DeriveInput, Field, Fields, FieldsNamed, FieldsUnnamed,
-    LitInt, LitStr, Type, parse_macro_input,
-};
+use syn::{parse_macro_input, Data, DataEnum, DataStruct, DeriveInput, Field, Fields, FieldsNamed, FieldsUnnamed, LitInt, LitStr, Type, WhereClause, WherePredicate, PredicateType, TypePath, Path, PathSegment, TypeParamBound};
 
 #[proc_macro_derive(Encode, attributes(encode))]
 pub fn encode_derive(input: TokenStream) -> TokenStream {
@@ -71,7 +68,7 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
                         quote!{ #(#fields)* }
                     },
                     Fields::Unnamed(FieldsUnnamed { unnamed, .. }) => {
-                        let fields = (b'a'..b'z').take(skip_phantom(unnamed).count()).map(|l| {
+                        let fields = (b'a'..=b'z').take(skip_phantom(unnamed).count()).map(|l| {
                             let l = quote::format_ident!("__{}", l as char);
                             quote! {#l,}
                         });
@@ -113,6 +110,89 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
     }
     .into()
 }
+
+
+#[proc_macro_derive(Key)]
+pub fn key_derive(input: TokenStream) -> TokenStream {
+    let mut input = parse_macro_input!(input as DeriveInput);
+    let name = input.ident;
+    input.generics.make_where_clause();
+    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+    let mut where_clause = match where_clause {
+        Some(clause) => clause.clone(),
+        None => WhereClause {
+            where_token: Default::default(),
+            predicates: Punctuated::new(),
+        },
+    };
+    for param in input.generics.type_params() {
+
+        where_clause.predicates.push(WherePredicate::Type(PredicateType{
+            attrs: vec![],
+            lifetimes: None,
+            bounded_ty: Type::Path(TypePath {
+                attrs: vec![],
+                qself: None,
+                path: Path {
+                    leading_colon: None,
+                    segments: std::iter::once(PathSegment {
+                        ident: param.ident.clone(),
+                        arguments: Default::default(),
+                    }).collect(),
+                }
+            }),
+            colon_token: Default::default(),
+            bounds: std::iter::once::<TypeParamBound>(TypeParamBound::Verbatim(quote::format_ident!("Key").into_token_stream())).collect(),
+        }));
+    }
+    quote! {
+        #[automatically_derived]
+        impl #impl_generics Key for #name #ty_generics #where_clause {
+        }
+    }
+        .into()
+}
+
+// #[proc_macro_derive(SerialKey)]
+// pub fn serial_key_derive(input: TokenStream) -> TokenStream {
+//     let mut input = parse_macro_input!(input as DeriveInput);
+//     let name = input.ident;
+//     input.generics.make_where_clause();
+//     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
+//     let mut where_clause = match where_clause {
+//         Some(clause) => clause.clone(),
+//         None => WhereClause {
+//             where_token: Default::default(),
+//             predicates: Punctuated::new(),
+//         },
+//     };
+//     for param in input.generics.type_params() {
+// 
+//         where_clause.predicates.push(WherePredicate::Type(PredicateType{
+//             attrs: vec![],
+//             lifetimes: None,
+//             bounded_ty: Type::Path(TypePath {
+//                 attrs: vec![],
+//                 qself: None,
+//                 path: Path {
+//                     leading_colon: None,
+//                     segments: std::iter::once(PathSegment {
+//                         ident: param.ident.clone(),
+//                         arguments: Default::default(),
+//                     }).collect(),
+//                 }
+//             }),
+//             colon_token: Default::default(),
+//             bounds: std::iter::once::<TypeParamBound>(TypeParamBound::Verbatim(quote::format_ident!("Key").into_token_stream())).collect(),
+//         }));
+//     }
+//     quote! {
+//         #[automatically_derived]
+//         impl #impl_generics SerialKey for #name #ty_generics #where_clause {
+//         }
+//     }
+//         .into()
+// }
 
 #[proc_macro_derive(Command)]
 pub fn command_derive(input: TokenStream) -> TokenStream {

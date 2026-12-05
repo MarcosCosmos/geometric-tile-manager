@@ -1,12 +1,11 @@
 use crate::command::Command;
-use crate::key::{Key, SerialKey};
+use crate::key::{Key};
 
-use crate::query::{Qry, ToQuery};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display, Formatter};
 use std::marker::PhantomData;
-use std::ops::Deref;
+use geotm_macros::Key;
 
 pub mod surface;
 pub mod tile;
@@ -16,17 +15,17 @@ pub mod tile;
 /// It always results in space being subtracted from each of the selection's areas.
 /// It has the loosest requirements: only that there is some non-zero area in the row/column around the line.
 /// Unlike other selections, it will never expand the selection line.
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Command)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Key, Serialize, Deserialize, Command)]
 pub struct Add<T, D, S>
 where
     T: Key,
     D: Key,
     S: Key,
 {
-    #[serde(bound(deserialize = "D: DeserializeOwned"))]
+    #[serde(bound = "D: Serialize + DeserializeOwned")]
     pub destination: D,
 
-    #[serde(bound(deserialize = "S: DeserializeOwned"))]
+    #[serde(bound = "S: Serialize + DeserializeOwned")]
     pub shape: S,
     _phantom: PhantomData<T>,
 }

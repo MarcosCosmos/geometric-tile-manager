@@ -2,7 +2,7 @@ use crate::area::Area;
 use crate::caret::Caret;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
 use crate::graph::Graph;
-use crate::key::{Key, SerialKey};
+use crate::key::{Key};
 use crate::line::Line;
 use crate::mix::ToEnumQuery;
 use crate::node::{Node, NodeKey, NodeNotFound};
@@ -10,16 +10,17 @@ use crate::prelude::GroupableQuery;
 use crate::query::{Qry, StandardizableQuery, ToQuery};
 use crate::resolve::QueryResolver;
 use crate::surface::{InteriorQuery, Surface};
-use geotm_macros::Encode;
+use geotm_macros::{Encode, Key};
 use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
 use snafu::{ResultExt, ensure};
 use std::any::TypeId;
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("#{}")]
 #[repr(transparent)]
-pub struct Tile<K = Uuid>(#[serde(bound = "K: SerialKey")] pub K)
+pub struct Tile<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K)
 where
     K: Key;
 

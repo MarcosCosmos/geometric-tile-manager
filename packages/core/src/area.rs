@@ -6,7 +6,7 @@ use crate::geometry::{
 };
 use crate::graph::Graph;
 use crate::iter::RangeIter;
-use crate::key::{Key, SerialKey};
+use crate::key::{Key};
 use crate::resolve::QueryResolver;
 
 use crate::line::Line;
@@ -14,9 +14,10 @@ use crate::node::NodeKey;
 use crate::query::{BoundedQuery, GroupInformation, GroupQuery, Qry, StandardizableQuery, ToQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Encode, ValidationError};
+use geotm_macros::{Encode, Key, ValidationError};
 use itertools::{Itertools, Tuples};
 use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
 use snafu::{ResultExt, Snafu};
 use std::fmt::Debug;
 use std::iter::Map;
@@ -26,19 +27,19 @@ use std::ops::{Index, IndexMut};
 /// but the start or end may or may not result in cutting through some tiles
 /// Note: it is possible for a transform container to start and end with the same pair of ids and have no dividers.
 ///     in this case it is a single row/column or even single tile.
-#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("[{north_west}..{north_east}..{south_west}..{south_east}]")]
 pub struct Area<K = Tile>
 where
     K: Key,
 {
-    #[serde(bound = "K: SerialKey")]
+    #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub north_west: K,
-    #[serde(bound = "K: SerialKey")]
+    #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub north_east: K,
-    #[serde(bound = "K: SerialKey")]
+    #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub south_west: K,
-    #[serde(bound = "K: SerialKey")]
+    #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub south_east: K,
 }
 

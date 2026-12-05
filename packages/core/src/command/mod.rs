@@ -4,9 +4,7 @@ use crate::key::Key;
 use crate::resolve::QueryResolver;
 use geotm_macros::Command;
 use serde::Serialize;
-use serde::de::DeserializeOwned;
 use std::error::Error;
-use std::fmt::Debug;
 
 pub mod add;
 pub mod transform;

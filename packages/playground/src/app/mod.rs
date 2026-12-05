@@ -11,10 +11,10 @@ use geotm_core::geometry::Sign::{Negative, Positive};
 use geotm_core::geometry::{AreaBounds, AxisBounds, EAST, NORTH, WEST};
 use geotm_core::graph::Graph;
 use geotm_core::key::Nil;
-use geotm_core::{Node, ToVariantsQuery};
+use geotm_core::ToVariantsQuery;
 use geotm_core::node::NodeQuery;
-use geotm_core::query::{BoundedQuery, ToQuery};
-use geotm_core::surface::{SentinelQuery, Surface};
+use geotm_core::query::{BoundedQuery};
+use geotm_core::surface::SentinelQuery;
 use geotm_util::focus::FocusState;
 
 pub mod test;

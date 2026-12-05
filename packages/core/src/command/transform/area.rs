@@ -1,3 +1,4 @@
+use crate::key::Key;
 use std::fmt::{Debug, Display, Formatter};
 use serde::{Deserialize, Serialize};
 use crate::area::{Area, AreaQuery};
@@ -12,11 +13,11 @@ use crate::resolve::QueryResolver;
 
 use crate::line::LineQuery;
 use crate::query::{BoundedQuery, GroupInformation, Qry, StandardizableQuery, ToQuery};
-use crate::surface::Surface;
 use snafu::ResultExt;
+use geotm_macros::Key;
 use crate::{Axis, AxisBounds, InteriorQuery};
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Key, Serialize, Deserialize)]
 pub struct AxisShape {
     pub axis: Axis,
     pub bounds: AxisBounds,

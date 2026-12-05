@@ -1,3 +1,4 @@
+use crate::key::Key;
 use crate::AreaBounds;
 use crate::command::RawCommandExecutor;
 use crate::command::transform::{Transform, TransformError};
@@ -11,9 +12,9 @@ use crate::surface::Surface;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::fmt::{Debug, Display, Formatter};
+use geotm_macros::Key;
 
-
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Key, Serialize, Deserialize)]
 pub struct SurfaceShape {
     pub gap: i32,
     pub bounds: AreaBounds,

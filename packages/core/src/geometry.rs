@@ -1,6 +1,7 @@
+use crate::key::Key;
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
-use geotm_macros::Encode;
+use geotm_macros::{Encode, Key};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fmt::Debug;
@@ -71,7 +72,7 @@ impl Debug for Sign {
     }
 }
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Key, Serialize, Deserialize, Encode)]
 #[encode("{negative}..{positive}")]
 pub struct AxisBounds {
     pub negative: i32,

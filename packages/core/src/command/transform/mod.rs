@@ -7,24 +7,24 @@ use crate::error::ValidationError;
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
-    AreaBounds, Axis, AxisBounds, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign,
+    AreaBounds, Axis, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign,
 };
-use crate::key::{Key, SerialKey};
+use crate::key::{Key};
 use crate::query::{BoundedQuery};
-use geotm_macros::ValidationError;
+use geotm_macros::{Key, ValidationError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::fmt::{Debug, Display, Formatter};
 /// todo: transforming a surface by one axis might get weird with the gap so I'll have to redesign the params?
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Command)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Key, Serialize, Deserialize, Command)]
 pub struct Transform<K, S>
 where K: Key,
     S: Key,
 {
-    #[serde(bound = "K: SerialKey")]
+    #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub target: K,
-    #[serde(bound = "S: SerialKey")]
+    #[serde(bound = "S: Serialize + DeserializeOwned")]
     pub shape: S,
 }
 

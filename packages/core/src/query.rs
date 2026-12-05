@@ -2,7 +2,6 @@ use crate::geometry::{AxisBounds, LineBounds, Sign};
 use crate::graph::Graph;
 use crate::key::Key;
 
-use crate::surface::Surface;
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut, Not};

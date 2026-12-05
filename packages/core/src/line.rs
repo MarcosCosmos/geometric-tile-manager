@@ -1,10 +1,10 @@
 use crate::area::{Area, AreaQuery};
 use crate::caret::{Caret, CaretQuery};
 use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
-use crate::geometry::{Cardinal, Diagonal, LineBounds, Sign, Sign::*};
+use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::graph::Graph;
 use crate::iter::{IterableQuery, NavIter, RangeIter};
-use crate::key::{Key, SerialKey};
+use crate::key::{Key};
 use crate::resolve::QueryResolver;
 use crate::node::NodeQuery;
 use crate::query::{
@@ -14,12 +14,12 @@ use crate::query::{
 
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Encode, ValidationError};
+use geotm_macros::{Encode, Key, ValidationError};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
 use snafu::{ResultExt, Snafu};
 use std::cmp::Ordering;
-use std::collections::HashSet;
 use std::fmt::Debug;
 use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
@@ -27,15 +27,15 @@ use crate::LinksQuery;
 
 // As in, a line between two parallel Carets.
 // This line may or may not be fully "connected" (without cutting through the interior of any tiles)
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("[{negative}..{positive}].{side}")]
 pub struct Line<K = Tile>
 where
     K: Key,
 {
-    #[serde(bound = "K: SerialKey")]
+    #[serde(bound = "K: Serialize + DeserializeOwned")]
     negative: K,
-    #[serde(bound = "K: SerialKey")]
+    #[serde(bound = "K: Serialize + DeserializeOwned")]
     positive: K,
     pub side: Cardinal,
 }
@@ -251,7 +251,7 @@ impl LineQuery for Qry<'_, Line> {
     fn to_sentinel(self) -> Option<Self::Query<Caret<Surface>>> {
         let surface = self.to_end(Negative).to_node();
         let sentinel = surface.to_side(self.side);
-        if sentinel.to_neighbours().items().len() == 0 {
+        if sentinel.to_neighbours().items().is_empty() {
             Some(sentinel.to_surface().to_side(self.side))
         } else {
             None

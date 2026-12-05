@@ -10,10 +10,10 @@ use crate::key::Key;
 use crate::line::{Line, LineQuery};
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
 use crate::node::{Node, NodeKey};
-use crate::query::{BoundedQuery, GroupInformation, Qry, Query, ToQuery};
+use crate::query::{BoundedQuery, GroupInformation, Qry, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{GroupQuery, InteriorQuery, QueryResolver, ToVariantsQuery, ToEnumQuery, NodeQuery, CaretQuery};
+use crate::{GroupQuery, InteriorQuery, QueryResolver, ToVariantsQuery, NodeQuery};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
@@ -279,16 +279,16 @@ impl Graph {
         }
     }
 
-    fn find_insertion_index<N, L>(
-        &self,
+    fn find_insertion_index<'a, N, L>(
+        &'a self,
         destination: L,
         target: Caret<N>,
     ) -> Option<usize>
     where
         L: Key,
         N: NodeKey,
-        for <'a> Qry<'a, L>: LinksQuery<'a> + IntoIterator<Item=Qry<'a, N>>,
-        for <'a> Qry<'a, Caret<N>>: Ord,
+        Qry<'a, L>: LinksQuery<'a> + IntoIterator<Item=Qry<'a, N>>,
+        Qry<'a, Caret<N>>: Ord,
     {
         let destination = self.to(destination);
         let target = self.to(target);
@@ -445,7 +445,7 @@ impl Graph {
         replacement: Line,
     ) {
         let originals: HashSet<_> = self.to(remove).into_iter().map(|c| c.node.0).collect();
-        let mut replacements: Vec<_> = self
+        let replacements: Vec<_> = self
             .to(replacement)
             .into_iter()
             .map(|caret| *caret)
@@ -465,7 +465,7 @@ impl Graph {
     ) -> MapWith<Keys<'a, Uuid, AreaBounds>, &'a Self, fn(&'a Self, &Uuid) -> Qry<'a, Node>> {
         self.bounds
             .keys()
-            .map_with(self, |graph, id| graph.resolve(*id).unwrap().into())
+            .map_with(self, |graph, id| graph.resolve(*id).unwrap())
     }
 }
 

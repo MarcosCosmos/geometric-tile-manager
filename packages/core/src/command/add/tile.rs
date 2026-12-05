@@ -11,20 +11,15 @@ use crate::geometry::{
 };
 use crate::graph::Graph;
 use crate::iter::IterableQuery;
-use crate::key::{Key, SerialKey};
+use crate::key::{Key};
 use crate::resolve::QueryResolver;
 
 use crate::line::{Line, LineQuery};
-use crate::links::Neighbours;
-use crate::query::{BoundedQuery, Query};
+use crate::query::BoundedQuery;
 use crate::query::{GroupInformation, Qry, StandardizableQuery, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use serde::Serialize;
-use serde::de::DeserializeOwned;
 use snafu::{ResultExt, ensure};
-use std::fmt::{Debug, Display};
-use std::ops::Deref;
 use crate::{CaretQuery, InteriorQuery};
 use crate::command::transform::area::AxisShape;
 

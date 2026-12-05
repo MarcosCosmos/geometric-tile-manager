@@ -4,26 +4,25 @@ use crate::caret::{Caret, CaretQuery};
 use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
 use crate::geometry::{EAST, WEST};
 use crate::graph::Graph;
-use crate::key::{Key, SerialKey};
+use crate::key::{Key};
 use crate::line::Line;
 use crate::links::SentinelLinks;
 use crate::node::{Node, NodeKey, NodeNotFound, NodeQuery};
 use crate::query::{Qry, Query, StandardizableQuery, ToQuery};
 use crate::resolve::QueryResolver;
 use crate::tile::Tile;
-use geotm_macros::Encode;
+use geotm_macros::{Encode, Key};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
 use snafu::{ResultExt, ensure};
 use std::any::TypeId;
-use std::fmt::Debug;
-use std::fmt::Display;
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("%{}")]
 #[repr(transparent)]
-pub struct Surface<K = Uuid>(#[serde(bound = "K: SerialKey")] pub K)
+pub struct Surface<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K)
 where
     K: Key;
 

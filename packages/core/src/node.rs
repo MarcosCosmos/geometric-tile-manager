@@ -4,13 +4,13 @@ use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
-use crate::key::{Key, SerialKey};
+use crate::key::{Key};
 use crate::mix::ToEnumQuery;
-use crate::query::{BoundedQuery, Qry, Query, StandardizableQuery, ToQuery};
+use crate::query::{BoundedQuery, Qry, Query, ToQuery};
 use crate::resolve::QueryResolver;
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::Encode;
+use geotm_macros::{Encode, Key};
 use snafu::{ResultExt, Snafu};
 use std::fmt::{Debug, Display};
 use std::ops::Deref;
@@ -19,7 +19,7 @@ use uuid::Uuid;
 
 pub trait NodeKey: Key + AsRef<Uuid> + Into<Uuid> {}
 
-#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Eq, PartialEq, Hash, Key, Serialize, Deserialize, Encode)]
 #[encode("?{}")]
 #[non_exhaustive]
 pub enum Node<T=Tile, S=Surface>
@@ -72,7 +72,7 @@ where
             Self::Tile(tile) => tile,
             Self::Surface(surface) => panic!(
                 "Called `AnyKind::unwrap_tile() on a `Surface` value: {:#?}",
-                &surface
+                surface
             ),
         }
     }
@@ -82,7 +82,7 @@ where
             Self::Surface(surface) => surface,
             Self::Tile(tile) => panic!(
                 "Called `AnyKind::unwrap_surface() on a `Tile` value: {:#?}",
-                &tile
+                tile
             ),
         }
     }

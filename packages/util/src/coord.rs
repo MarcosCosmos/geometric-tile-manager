@@ -3,19 +3,19 @@ use geotm_core::error::{KeyedError, KeyedSnafu};
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
 use geotm_core::graph::Graph;
-use geotm_core::key::Key;
 use geotm_core::node::{Node, NodeNotFound, NodeQuery};
 use geotm_core::query::{BoundedQuery, Qry};
 use geotm_core::resolve::QueryResolver;
-use geotm_core::surface::Surface;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::cmp::Ordering;
 use std::fmt::{Display, Formatter};
 use std::ops::{Index, IndexMut};
 use geotm_core::{InteriorQuery, ToVariantsQuery};
+use geotm_macros::Key;
+use geotm_core::key::Key;
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Key, Serialize, Deserialize)]
 pub struct Coord {
     pub x: i32,
     pub y: i32,
