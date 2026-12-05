@@ -2,7 +2,7 @@ use crate::query::Navigation;
 use std::iter::{Chain, Once};
 use std::ops::{Deref, DerefMut};
 
-pub trait IterativeQueryNavigation: Navigation + Ord {
+pub trait IterableQuery: Navigation + Ord {
     fn to_next(self, direction: Self::Direction) -> Option<Self>;
 
     fn to_siblings(self, direction: Self::Direction) -> NavIter<Self>
@@ -12,7 +12,7 @@ pub trait IterativeQueryNavigation: Navigation + Ord {
         NavIter::new(self, direction)
     }
 }
-impl<T> IterativeQueryNavigation for T
+impl<T> IterableQuery for T
 where
     T: Navigation + Ord + DerefMut,
 {
@@ -25,7 +25,7 @@ where
 #[derive(Copy, Clone, Debug)]
 pub struct NavIter<T>
 where
-    T: IterativeQueryNavigation,
+    T: IterableQuery,
 {
     current: T,
     direction: T::Direction,
@@ -33,7 +33,7 @@ where
 
 impl<T> NavIter<T>
 where
-    T: IterativeQueryNavigation + Copy,
+    T: IterableQuery + Copy,
     <T as Deref>::Target: Sized,
 {
     pub fn new(item: T, direction: T::Direction) -> Self {
@@ -55,7 +55,7 @@ where
 
 impl<T> Iterator for NavIter<T>
 where
-    T: IterativeQueryNavigation + Copy,
+    T: IterableQuery + Copy,
     <T as Deref>::Target: Sized,
 {
     type Item = T;
@@ -125,7 +125,7 @@ impl<T, D> RangeIter<T, D> {
 
 impl<T> Iterator for RangeIter<T, T::Direction>
 where
-    T: IterativeQueryNavigation + Copy,
+    T: IterableQuery + Copy,
     <T as Deref>::Target: Sized,
 {
     type Item = T;
@@ -147,7 +147,7 @@ where
 
 impl<T> DoubleEndedIterator for RangeIter<T, T::Direction>
 where
-    T: IterativeQueryNavigation + Copy,
+    T: IterableQuery + Copy,
     <T as Deref>::Target: Sized,
 {
     fn next_back(&mut self) -> Option<Self::Item> {

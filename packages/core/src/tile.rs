@@ -1,26 +1,29 @@
 use crate::area::Area;
-use crate::context::QueryContext;
+use crate::caret::Caret;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
-use crate::geometry::Sign::{Negative, Positive};
-use crate::geometry::{NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST};
 use crate::graph::Graph;
-use crate::key::QueryKey;
+use crate::key::{Key, SerialKey};
 use crate::line::Line;
-use crate::node::{CanonNode, Node, TooManyNodesError, TooManyNodesSnafu};
-use crate::query::{ElementInformation, ElementKind, Qry, Standardisation, ToQuery};
-use geotm_macros::{Encode, QueryKey};
+use crate::mix::ToEnumQuery;
+use crate::node::{Node, NodeKey, NodeNotFound};
+use crate::prelude::GroupableQuery;
+use crate::query::{Qry, StandardizableQuery, ToQuery};
+use crate::resolve::QueryResolver;
+use crate::surface::{InteriorQuery, Surface};
+use geotm_macros::Encode;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, ensure};
+use std::any::TypeId;
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Encode)]
 #[encode("#{}")]
 #[repr(transparent)]
-pub struct Tile<Id = Uuid>(#[serde(bound(deserialize = "Id: QueryKey"))] pub Id)
+pub struct Tile<K = Uuid>(#[serde(bound = "K: SerialKey")] pub K)
 where
-    Id: QueryKey;
+    K: Key;
 
-impl CanonNode for Tile {}
+impl NodeKey for Tile {}
 
 impl AsRef<Uuid> for Tile {
     fn as_ref(&self) -> &Uuid {
@@ -34,78 +37,85 @@ impl From<Tile> for Uuid {
     }
 }
 
-impl From<Uuid> for Tile {
-    fn from(value: Uuid) -> Self {
-        Self(value)
+impl From<Tile> for Node {
+    fn from(value: Tile) -> Self {
+        Self::Tile(value)
     }
 }
 
-impl<'a> TryFrom<Qry<'a, Node>> for Qry<'a, Tile> {
-    type Error = WrongKindError;
-    fn try_from(value: Qry<'a, Node>) -> Result<Self, Self::Error> {
-        value.to(Tile(*value.as_ref())).to_validated()
+impl From<Caret<Tile>> for Caret<Node> {
+    fn from(value: Caret<Tile>) -> Self {
+        Self::new(Node::Tile(value.node), value.side)
     }
 }
 
-impl TryFrom<Line> for Tile {
-    type Error = TooManyNodesError<Line>;
+impl ToEnumQuery for Qry<'_, Surface>
+{
+    type Enum = Node;
 
-    fn try_from(value: Line) -> Result<Self, Self::Error> {
-        ensure!(
-            value[Negative] == value[Positive],
-            TooManyNodesSnafu { key: value }
-        );
-        Ok(Self(*value[Negative].as_ref()))
+    fn to_enum(self) -> Self::Query<Node> {
+        self.to((*self).into())
     }
 }
 
-impl TryFrom<Area> for Tile {
-    type Error = TooManyNodesError<Area>;
+impl ToEnumQuery for Qry<'_, Caret<Tile>>
+{
+    type Enum = Caret<Node>;
 
-    fn try_from(value: Area) -> Result<Self, Self::Error> {
-        ensure!(
-            value[NORTH_WEST] == value[NORTH_EAST]
-                && value[NORTH_WEST] == value[SOUTH_EAST]
-                && value[NORTH_WEST] == value[SOUTH_WEST],
-            TooManyNodesSnafu { key: value }
-        );
-        Ok(Self(*value[NORTH_WEST].as_ref()))
+    fn to_enum(self) -> Self::Query<Caret<Node>> {
+        self.to(Caret::new(self.node.into(), self.side))
     }
 }
 
-impl Standardisation for Qry<'_, Tile> {
+impl InteriorQuery for Qry<'_, Tile> {
+    fn to_surface(self) -> Self::Query<Surface> {
+        self.to(Surface(self.0)).to_normalized()
+    }
+}
+
+impl GroupableQuery for Qry<'_, Tile> {
+    type Group = Area;
+    fn to_group(self) -> <Self as ToQuery>::Query<<Self as GroupableQuery>::Group> {
+        self.to(Area::new(*self, *self, *self, *self))
+    }
+}
+
+impl GroupableQuery for Qry<'_, Caret<Tile>> {
+    type Group = Line;
+    fn to_group(self) -> Self::Query<Self::Group> {
+        self.to(Line::new(self.node, self.node, self.side))
+    }
+}
+
+impl StandardizableQuery for Qry<'_, Tile> {
     type Error = WrongKindError;
 
     fn to_validated(self) -> Result<Self, Self::Error> {
-        let found = self.kind();
         ensure!(
-            found == ElementKind::Tile,
+            self.graph.containing_surfaces.contains_key(self.as_ref()),
             WrongKindSnafu {
-                expected: ElementKind::Tile,
-                found
+                expected: TypeId::of::<Tile>(),
+                found: TypeId::of::<Surface>(),
             }
         );
         Ok(self)
     }
 }
 
-impl QueryContext<Tile> for Graph {
+impl QueryResolver<Tile> for Graph {
     type OutKey = Tile;
-    type ErrorDetail = QueryError<
-        <Self as QueryContext<Node>>::OutKey,
-        <Self as QueryContext<Node>>::ErrorDetail,
-        WrongKindError,
-    >;
+    type ErrorDetail = QueryError<Uuid, NodeNotFound, WrongKindError>;
 
     fn resolve(
         &self,
         key: Tile,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Tile, Self::ErrorDetail>> {
         (|| {
-            Ok(self
-                .to(Tile(self.resolve(Node::from(key))?.0))
-                .to_normalized()
-                .to_validated()?)
+            if !self.bounds.contains_key(key.as_ref()) {
+                Err(NodeNotFound).with_context(|_| KeyedSnafu { key })?
+            } else {
+                Ok(self.to(key).to_validated()?)
+            }
         })()
         .with_context(|_| KeyedSnafu { key })
     }

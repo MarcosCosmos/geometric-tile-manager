@@ -1,15 +1,5 @@
 use crate::coord::Coord;
-use geotm_core::caret::{Caret, CaretNavigationMut};
-use geotm_core::context::QueryContext;
-use geotm_core::geometry::{Axis, Cardinal};
-use geotm_core::graph::Graph;
-use geotm_core::links::{LinkQuery, Links, Neighbours, SentinelLinks};
-use geotm_core::node::{Node, NodeQuery};
-use geotm_core::query::{
-    Bounded, ElementInformation, ElementKind, Navigation, NavigationMut, Qry, ToQuery,
-};
-use geotm_core::surface::Surface;
-use geotm_core::tile::Tile;
+use geotm_core::{Axis, Caret, Graph, Surface, geometry::Cardinal, prelude::*, Node};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ops::Deref;
@@ -39,9 +29,9 @@ impl FocusState {
         self.target
     }
 
-    /// checks if the current Caret<Node> still exists in the graph, and sets it to none if so
+    /// checks if the current Elm<Caret<Tile>, Caret<Surface>> still exists in the graph, and sets it to none if so
     fn prune(&mut self, graph: &Graph) {
-        self.target.take_if(|c| graph.resolve(c.node).is_err());
+        self.target.take_if(|c| graph.resolve(*c.node.as_ref()).is_err());
         self.cursors
             .retain(|&id, _| graph.resolve(Surface(id)).is_ok());
     }
@@ -92,14 +82,14 @@ pub struct FocusNavigator<'a, 'b> {
 /// When focusing directionally, it will stick to any gutter it is already in if possible for that direction.
 /// Otherwise, it will look for the neighbour in the given direction that is closest (via the center Coord).
 /// If that neighbour is the containing surface, it will try to move to the next surface over. If that succeeds, it will try to check for a similarly nearest tile inside that surface.
-/// When moving outside of a gutter, the resulting Caret<Node> will always be on the side facing opposite the requested direction.
+/// When moving outside of a gutter, the resulting Elm<Caret<Tile>, Caret<Surface>> will always be on the side facing opposite the requested direction.
 /// It also maintains miminal single-axis history to ensure these movements are reversible.
 ///
 /// Note: the navigator is a short-lived controller that wraps an internal state and an immutable graph reference, so that said graph reference can be freely released.
 /// todo: this may potentially manage shrinking and expanding selection gutters about the focus in future
 impl<'a, 'b> FocusNavigator<'a, 'b> {
     fn active_cursor(&self) -> &HistoryCursor {
-        &self.state.cursors[Qry::<Surface>::from(self.context.to(self.node)).as_ref()]
+        &self.state.cursors[self.context.to(**self).to_node().as_ref()]
     }
 }
 
@@ -116,10 +106,9 @@ impl Navigation for FocusNavigator<'_, '_> {
     fn peek(&self, direction: Cardinal) -> Option<Caret<Node>> {
         let current = self.context.to(**self);
 
-        if direction.axis != self.side.axis
-            && let Some(result) = Qry::<Caret<Tile>>::try_from(current)
-                .ok()
-                .and_then(|tile_caret| tile_caret.peek(direction.sign))
+        if let Node::Tile(current) = current.to_variants()
+            && direction.axis != current.side.axis
+            && let Some(result) = current.peek(direction.sign)
         {
             Some(result.into())
         } else {
@@ -127,41 +116,34 @@ impl Navigation for FocusNavigator<'_, '_> {
             let axis = direction.axis;
             let historical_location = cursor.coord[axis];
             let candidates = {
-                let prelims: Qry<Links> = match current.kind() {
-                    ElementKind::Tile => {
-                        let tiles: Qry<Neighbours<_>> =
-                            Qry::<Caret<Tile>>::try_from(current).unwrap().into();
+                let prelims = match current.to_variants() {
+                    Node::Tile(current) => {
+                        let tiles =  current.to_neighbours();
                         if !tiles.items().is_empty() {
-                            tiles.into()
+                            tiles.to_enum()
                         } else {
-                            let surfaces: Qry<Neighbours<_>> =
-                                Qry::<Surface>::from(current).to_side(current.side).into();
-                            surfaces.into()
+                            current.to_surface().to_side(current.side).to_neighbours().to_enum()
                         }
-                    }
-                    ElementKind::Surface => self
-                        .context
-                        .to(Neighbours::new(Surface(current.node.0), current.side))
-                        .into(),
+                    },
+                    Node::Surface(current) => current.to_neighbours().to_enum(),
+                    _ => panic!("???"),
                 };
-                match *prelims {
-                    Links::Surface(surfaces)
+                match prelims.to_variants() {
+                    Node::Surface(surfaces)
                         if let Some(next_surface) =
                             current.to(surfaces).into_iter().min_by_key(|node| {
                                 node.bounds()[axis].distance_to(historical_location)
                             }) =>
                     {
-                        let distant = Qry::<SentinelLinks>::from(next_surface.to_side(direction));
-                        if distant
-                            .into_iter()
-                            .any(|node| node.kind() == ElementKind::Tile)
+                        let distant = next_surface.to_side(direction).to_sentinel_links();
+                        if distant.items().is_empty()
                         {
-                            distant.into()
+                            prelims.to_enum()
                         } else {
-                            prelims
+                            distant.to_enum()
                         }
                     }
-                    _ => prelims,
+                    _ => prelims.to_enum(),
                 }
             };
             candidates
@@ -189,12 +171,12 @@ impl NavigationMut for FocusNavigator<'_, '_> {
         // for now, we try not to assume that the state memory is up to date
         // we'll have to decide whether or not to deliberately clean it after operations but for now it is relatively safer to do a check
         // also this draft doesn't currently account for content swapping, which would probably be supported by mapping layer instead of managing more complex graph manipulations
-        // for that we will probably need id type parameterisation for Caret<Node>s, e.g. with a newtype for outer ids, and have outer ids be what is stored in the nav state.
+        // for that we will probably need id type parameterisation for Elm<Caret<Tile>, Caret<Surface>>s, e.g. with a newtype for outer ids, and have outer ids be what is stored in the nav state.
         let target = self.peek(direction)?;
         self.state.target = Some(target);
         // this is the history for the new target now!
         let target = self.context.to(target);
-        let target_surface_id = *Qry::<Surface>::from(Qry::<Node>::from(target));
+        let target_surface_id = *target.to_surface();
         let bounds = target.bounds();
         if let Some(cursor) = self.state.cursors.get_mut(target_surface_id.as_ref()) {
             if direction.axis == cursor.axis {
@@ -227,7 +209,7 @@ impl NavigationMut for FocusNavigator<'_, '_> {
             self.state.target = Some(target);
             let target = self.context.to(target);
             let bounds = target.bounds();
-            let surface_id = *Qry::<Surface>::from(Qry::<Node>::from(target));
+            let surface_id = *target.to_surface();
             let axis = target.side.axis;
             let mut location = Coord::default();
             location[axis] = bounds.axis_bounds.center();

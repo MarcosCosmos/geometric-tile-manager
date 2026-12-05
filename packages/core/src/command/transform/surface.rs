@@ -1,15 +1,38 @@
+use crate::AreaBounds;
 use crate::command::RawCommandExecutor;
 use crate::command::transform::{Transform, TransformError};
-use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
 use crate::geometry::Axis;
 use crate::geometry::Sign::{Negative, Positive};
 use crate::graph::Graph;
-use crate::query::{Qry, Standardisation, ToQuery};
-use crate::surface::{Surface, SurfaceGeometry};
+use crate::query::{Qry, StandardizableQuery, ToQuery};
+use crate::resolve::QueryResolver;
+use crate::surface::Surface;
+use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
+use std::fmt::{Debug, Display, Formatter};
 
-impl Standardisation for Qry<'_, Transform<Surface, SurfaceGeometry>> {
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
+pub struct SurfaceShape {
+    pub gap: i32,
+    pub bounds: AreaBounds,
+}
+
+impl SurfaceShape {
+    pub fn new(gap: i32, bounds: AreaBounds) -> Self {
+        Self { gap, bounds }
+    }
+}
+
+impl Display for SurfaceShape {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        Debug::fmt(self, f)
+    }
+}
+
+
+impl StandardizableQuery for Qry<'_, Transform<Surface, SurfaceShape>> {
     type Error = TransformError;
 
     fn to_normalized(self) -> Self {
@@ -27,24 +50,23 @@ impl Standardisation for Qry<'_, Transform<Surface, SurfaceGeometry>> {
     }
 }
 
-impl QueryContext<Transform<Surface, SurfaceGeometry>> for Graph {
-    type OutKey = Transform<Surface, SurfaceGeometry>;
+impl QueryResolver<Transform<Surface, SurfaceShape>> for Graph {
+    type OutKey = Transform<Surface, SurfaceShape>;
 
     type ErrorDetail =
-        QueryError<Surface, <Self as QueryContext<Surface>>::ErrorDetail, TransformError>;
+        QueryError<Surface, <Self as QueryResolver<Surface>>::ErrorDetail, TransformError>;
 
     fn resolve(
         &self,
-        key: Transform<Surface, SurfaceGeometry>,
+        key: Transform<Surface, SurfaceShape>,
     ) -> Result<
         Qry<'_, Self::OutKey>,
-        KeyedError<Transform<Surface, SurfaceGeometry>, Self::ErrorDetail>,
+        KeyedError<Transform<Surface, SurfaceShape>, Self::ErrorDetail>,
     > {
         (|| {
             Ok(self
                 .to(Transform::new(
                     *self.resolve(key.target)?,
-                    key.axis,
                     key.shape,
                 ))
                 .to_normalized()
@@ -54,10 +76,10 @@ impl QueryContext<Transform<Surface, SurfaceGeometry>> for Graph {
     }
 }
 
-impl RawCommandExecutor<Transform<Surface, SurfaceGeometry>> for Graph {
+impl RawCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
     type Response = ();
 
-    fn execute(&mut self, command: Transform<Surface, SurfaceGeometry>) -> Self::Response {
+    fn execute(&mut self, command: Transform<Surface, SurfaceShape>) -> Self::Response {
         let initial_bounds = self.bounds[command.target.as_ref()];
         let gap = self.gaps.get_mut(command.target.as_ref()).unwrap();
         let gap_changed = if gap != &command.shape.gap {

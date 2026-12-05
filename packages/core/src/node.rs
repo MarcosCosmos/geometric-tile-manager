@@ -1,140 +1,168 @@
-use crate::area::Area;
+use crate::ToVariantsQuery;
 use crate::caret::Caret;
-use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
-use crate::key::QueryKey;
-use crate::line::Line;
-use crate::query::{Bounded, ElementInformation, ElementKind, Qry, ToQuery};
-use crate::query_impl;
-use crate::surface::Surface;
+use crate::key::{Key, SerialKey};
+use crate::mix::ToEnumQuery;
+use crate::query::{BoundedQuery, Qry, Query, StandardizableQuery, ToQuery};
+use crate::resolve::QueryResolver;
+use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Encode, QueryKey};
-use serde::{Deserialize, Serialize};
+use geotm_macros::Encode;
 use snafu::{ResultExt, Snafu};
-use std::fmt::Debug;
+use std::fmt::{Debug, Display};
 use std::ops::Deref;
+use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub(crate) trait CanonNode: QueryKey + AsRef<Uuid> + From<Uuid> + Into<Uuid> {}
+pub trait NodeKey: Key + AsRef<Uuid> + Into<Uuid> {}
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, QueryKey, Encode)]
+#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Encode)]
 #[encode("?{}")]
-#[repr(transparent)]
-pub struct Node<K = Uuid>(#[serde(bound(deserialize = "K: QueryKey"))] pub K)
+#[non_exhaustive]
+pub enum Node<T=Tile, S=Surface>
 where
-    K: QueryKey;
-
-impl AsRef<Uuid> for Node {
-    fn as_ref(&self) -> &Uuid {
-        &self.0
-    }
-}
-
-impl CanonNode for Node {}
-
-impl From<Node> for Uuid {
-    fn from(value: Node) -> Self {
-        value.0
-    }
-}
-
-impl From<Uuid> for Node {
-    fn from(value: Uuid) -> Self {
-        Self(value)
-    }
-}
-
-impl From<Surface> for Node {
-    fn from(value: Surface) -> Self {
-        Self(value.0)
-    }
-}
-
-impl From<Tile> for Node {
-    fn from(value: Tile) -> Self {
-        Self(value.0)
-    }
-}
-
-impl<N> From<Caret<N>> for Node
-where
-    N: CanonNode,
+    T: Display + Debug,
+    S: Display + Debug,
 {
-    fn from(value: Caret<N>) -> Self {
-        Self(*value.node.as_ref())
-    }
-}
-impl TryFrom<Line> for Node {
-    type Error = <Tile as TryFrom<Line>>::Error;
-
-    fn try_from(value: Line) -> Result<Self, Self::Error> {
-        Ok(Tile::try_from(value)?.into())
-    }
+    Tile(T),
+    Surface(S),
 }
 
-impl TryFrom<Area> for Node {
-    type Error = <Tile as TryFrom<Area>>::Error;
 
-    fn try_from(value: Area) -> Result<Self, Self::Error> {
-        Ok(Tile::try_from(value)?.into())
-    }
-}
+impl NodeKey for Node {}
 
-query_impl! { TryFrom<Line | Area> for Node }
-query_impl! { <N> From<Caret<N>> for Node where N : CanonNode }
-
-pub trait NodeQuery<N>: ToQuery
+impl<T, S> Node<T, S>
 where
-    N: QueryKey,
+    T: Display + Debug,
+    S: Display + Debug,
 {
-    fn to_side(self, side: Cardinal) -> Self::Query<Caret<N>>;
-}
+    pub fn is_tile(&self) -> bool {
+        match self {
+            Self::Tile(_) => true,
+            _ => false,
+        }
+    }
 
-impl<N> ElementInformation for Qry<'_, N>
-where
-    N: CanonNode,
-{
-    fn kind(&self) -> ElementKind {
-        if self.graph.containing_surfaces.contains_key(self.as_ref()) {
-            ElementKind::Tile
-        } else {
-            ElementKind::Surface
+    pub fn is_surface(&self) -> bool {
+        match self {
+            Self::Tile(_) => true,
+            _ => false,
+        }
+    }
+    
+    pub fn tile(self) -> Option<T> {
+        match self { 
+            Self::Tile(tile) => Some(tile),
+            Self::Surface(_) => None,
+        }
+    }
+
+    pub fn surface(self) -> Option<S> {
+        match self {
+            Self::Surface(surface) => Some(surface),
+            Self::Tile(_) => None,
+        }
+    }
+
+    pub fn unwrap_tile(self) -> T {
+        match self {
+            Self::Tile(tile) => tile,
+            Self::Surface(surface) => panic!(
+                "Called `AnyKind::unwrap_tile() on a `Surface` value: {:#?}",
+                &surface
+            ),
+        }
+    }
+
+    pub fn unwrap_surface(self) -> S {
+        match self {
+            Self::Surface(surface) => surface,
+            Self::Tile(tile) => panic!(
+                "Called `AnyKind::unwrap_surface() on a `Tile` value: {:#?}",
+                &tile
+            ),
         }
     }
 }
 
-impl<N> Bounded<AreaBounds> for Qry<'_, N>
+impl AsRef<Uuid> for Node {
+    fn as_ref(&self) -> &Uuid {
+        match self {
+            Node::Tile(tile) => tile.as_ref(),
+            Node::Surface(surface) => surface.as_ref(),
+        }
+    }
+}
+
+impl From<Node> for Uuid {
+    fn from(value: Node) -> Self {
+        match value {
+            Node::Tile(tile) => tile.0,
+            Node::Surface(surface) => surface.0,
+        }
+    }
+}
+
+pub trait NodeQuery: ToQuery {
+    type Caret: Key;
+    fn to_side(self, side: Cardinal) -> Self::Query<Self::Caret>;
+}
+
+impl<N> BoundedQuery<AreaBounds> for Qry<'_, N>
 where
-    N: CanonNode,
+    N: NodeKey,
 {
     fn bounds(&self) -> AreaBounds {
         self.graph.bounds[self.as_ref()]
     }
 }
 
-impl<N> NodeQuery<N> for Qry<'_, N>
+impl<N> NodeQuery for Qry<'_, N>
 where
-    N: CanonNode,
-    Self: Deref<Target = N>,
+    N: Key,
+    Self: Query<N>,
 {
-    fn to_side(self, side: Cardinal) -> Self::Query<Caret<N>> {
+    type Caret = Caret<N>;
+
+    fn to_side(self, side: Cardinal) -> Self::Query<Self::Caret> {
         self.to(Caret::new(*self, side))
     }
 }
 
-#[derive(Debug, Snafu)]
-#[snafu(visibility(pub(in super)))]
-#[snafu(display(
-    "Ambiguous attempt to convert a key that spans multiple nodes into a single node: {key:?}"
-))]
-pub struct TooManyNodesError<K>
-where
-    K: QueryKey,
-{
-    key: K,
+impl InteriorQuery for Qry<'_, Node> {
+    fn to_surface(self) -> Self::Query<Surface> {
+        match *self {
+            Node::Tile(tile) => self.to(tile).to_surface(),
+            Node::Surface(surface) => self.to(surface),
+        }
+    }
+}
+
+impl ToVariantsQuery for Qry<'_, Node> {
+    type Variants = Node<Self::Query<Tile>, Self::Query<Surface>>;
+
+    fn to_variants(self) -> Self::Variants {
+        match *self {
+            Node::Tile(tile) => Node::Tile(self.to(tile)),
+            Node::Surface(surface) => Node::Surface(self.to(surface))
+        }
+    }
+}
+
+
+impl ToVariantsQuery for Qry<'_, Caret<Node>> {
+    type Variants = Node<Self::Query<Caret<Tile>>, Self::Query<Caret<Surface>>>;
+
+    fn to_variants(self) -> Self::Variants {
+        match self.node {
+            Node::Tile(tile) => Node::Tile(self.to(Caret::new(tile, self.side))),
+
+            Node::Surface(surface) => Node::Surface(self.to(Caret::new(surface, self.side)))
+        }
+    }
 }
 
 #[derive(Debug, Snafu)]
@@ -142,18 +170,29 @@ where
 #[snafu(display("No matching node could be found"))]
 pub struct NodeNotFound;
 
-impl QueryContext<Node> for Graph {
+impl ToEnumQuery for Qry<'_, Uuid> {
+    type Enum = Node;
+    fn to_enum(self) -> Self::Query<Self::Enum> {
+        self.to(if self.graph.containing_surfaces.contains_key(self.deref()) {
+            Node::Tile(Tile(*self))
+        } else {
+            Node::Surface(Surface(*self))
+        })
+    }
+}
+
+impl QueryResolver<Uuid> for Graph {
     type OutKey = Node;
     type ErrorDetail = NodeNotFound;
 
     fn resolve(
         &self,
-        key: Node,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Node, Self::ErrorDetail>> {
-        if !self.bounds.contains_key(key.as_ref()) {
-            Err(NodeNotFound).with_context(|_| KeyedSnafu { key })
+        key: Uuid,
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Uuid, Self::ErrorDetail>> {
+        if !self.bounds.contains_key(&key) {
+            Err(NodeNotFound).with_context(|_| KeyedSnafu { key })?
         } else {
-            Ok(self.to(key))
+            Ok(self.to(key).to_enum())
         }
     }
 }

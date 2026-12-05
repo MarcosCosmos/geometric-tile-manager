@@ -1,7 +1,7 @@
 use crate::command::Command;
-use crate::key::QueryKey;
-use crate::query::{ElementInformation, ElementKind, Information, Qry, ToQuery};
-use geotm_macros::QueryKey;
+use crate::key::{Key, SerialKey};
+
+use crate::query::{Qry, ToQuery};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display, Formatter};
@@ -16,14 +16,14 @@ pub mod tile;
 /// It always results in space being subtracted from each of the selection's areas.
 /// It has the loosest requirements: only that there is some non-zero area in the row/column around the line.
 /// Unlike other selections, it will never expand the selection line.
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, QueryKey, Command)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Command)]
 pub struct Add<T, D, S>
 where
-    T: QueryKey,
-    D: QueryKey,
-    S: 'static + Copy + Clone + Debug + Eq + PartialEq + Serialize + DeserializeOwned + Display,
+    T: Key,
+    D: Key,
+    S: Key,
 {
-    #[serde(bound(deserialize = "D: QueryKey"))]
+    #[serde(bound(deserialize = "D: DeserializeOwned"))]
     pub destination: D,
 
     #[serde(bound(deserialize = "S: DeserializeOwned"))]
@@ -33,9 +33,9 @@ where
 
 impl<T, D, S> Display for Add<T, D, S>
 where
-    T: QueryKey,
-    D: QueryKey,
-    S: 'static + Copy + Clone + Debug + Eq + PartialEq + Serialize + DeserializeOwned + Display,
+    T: Key,
+    D: Key,
+    S: Key,
 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(f, "AddTile({},{})", self.destination, self.shape)
@@ -44,9 +44,9 @@ where
 
 impl<T, D, S> Add<T, D, S>
 where
-    T: QueryKey,
-    D: QueryKey,
-    S: 'static + Copy + Clone + Debug + Eq + PartialEq + Serialize + DeserializeOwned + Display,
+    T: Key,
+    D: Key,
+    S: Key,
 {
     pub fn new(destination: D, shape: S) -> Self {
         Self {
@@ -54,17 +54,5 @@ where
             shape,
             _phantom: Default::default(),
         }
-    }
-}
-
-impl<T, D, S> ElementInformation for Qry<'_, Add<T, D, S>>
-where
-    T: QueryKey,
-    D: QueryKey,
-    S: 'static + Copy + Clone + Debug + Eq + PartialEq + Serialize + DeserializeOwned + Display,
-    Self: ToQuery<Query<D>: ElementInformation> + Information + Deref<Target = Add<T, D, S>>,
-{
-    fn kind(&self) -> ElementKind {
-        self.to(self.destination).kind()
     }
 }

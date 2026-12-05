@@ -5,19 +5,21 @@ use crate::geometry::{
     AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*,
 };
 use crate::iter::{IterExt, MapWith};
-use crate::key::QueryKey;
+use crate::key::Key;
+
 use crate::line::{Line, LineQuery};
-use crate::links::{LinkQuery, Neighbours, SentinelLinks};
-use crate::node::{CanonNode, Node};
-use crate::query::{Bounded, ElementInformation, ElementKind, GroupInformation, Qry, ToQuery};
+use crate::links::{LinksQuery, Neighbours, SentinelLinks};
+use crate::node::{Node, NodeKey};
+use crate::query::{BoundedQuery, GroupInformation, Qry, Query, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
+use crate::{GroupQuery, InteriorQuery, QueryResolver, ToVariantsQuery, ToEnumQuery, NodeQuery, CaretQuery};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
-use std::ops::{Deref, Index, IndexMut};
+use std::ops::{Index, IndexMut};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -105,11 +107,11 @@ impl<'a> ToQuery for &'a Graph {
     type Query<K>
         = Qry<'a, K>
     where
-        K: QueryKey;
+        K: Key;
 
     fn to<Q>(self, key: Q) -> Qry<'a, Q>
     where
-        Q: QueryKey,
+        Q: Key,
     {
         Qry::new(self, key)
     }
@@ -149,12 +151,16 @@ impl Graph {
         packing_tiebreaker: Sign,
     ) {
         self.bounds.get_mut(&node_id).unwrap()[axis] = new_bounds;
-        let node = self.to(Node(node_id));
-        if node.kind() == ElementKind::Surface
-            && let Some(interior) = Qry::<Surface>::from(node).to_interior()
+        if let Node::Surface(surface) = self.resolve(node_id).unwrap().to_variants()
+            && let Some(interior) = surface.to_interior()
         {
             let segments = interior.to_segmented(axis);
-            println!("interior: {:#?}, {:#?}, {:#?}", interior, segments, interior.to_lines(axis).collect::<Vec<_>>());
+            println!(
+                "interior: {:#?}, {:#?}, {:#?}",
+                interior,
+                segments,
+                interior.to_lines(axis).collect::<Vec<_>>()
+            );
             self.transform_area(&segments, new_bounds, packing_tiebreaker);
         }
     }
@@ -171,7 +177,7 @@ impl Graph {
         }
 
         let old_container_bounds = self.to(container.area()).bounds()[container.axis];
-        let gap = self.gaps[Qry::<Surface>::from(self.to(container.segments[0])).as_ref()];
+        let gap = self.gaps[self.to(container.segments[0]).to_surface().as_ref()];
         let gap_tax = gap * (container.segments.len() as i32 - 1);
         let old_container_size = i32::max(0, old_container_bounds.extent() - gap_tax);
         let new_container_size = i32::max(0, new_bounds.extent() - gap_tax);
@@ -252,8 +258,8 @@ impl Graph {
         intended_bounds: AxisBounds,
         packing_tiebreaker: Sign,
     ) {
-        if let Ok(node) = Node::try_from(container.area()) {
-            self.transform_node(node.0, container.axis, intended_bounds, packing_tiebreaker);
+        if let Some(tile) = self.to(container.area()).to_singular() {
+            self.transform_node(tile.0, container.axis, intended_bounds, packing_tiebreaker);
             return;
         }
 
@@ -273,22 +279,28 @@ impl Graph {
         }
     }
 
-    fn find_insertion_index<'a, N>(
-        &'a self,
-        destination: &'a [Uuid],
+    fn find_insertion_index<N, L>(
+        &self,
+        destination: L,
         target: Caret<N>,
     ) -> Option<usize>
     where
-        N: CanonNode + AsRef<Uuid> + From<Uuid>,
-        Qry<'a, Caret<N>>: Deref<Target = Caret<N>> + Ord,
+        L: Key,
+        N: NodeKey,
+        for <'a> Qry<'a, L>: LinksQuery<'a> + IntoIterator<Item=Qry<'a, N>>,
+        for <'a> Qry<'a, Caret<N>>: Ord,
     {
+        let destination = self.to(destination);
         let target = self.to(target);
-        if !destination.contains(target.node.as_ref()) {
+        if !destination.items().contains(target.node.as_ref()) {
             Some(
                 destination
-                    .iter()
-                    .position(|sib| self.to(Caret::new(N::from(*sib), target.side)) > target)
-                    .unwrap_or(destination.len()),
+                    .into_iter()
+                    .map(|node| node.to_side(target.side))
+                    .position(|sib| {
+                        sib > target
+                    })
+                    .unwrap_or(destination.items().len()),
             )
         } else {
             None
@@ -296,20 +308,21 @@ impl Graph {
     }
 
     fn link<N>(&mut self, a: Caret<N>, b: Caret<N>)
+
     where
-        N: CanonNode,
-        for<'a> Qry<'a, Neighbours<N>>: LinkQuery<'a>,
+        N: NodeKey,
         Self: NeighbourIndexMut<Neighbours<N>>,
-        for<'a> Qry<'a, Caret<N>>: Deref<Target = Caret<N>> + Ord,
+        for<'a> Qry<'a, Neighbours<N>>: LinksQuery<'a> + IntoIterator<Item=Qry<'a, N>>,
+        for <'a> Qry<'a, Caret<N>>: Ord,
     {
         debug_assert_ne!(a.node, b.node);
 
-        if let Some(index) = self.find_insertion_index(self.to(Neighbours(a)).items(), b) {
+        if let Some(index) = self.find_insertion_index(Neighbours(a), b) {
             self.neighbours_mut(Neighbours(a))
                 .insert(index, b.node.into());
         }
 
-        if let Some(index) = self.find_insertion_index(self.to(Neighbours(b)).items(), a) {
+        if let Some(index) = self.find_insertion_index(Neighbours(b), a) {
             self.neighbours_mut(Neighbours(b))
                 .insert(index, a.node.into());
         }
@@ -317,7 +330,7 @@ impl Graph {
 
     fn unlink<N>(&mut self, a: Caret<N>, b: Caret<N>)
     where
-        N: CanonNode,
+        N: NodeKey,
         Self: NeighbourIndexMut<Neighbours<N>>,
     {
         debug_assert_ne!(a.node.as_ref(), b.node.as_ref());
@@ -415,7 +428,7 @@ impl Graph {
     pub(crate) fn link_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
         let key = SentinelLinks(sentinel);
         let target = Caret::new(target, sentinel.side);
-        if let Some(index) = self.find_insertion_index(self.to(key).items(), target) {
+        if let Some(index) = self.find_insertion_index(key, target) {
             self.neighbours_mut(key).insert(index, target.node.into());
         }
     }
@@ -441,7 +454,7 @@ impl Graph {
         self.neighbours_mut(key)
             .retain(|id| !originals.contains(id));
         for caret in replacements {
-            if let Some(index) = self.find_insertion_index(self.to(key).items(), caret) {
+            if let Some(index) = self.find_insertion_index(key, caret) {
                 self.neighbours_mut(key).insert(index, caret.node.into());
             }
         }
@@ -452,7 +465,7 @@ impl Graph {
     ) -> MapWith<Keys<'a, Uuid, AreaBounds>, &'a Self, fn(&'a Self, &Uuid) -> Qry<'a, Node>> {
         self.bounds
             .keys()
-            .map_with(self, |graph, id| graph.to((*id).into()))
+            .map_with(self, |graph, id| graph.resolve(*id).unwrap().into())
     }
 }
 
@@ -470,7 +483,7 @@ impl<'a> IntoIterator for &'a Graph {
 /// Don't want to make it public because I don't want to expose the implementation details of the graph other than through queries.
 trait NeighbourIndexMut<Idx>
 where
-    Idx: QueryKey,
+    Idx: Key,
 {
     fn neighbours_mut(&mut self, index: Idx) -> &mut Vec<Uuid>;
 }

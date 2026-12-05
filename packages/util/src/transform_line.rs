@@ -1,17 +1,17 @@
 // use geotm_core::command::Command;
 // use geotm_core::key::QueryKey;
 // use geotm_core::line::Line;
-// use geotm_macros::{Command, QueryKey};
+// use geotm_macros::{Command};
 // use serde::de::DeserializeOwned;
 // use serde::{Deserialize, Serialize};
 // use std::fmt::Debug;
 // use geotm_core::command::transform_area::TransformArea;
 // use geotm_core::query::Query;
 //
-// #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, QueryKey, Command)]
+// #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Command)]
 // pub struct TransformLine<K = Line, L = i32>
 // where
-//     K: QueryKey,
+//     K: Key,
 //     L: 'static + Copy + Clone + Debug + Eq + PartialEq + Serialize + DeserializeOwned,
 // {
 //     pub target: K,

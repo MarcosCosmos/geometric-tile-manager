@@ -1,25 +1,15 @@
 use crate::geometry::{AxisBounds, LineBounds, Sign};
 use crate::graph::Graph;
-use crate::key::QueryKey;
+use crate::key::Key;
+
 use crate::surface::Surface;
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut, Not};
-
-#[derive(Copy, Clone, Debug, Eq, PartialEq)]
-pub enum ElementKind {
-    Tile,
-    Surface,
-}
-
-impl Display for ElementKind {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        Debug::fmt(self, f)
-    }
-}
+use crate::InteriorQuery;
 
 /// todo: consider moving to_normalized entirely into utils e.g. as the replacement for desugaring.
-pub trait Standardisation: Sized {
+pub trait StandardizableQuery: Sized {
     type Error;
     fn to_normalized(self) -> Self {
         self
@@ -35,49 +25,59 @@ pub trait ToQuery: Sized + Copy {
     type Graph;
     type Query<K>: Query<K> + Sized
     where
-        K: QueryKey;
+        K: Key;
     fn to<K>(self, key: K) -> Self::Query<K>
     where
-        K: QueryKey;
+        K: Key;
     fn graph(&self) -> Self::Graph;
 }
 
-pub trait Query<K>: Information + Deref<Target = K> {}
-
-pub trait Information: Deref<Target: QueryKey> + Sized {}
-
-pub trait ElementInformation: Information {
-    fn kind(&self) -> ElementKind;
+pub trait Query<K>: Deref<Target = K> + Sized + Display + Debug
+where
+    K: Key,
+{
 }
 
-pub trait Bounded<B>: ElementInformation {
+pub trait BoundedQuery<B> {
     fn bounds(&self) -> B;
 }
 
-pub trait GapBounded<B> {
+pub trait GapBoundedQuery<B> {
     fn gapped_bounds(&self) -> B;
 }
 
-impl<'a, K> GapBounded<AxisBounds> for Qry<'a, K>
+impl<'a, K> GapBoundedQuery<AxisBounds> for Qry<'a, K>
 where
-    K: QueryKey,
-    Self: Bounded<LineBounds> + ToQuery<Graph = &'a Graph> + Into<Qry<'a, Surface>>,
+    K: Key,
+    Self: BoundedQuery<LineBounds> + ToQuery<Graph = &'a Graph> + InteriorQuery,
 {
     fn gapped_bounds(&self) -> AxisBounds {
         let mut result = self.bounds().axis_bounds;
         for sign in Sign::ALL {
-            let surface: Qry<Surface> = (*self).into();
+            let surface = *self.to_surface();
             result[sign] += sign * self.graph().gaps[surface.as_ref()];
         }
         result
     }
 }
 
-pub trait GroupInformation: ElementInformation {
+pub trait GroupInformation {
     fn is_connected(&self) -> bool;
 }
 
-pub trait Navigation: Deref<Target: QueryKey> + Sized {
+pub trait GroupQuery: ToQuery {
+    type Component: Key;
+    /// Some group queries (i.e. area, line) are re-representations of a singular, but not always.
+    /// This returns false if self is not actually singular, rather than an error.
+    fn to_singular(self) -> Option<Self::Query<Self::Component>>;
+}
+
+pub trait GroupableQuery: ToQuery {
+    type Group: Key;
+    fn to_group(self) -> Self::Query<Self::Group>;
+}
+
+pub trait Navigation: Deref<Target: Key> + Sized {
     type Direction: Copy + Not<Output = Self::Direction>;
 
     fn peek(&self, direction: Self::Direction) -> Option<Self::Target>;
@@ -95,7 +95,7 @@ pub trait NavigationMut: Navigation {
 /// 3. It insulates the notional representation of the Graph from the implementation details of how it is stored.
 /// 2. It minimizes the core logic changes required for incremental feature build-out, as many features can be described in terms of a functional composition of more instrinsic/canonical features.
 ///
-/// The general idea is to key type `K: QueryKey`  is a POD struct with no natural member methods (they may implement traits like from/into/deref for coercive purposes, etc, as long as they don't conflict with Query<K>).
+/// The general idea is to key type `K: Key`  is a POD struct with no natural member methods (they may implement traits like from/into/deref for coercive purposes, etc, as long as they don't conflict with Query<K>).
 /// The actual details related to the keyed element are instead implemented on the Query wrapper:
 /// - Each key `K` should correspond to some serializable struct (`XInformation`) which describes the data about that element.
 /// - Implement, for `Query<K>`, an `XProvider` trait which constructs each of the `XInformation` fields on the fly, via a method of the form `field_name(&self)`.
@@ -106,7 +106,7 @@ pub trait NavigationMut: Navigation {
 #[derive(Copy, Clone)]
 pub struct Qry<'a, K>
 where
-    K: QueryKey,
+    K: Key,
 {
     pub graph: &'a Graph,
     key: K,
@@ -114,7 +114,7 @@ where
 
 impl<K> Debug for Qry<'_, K>
 where
-    K: QueryKey,
+    K: Key,
 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Qry")
@@ -126,7 +126,7 @@ where
 
 impl<'a, K> Qry<'a, K>
 where
-    K: QueryKey,
+    K: Key,
 {
     pub fn new(context: &'a Graph, key: K) -> Self {
         Self {
@@ -138,7 +138,7 @@ where
 
 impl<K> Deref for Qry<'_, K>
 where
-    K: QueryKey,
+    K: Key,
 {
     type Target = K;
 
@@ -149,7 +149,7 @@ where
 
 impl<K> DerefMut for Qry<'_, K>
 where
-    K: QueryKey,
+    K: Key,
 {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.key
@@ -158,17 +158,17 @@ where
 
 impl<'a, K> ToQuery for Qry<'a, K>
 where
-    K: QueryKey,
+    K: Key,
 {
     type Graph = &'a Graph;
     type Query<Q>
         = Qry<'a, Q>
     where
-        Q: QueryKey;
+        Q: Key;
 
     fn to<Q>(self, key: Q) -> Qry<'a, Q>
     where
-        Q: QueryKey,
+        Q: Key,
     {
         self.graph.to(key)
     }
@@ -177,24 +177,32 @@ where
         self.graph
     }
 }
-impl<K> Information for Qry<'_, K> where K: QueryKey {}
 
-impl<'a, K> Query<K> for Qry<'a, K> where K: QueryKey {}
+impl<K> Display for Qry<'_, K>
+where
+    K: Key,
+{
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        Debug::fmt(self, f)
+    }
+}
+
+impl<'a, K> Query<K> for Qry<'a, K> where K: Key {}
 
 impl<K> PartialEq<Self> for Qry<'_, K>
 where
-    K: QueryKey,
+    K: Key,
 {
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
     }
 }
 
-impl<K> Eq for Qry<'_, K> where K: QueryKey {}
+impl<K> Eq for Qry<'_, K> where K: Key {}
 
 impl<K> PartialOrd<Self> for Qry<'_, K>
 where
-    K: QueryKey,
+    K: Key,
     Self: Ord,
 {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {

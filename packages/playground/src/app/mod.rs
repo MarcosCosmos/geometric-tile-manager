@@ -1,21 +1,21 @@
-use std::process::exit;
 use eframe::emath::{Rect, Vec2};
 use eframe::epaint::{CornerRadius, Stroke};
 use egui::epaint::RectShape;
 use egui::{Color32, Rangef, Sense, StrokeKind};
 use geotm_core::command::add::Add;
 use geotm_core::command::transform::Transform;
+use geotm_core::command::transform::surface::SurfaceShape;
 use geotm_core::command::{CommandExecutor, RawCommandExecutor};
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::Sign::{Negative, Positive};
 use geotm_core::geometry::{AreaBounds, AxisBounds, EAST, NORTH, WEST};
 use geotm_core::graph::Graph;
 use geotm_core::key::Nil;
+use geotm_core::{Node, ToVariantsQuery};
 use geotm_core::node::NodeQuery;
-use geotm_core::query::{Bounded, ElementInformation, ElementKind, ToQuery};
-use geotm_core::surface::{SentinelQuery, Surface, SurfaceGeometry};
+use geotm_core::query::{BoundedQuery, ToQuery};
+use geotm_core::surface::{SentinelQuery, Surface};
 use geotm_util::focus::FocusState;
-use serde::{Deserialize, Serialize};
 
 pub mod test;
 
@@ -33,7 +33,7 @@ mod tests {
     #[test]
     fn run_commands() {
         let mut playground = Playground::new_with_frames();
-        while let Some(task)= playground.frames.pop() {
+        while let Some(task) = playground.frames.pop() {
             task(&mut playground);
         }
     }
@@ -50,21 +50,18 @@ impl Playground {
                 Box::new(|state| {
                     state.graph.execute(Add::new(
                         Nil,
-                        SurfaceGeometry::new(
+                        SurfaceShape::new(
                             10,
                             AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
                         ),
                     ));
                 }),
                 Box::new(|state| {
-                    let surface = state.graph.to(Surface(
-                        state
+                    let surface = state
                             .graph
                             .iter()
-                            .find(|node| node.kind() == ElementKind::Surface)
-                            .unwrap()
-                            .0,
-                    ));
+                            .find_map(|node| node.to_variants().surface())
+                            .unwrap();
                     let surface_bounds = surface.bounds();
                     let west_side = *surface.to_side(WEST);
                     state
@@ -73,111 +70,85 @@ impl Playground {
                         .unwrap();
                 }),
                 Box::new(|state| {
-                    let surface = state.graph.to(Surface(
-                        state
-                            .graph
-                            .iter()
-                            .find(|node| node.kind() == ElementKind::Surface)
-                            .unwrap()
-                            .0,
-                    ));
-                    let east_side = *surface
-                        .to_side(EAST)
-                        .to_interior()
+                    let surface = state
+                        .graph
+                        .iter()
+                        .find_map(|node| node.to_variants().surface())
                         .unwrap();
+                    let east_side = *surface.to_side(EAST).to_interior().unwrap();
 
-                    state.graph
+                    state
+                        .graph
                         .try_execute(Add::new(east_side, AxisBounds::new(380, 450)))
                         .unwrap();
                 }),
                 Box::new(|state| {
-                    let surface = state.graph.to(Surface(
-                        state
-                            .graph
-                            .iter()
-                            .find(|node| node.kind() == ElementKind::Surface)
-                            .unwrap()
-                            .0,
-                    ));
-                    let east_side = *surface
-                        .to_side(EAST)
-                        .to_interior()
+                    let surface = state
+                        .graph
+                        .iter()
+                        .find_map(|node| node.to_variants().surface())
                         .unwrap();
+                    let east_side = *surface.to_side(EAST).to_interior().unwrap();
 
-                    state.graph
+                    state
+                        .graph
                         .try_execute(Add::new(east_side, AxisBounds::new(380, 450)))
                         .unwrap();
                 }),
                 Box::new(|state| {
-                    let surface = state.graph.to(Surface(
-                        state
-                            .graph
-                            .iter()
-                            .find(|node| node.kind() == ElementKind::Surface)
-                            .unwrap()
-                            .0,
-                    ));
-                    let east_side = *surface
-                        .to_side(EAST)
-                        .to_interior()
+                    let surface = state
+                        .graph
+                        .iter()
+                        .find_map(|node| node.to_variants().surface())
                         .unwrap();
+                    let east_side = *surface.to_side(EAST).to_interior().unwrap();
 
-                    state.graph
+                    state
+                        .graph
                         .try_execute(Add::new(east_side, AxisBounds::new(380, 450)))
                         .unwrap();
                 }),
                 Box::new(|state| {
-                    let surface = state.graph.to(Surface(
-                        state
-                            .graph
-                            .iter()
-                            .find(|node| node.kind() == ElementKind::Surface)
-                            .unwrap()
-                            .0,
-                    ));
-
-                    let north_side = *surface
-                        .to_side(NORTH)
-                        .to_interior()
+                    let surface = state
+                        .graph
+                        .iter()
+                        .find_map(|node| node.to_variants().surface())
                         .unwrap();
 
-                    state.graph
+                    let north_side = *surface.to_side(NORTH).to_interior().unwrap();
+
+                    state
+                        .graph
                         .try_execute(Add::new(north_side, AxisBounds::new(50, 150)))
                         .unwrap();
                 }),
                 Box::new(|state| {
-                    let surface = state.graph.to(Surface(
-                        state
-                            .graph
-                            .iter()
-                            .find(|node| node.kind() == ElementKind::Surface)
-                            .unwrap()
-                            .0,
-                    ));
-
-                    let north_side = *surface
-                        .to_side(NORTH)
-                        .to_interior()
+                    let surface = state
+                        .graph
+                        .iter()
+                        .find_map(|node| node.to_variants().surface())
                         .unwrap();
-                    state.graph
+
+                    let north_side = *surface.to_side(NORTH).to_interior().unwrap();
+                    state
+                        .graph
                         .try_execute(Add::new(north_side, AxisBounds::new(50, 200)))
                         .unwrap();
                 }),
                 Box::new(|state| {
-                    let surface = state.graph.to(Surface(
-                        state
-                            .graph
-                            .iter()
-                            .find(|node| node.kind() == ElementKind::Surface)
-                            .unwrap()
-                            .0,
-                    ));
+                    let surface = state
+                        .graph
+                        .iter()
+                        .find_map(|node| node.to_variants().surface())
+                        .unwrap();
 
-                    state.graph.try_execute(Transform::new(
-                        *surface,
-                        Horizontal,
-                        SurfaceGeometry::new(30, surface.bounds()),
-                    )).unwrap();
+                    state
+                        .graph
+                        .try_execute(Transform::new(
+                            *surface,
+                            SurfaceShape::new(30, surface.bounds()),
+                        ))
+                        .unwrap();
                 }),
             ],
             ..Default::default()
@@ -203,7 +174,7 @@ impl eframe::App for Playground {
                 let pixels_per_point = ui.pixels_per_point();
                 let _pixel_size = 1.0 / pixels_per_point;
 
-                if let Some(task)= self.frames.pop() {
+                if let Some(task) = self.frames.pop() {
                     task(self);
                     println!("result: {:#?}", self.graph);
                 }
@@ -211,7 +182,7 @@ impl eframe::App for Playground {
                 for node in self
                     .graph
                     .iter()
-                    .filter(|node| node.kind() == ElementKind::Surface)
+                    .filter_map(|node| node.to_variants().surface())
                 {
                     let bounds = node.bounds();
                     let shape = RectShape::new(
@@ -265,7 +236,7 @@ impl eframe::App for Playground {
                 for node in self
                     .graph
                     .iter()
-                    .filter(|node| node.kind() == ElementKind::Tile)
+                    .filter_map(|node| node.to_variants().tile())
                 {
                     let bounds = node.bounds();
                     let shape = RectShape::new(

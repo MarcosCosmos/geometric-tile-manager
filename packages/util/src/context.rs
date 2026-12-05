@@ -32,8 +32,8 @@
 // macro_rules! marker {
 //     ($name:ident) => {
 //         use geotm_macros::{QueryKey, Command};
-//         #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, QueryKey, Command)]
-//         pub struct $name<T>(pub T) where T: QueryKey + Command;
+//         #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Command)]
+//         pub struct $name<T>(pub T) where T: Key + Command;
 //     };
 // }
 //
@@ -42,21 +42,21 @@
 //
 // /// note: unlike TryDesugar, this method assumes the input command is already valid. Mainly intended as a utility for coalescing multiple TryDesugars
 // pub trait Desugar<C>
-//     where C: QueryKey + Command
+//     where C: Key + Command
 // {
-//     type OutKey: QueryKey + Command;
+//     type OutKey: Key + Command;
 //     fn desugar(&self, command: C) -> Self::OutKey;
 // }
 //
 // pub trait TryDesugar<C>
-// where C: QueryKey + Command
+// where C: Key + Command
 // {
-//     type OutKey: QueryKey + Command;
+//     type OutKey: Key + Command;
 //     type Error: Error + 'static;
 //     fn try_desugar(&self, command: C) -> Result<Self::OutKey, Self::Error>;
 // }
 //
-// impl <K> QueryContext<K> for ExtendedCommandResolver<'_> where K: QueryKey + Command, Self : Desugar<Sugar<K>> {
+// impl <K> QueryContext<K> for ExtendedCommandResolver<'_> where K: Key + Command, Self : Desugar<Sugar<K>> {
 //     type OutKey = <Self as Desugar<K>>::OutKey;
 //     type ErrorDetail = <Graph as QueryContext<Sugar<K>>>::ErrorDetail;
 //
@@ -65,7 +65,7 @@
 //     }
 // }
 //
-// impl <C> CommandExecutor<C> for ExtendedCommandResolver<'_> where C: QueryKey + Command, Graph : CommandExecutor<C> {
+// impl <C> CommandExecutor<C> for ExtendedCommandResolver<'_> where C: Key + Command, Graph : CommandExecutor<C> {
 //     type Response = <Graph as CommandExecutor<C>>::Response;
 //     type ErrorDetail = <Graph as CommandExecutor<C>>::ErrorDetail;
 //

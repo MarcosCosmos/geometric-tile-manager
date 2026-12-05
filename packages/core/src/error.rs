@@ -1,5 +1,6 @@
-use crate::key::QueryKey;
-use crate::query::ElementKind;
+use crate::key::Key;
+use std::any::TypeId;
+
 use geotm_macros::ValidationError;
 use snafu::Snafu;
 use std::error::Error;
@@ -13,7 +14,7 @@ impl ValidationError for ! {}
 #[snafu(display("Invalid key {key}"))]
 pub struct KeyedError<K, E>
 where
-    K: QueryKey + 'static,
+    K: Key + 'static,
     E: Error + 'static,
 {
     key: K,
@@ -24,7 +25,7 @@ where
 #[snafu(visibility(pub))]
 pub enum QueryError<K, T, V>
 where
-    K: QueryKey + 'static,
+    K: Key + 'static,
     T: Error + 'static,
     V: ValidationError + 'static,
 {
@@ -36,8 +37,8 @@ where
 
 #[derive(Debug, Snafu, ValidationError)]
 #[snafu(visibility(pub(crate)))]
-#[snafu(display("Wrong element kind. Expected {expected} but found {found}"))]
+#[snafu(display("Wrong element kind. Expected {expected:?} but found {found:?}"))]
 pub struct WrongKindError {
-    expected: ElementKind,
-    found: ElementKind,
+    expected: TypeId,
+    found: TypeId,
 }

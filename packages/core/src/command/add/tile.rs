@@ -2,23 +2,22 @@ use crate::area::{Area, AreaQuery};
 use crate::caret::Caret;
 use crate::command::RawCommandExecutor;
 use crate::command::add::Add;
-use crate::command::transform::{Transform, TransformInformation, TransformSurroundings};
+use crate::command::transform::{Transform, TransformQuery, TransformSurroundings};
 use crate::command::transform::{TransformError, UnnecessarySentinelSnafu};
-use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, AxisBounds, Cardinal, EAST, LineBounds, NORTH, SOUTH, Sign, WEST,
 };
 use crate::graph::Graph;
-use crate::iter::IterativeQueryNavigation;
-use crate::key::QueryKey;
+use crate::iter::IterableQuery;
+use crate::key::{Key, SerialKey};
+use crate::resolve::QueryResolver;
+
 use crate::line::{Line, LineQuery};
 use crate::links::Neighbours;
-use crate::query::Bounded;
-use crate::query::{
-    ElementInformation, ElementKind, GroupInformation, Qry, Standardisation, ToQuery,
-};
+use crate::query::{BoundedQuery, Query};
+use crate::query::{GroupInformation, Qry, StandardizableQuery, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
 use serde::Serialize;
@@ -26,20 +25,20 @@ use serde::de::DeserializeOwned;
 use snafu::{ResultExt, ensure};
 use std::fmt::{Debug, Display};
 use std::ops::Deref;
+use crate::{CaretQuery, InteriorQuery};
+use crate::command::transform::area::AxisShape;
 
-impl<D, S> Bounded<AreaBounds> for Qry<'_, Add<Tile, D, S>>
+impl<D, S> BoundedQuery<AreaBounds> for Qry<'_, Add<Tile, D, S>>
 where
-    D: QueryKey,
-    S: 'static + Copy + Clone + Debug + Eq + PartialEq + Serialize + DeserializeOwned + Display,
-    Self: ToQuery<Query<D>: Bounded<LineBounds>>
-        + ElementInformation
-        + Deref<Target = Add<Tile, D, S>>,
+    D: Key,
+    S: Key,
+    <Self as ToQuery>::Query<D>: BoundedQuery<LineBounds>,
 {
     fn bounds(&self) -> AreaBounds {
         self.to(self.destination).bounds().into()
     }
 }
-impl TransformInformation for Qry<'_, Add<Tile, Line, AxisBounds>> {
+impl TransformQuery for Qry<'_, Add<Tile, Line, AxisBounds>> {
     fn surroundings(&self) -> Option<TransformSurroundings> {
         let destination = self.to(self.destination);
         let mut maybe_neg = destination
@@ -60,7 +59,7 @@ impl TransformInformation for Qry<'_, Add<Tile, Line, AxisBounds>> {
     }
 }
 
-impl Standardisation for Qry<'_, Add<Tile, Line, AxisBounds>> {
+impl StandardizableQuery for Qry<'_, Add<Tile, Line, AxisBounds>> {
     type Error = TransformError;
     fn to_normalized(mut self) -> Self {
         let destination = self.to(self.destination);
@@ -93,24 +92,15 @@ impl Standardisation for Qry<'_, Add<Tile, Line, AxisBounds>> {
                     destination.to_opposing()
                 };
                 if let Some(start) = start {
-                    match start.kind() {
-                        ElementKind::Tile => {
-                            if let Some(end) = start.to_siblings(!sign).inclusive().last() {
-                                let end_location = end.bounds().side_location;
-                                match sign {
-                                    Negative if self.shape[sign] <= end_location => {}
-                                    Positive if self.shape[sign] >= end_location => {}
-                                    _ => Err(TransformError::InsufficientSpace)?,
-                                }
-                            } else {
-                                Err(TransformError::IncompatibleSurroundings)?
-                            }
+                    if let Some(end) = start.to_siblings(!sign).inclusive().last() {
+                        let end_location = end.bounds().side_location;
+                        match sign {
+                            Negative if self.shape[sign] <= end_location => {}
+                            Positive if self.shape[sign] >= end_location => {}
+                            _ => Err(TransformError::InsufficientSpace)?,
                         }
-                        _ => {
-                            panic!(
-                                "Invalid program state: a mixed line should not have arisen from internal logic."
-                            )
-                        }
+                    } else {
+                        Err(TransformError::IncompatibleSurroundings)?
                     }
                 }
             }
@@ -120,7 +110,7 @@ impl Standardisation for Qry<'_, Add<Tile, Line, AxisBounds>> {
     }
 }
 
-impl Standardisation for Qry<'_, Add<Tile, Caret<Surface>, AxisBounds>> {
+impl StandardizableQuery for Qry<'_, Add<Tile, Caret<Surface>, AxisBounds>> {
     type Error = TransformError;
     fn to_normalized(self) -> Self {
         self
@@ -135,10 +125,10 @@ impl Standardisation for Qry<'_, Add<Tile, Caret<Surface>, AxisBounds>> {
     }
 }
 
-impl QueryContext<Add<Tile, Line, AxisBounds>> for Graph {
+impl QueryResolver<Add<Tile, Line, AxisBounds>> for Graph {
     type OutKey = Add<Tile, Line, AxisBounds>;
 
-    type ErrorDetail = QueryError<Line, <Self as QueryContext<Line>>::ErrorDetail, TransformError>;
+    type ErrorDetail = QueryError<Line, <Self as QueryResolver<Line>>::ErrorDetail, TransformError>;
 
     fn resolve(
         &self,
@@ -155,12 +145,12 @@ impl QueryContext<Add<Tile, Line, AxisBounds>> for Graph {
     }
 }
 
-impl QueryContext<Add<Tile, Caret<Surface>, AxisBounds>> for Graph {
+impl QueryResolver<Add<Tile, Caret<Surface>, AxisBounds>> for Graph {
     type OutKey = Add<Tile, Caret<Surface>, AxisBounds>;
 
     type ErrorDetail = QueryError<
         Caret<Surface>,
-        <Self as QueryContext<Caret<Surface>>>::ErrorDetail,
+        <Self as QueryResolver<Caret<Surface>>>::ErrorDetail,
         TransformError,
     >;
 
@@ -186,7 +176,7 @@ impl RawCommandExecutor<Add<Tile, Line, AxisBounds>> for Graph {
 
     fn execute(&mut self, command: Add<Tile, Line, AxisBounds>) -> Self::Response {
         let id = Self::new_id();
-        let surface = Qry::<Surface>::from(self.to(command.destination[Negative]));
+        let surface = self.to(command.destination).to_surface();
         let initial_bounds = self.to(command.destination).bounds().into();
         // move most of this into transform's execution
         self.containing_surfaces.insert(id, surface.0);
@@ -206,7 +196,7 @@ impl RawCommandExecutor<Add<Tile, Line, AxisBounds>> for Graph {
             let mut neighbours = self
                 .to(command.destination)
                 .into_iter()
-                .flat_map(|caret| Qry::<Neighbours<_>>::from(caret).into_iter());
+                .flat_map(|caret| caret.to_neighbours().into_iter());
             let first = neighbours.next().unwrap();
             let last = neighbours.next_back().unwrap_or(first);
             let neighbouring = Line::new(*first, *last, !command.destination.side);
@@ -235,8 +225,7 @@ impl RawCommandExecutor<Add<Tile, Line, AxisBounds>> for Graph {
 
         self.execute(Transform::new(
             Area::from(Tile(id)),
-            command.destination.side.axis,
-            command.shape,
+            AxisShape::new(command.destination.side.axis, command.shape),
         ));
 
         Tile(id)

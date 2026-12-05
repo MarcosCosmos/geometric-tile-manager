@@ -1,47 +1,48 @@
 use crate::area::{Area, AreaQuery};
 use crate::caret::{Caret, CaretQuery};
-use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
-use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
+use crate::geometry::{Cardinal, Diagonal, LineBounds, Sign, Sign::*};
 use crate::graph::Graph;
-use crate::iter::{IterativeQueryNavigation, NavIter, RangeIter};
-use crate::key::QueryKey;
-use crate::links::SentinelLinks;
+use crate::iter::{IterableQuery, NavIter, RangeIter};
+use crate::key::{Key, SerialKey};
+use crate::resolve::QueryResolver;
 use crate::node::NodeQuery;
 use crate::query::{
-    Bounded, ElementInformation, ElementKind, GroupInformation, Navigation, NavigationMut, Qry,
-    Standardisation, ToQuery,
+    BoundedQuery, GroupInformation, GroupQuery, Navigation, NavigationMut, Qry, Query,
+    StandardizableQuery, ToQuery,
 };
-use crate::query_impl;
-use crate::surface::Surface;
+
+use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Encode, QueryKey, ValidationError};
+use geotm_macros::{Encode, ValidationError};
+use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::cmp::Ordering;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::fmt::Debug;
 use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
+use crate::LinksQuery;
 
 // As in, a line between two parallel Carets.
 // This line may or may not be fully "connected" (without cutting through the interior of any tiles)
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Encode)]
 #[encode("[{negative}..{positive}].{side}")]
 pub struct Line<K = Tile>
 where
-    K: QueryKey,
+    K: Key,
 {
-    #[serde(bound(deserialize = "K: QueryKey"))]
+    #[serde(bound = "K: SerialKey")]
     negative: K,
-    #[serde(bound(deserialize = "K: QueryKey"))]
+    #[serde(bound = "K: SerialKey")]
     positive: K,
     pub side: Cardinal,
 }
 
 impl<K> Line<K>
 where
-    K: QueryKey,
+    K: Key,
 {
     pub fn new(negative: K, positive: K, side: Cardinal) -> Self {
         Self {
@@ -54,7 +55,7 @@ where
 
 impl<K> Index<Sign> for Line<K>
 where
-    K: QueryKey,
+    K: Key,
 {
     type Output = K;
 
@@ -68,7 +69,7 @@ where
 
 impl<N> IndexMut<Sign> for Line<N>
 where
-    N: QueryKey,
+    N: Key,
 {
     fn index_mut(&mut self, index: Sign) -> &mut Self::Output {
         match index {
@@ -80,21 +81,15 @@ where
 
 impl<K> From<Caret<K>> for Line<K>
 where
-    K: QueryKey,
+    K: Key,
 {
     fn from(value: Caret<K>) -> Self {
         Self::new(value.node, value.node, value.side)
     }
 }
 
-query_impl! { From<Caret<Tile>> for Line }
-
 pub trait LineQuery:
-    ToQuery
-    + Deref<Target = Line>
-    + Bounded<LineBounds>
-    + IterativeQueryNavigation
-    + Navigation<Direction = Sign>
+    ToQuery + Query<Line> + BoundedQuery<LineBounds> + IterableQuery + Navigation<Direction = Sign>
 {
     fn to_end(self, sign: Sign) -> Self::Query<Caret<Tile>>;
 
@@ -116,18 +111,12 @@ pub trait LineQuery:
         F: FnOnce(NavIter<Self>) -> Option<Self>;
 }
 
-pub trait LineNavigationMut: NavigationMut + Deref<Target = Line> {
+pub trait LineNavigationMut: NavigationMut + Query<Line> {
     fn set_side(&mut self, side: Cardinal);
     fn set_nodes(&mut self, negative: Uuid, positive: Uuid);
 }
 
-impl ElementInformation for Qry<'_, Line> {
-    fn kind(&self) -> ElementKind {
-        ElementKind::Tile
-    }
-}
-
-impl Bounded<LineBounds> for Qry<'_, Line> {
+impl BoundedQuery<LineBounds> for Qry<'_, Line> {
     fn bounds(&self) -> LineBounds {
         let neg_bounds = self.to_end(Negative).bounds();
         let pos_bounds = self.to_end(Positive).bounds();
@@ -151,6 +140,27 @@ impl GroupInformation for Qry<'_, Line> {
     }
 }
 
+impl GroupQuery for Qry<'_, Line> {
+    type Component = Tile;
+
+    fn to_singular(self) -> Option<Self::Query<Self::Component>> {
+        let mut deduped = Sign::ALL.into_iter().map(|dir| self[dir]).dedup();
+        if let Some(first) = deduped.next()
+            && deduped.next().is_none()
+        {
+            Some(self.to(first))
+        } else {
+            None
+        }
+    }
+}
+
+impl InteriorQuery for Qry<'_, Line> {
+    fn to_surface(self) -> Self::Query<Surface> {
+        self.to_end(Negative).to_surface()
+    }
+}
+
 // todo later: implement nested key swapping reverse engineer the input that corresponded to each error.
 #[derive(Debug, Snafu, ValidationError)]
 pub enum LineError {
@@ -160,7 +170,7 @@ pub enum LineError {
     WrongOrder,
 }
 
-impl Standardisation for Qry<'_, Line> {
+impl StandardizableQuery for Qry<'_, Line> {
     type Error = LineError;
 
     fn to_normalized(mut self) -> Self {
@@ -179,7 +189,7 @@ impl Standardisation for Qry<'_, Line> {
     fn to_validated(self) -> Result<Self, LineError> {
         let neg = self.to_end(Negative).to_node();
         let pos = self.to_end(Positive).to_node();
-        if Qry::<Surface>::from(neg).deref() != Qry::<Surface>::from(pos).deref() {
+        if neg.to_surface().deref() != pos.to_surface().deref() {
             Err(LineError::MultipleSurfaces)
         } else if self.to_end(Negative).bounds().side_location
             > self.to_end(Positive).bounds().side_location
@@ -239,17 +249,10 @@ impl LineQuery for Qry<'_, Line> {
     }
 
     fn to_sentinel(self) -> Option<Self::Query<Caret<Surface>>> {
-        let surface = Qry::<Surface>::from(self.to_end(Negative).to_node());
+        let surface = self.to_end(Negative).to_node();
         let sentinel = surface.to_side(self.side);
-        if self.kind() == ElementKind::Surface
-            || !(&Qry::<SentinelLinks>::from(sentinel)
-                .into_iter()
-                .map(|tile| tile.0)
-                .collect::<HashSet<_>>()
-                & &self.into_iter().map(|c| c.node.0).collect::<HashSet<_>>())
-                .is_empty()
-        {
-            Some(sentinel)
+        if sentinel.to_neighbours().items().len() == 0 {
+            Some(sentinel.to_surface().to_side(self.side))
         } else {
             None
         }
@@ -385,10 +388,10 @@ impl<'a> IntoIterator for Qry<'a, Line> {
     }
 }
 
-impl QueryContext<Line> for Graph {
-    type OutKey = Line<<Self as QueryContext<Tile>>::OutKey>;
+impl QueryResolver<Line> for Graph {
+    type OutKey = Line<<Self as QueryResolver<Tile>>::OutKey>;
 
-    type ErrorDetail = QueryError<Tile, <Self as QueryContext<Tile>>::ErrorDetail, LineError>;
+    type ErrorDetail = QueryError<Tile, <Self as QueryResolver<Tile>>::ErrorDetail, LineError>;
 
     fn resolve(
         &self,

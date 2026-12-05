@@ -27,7 +27,7 @@
 // }
 //
 // impl <K> TryDesugar<Sugar<TransformArea<K, Relative<i32>>>> for ExtendedCommandResolver<'_> where
-//     K: QueryKey,
+//     K: Key,
 //     for <'a> Graph: QueryContext<K>,
 //     for <'a> Query<'a, <Graph as QueryContext<K>>::OutKey>: Into<Query<'a, Line>>,
 // {

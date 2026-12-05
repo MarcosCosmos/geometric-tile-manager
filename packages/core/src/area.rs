@@ -1,25 +1,23 @@
 use crate::command::transform::SegmentedArea;
-use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
-    AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, SOUTH, Sign, WEST,
+    AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_WEST, SOUTH, Sign, WEST,
 };
 use crate::graph::Graph;
 use crate::iter::RangeIter;
-use crate::key::{QueryKey, query_impl};
+use crate::key::{Key, SerialKey};
+use crate::resolve::QueryResolver;
+
 use crate::line::Line;
-use crate::node::CanonNode;
-use crate::query::{
-    Bounded, ElementInformation, ElementKind, GroupInformation, Qry, Standardisation, ToQuery,
-};
-use crate::surface::Surface;
+use crate::node::NodeKey;
+use crate::query::{BoundedQuery, GroupInformation, GroupQuery, Qry, StandardizableQuery, ToQuery};
+use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Encode, QueryKey, ValidationError};
+use geotm_macros::{Encode, ValidationError};
 use itertools::{Itertools, Tuples};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
-use std::collections::HashSet;
 use std::fmt::Debug;
 use std::iter::Map;
 use std::ops::{Index, IndexMut};
@@ -28,25 +26,25 @@ use std::ops::{Index, IndexMut};
 /// but the start or end may or may not result in cutting through some tiles
 /// Note: it is possible for a transform container to start and end with the same pair of ids and have no dividers.
 ///     in this case it is a single row/column or even single tile.
-#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Encode)]
 #[encode("[{north_west}..{north_east}..{south_west}..{south_east}]")]
 pub struct Area<K = Tile>
 where
-    K: QueryKey,
+    K: Key,
 {
-    #[serde(bound(deserialize = "K: QueryKey"))]
+    #[serde(bound = "K: SerialKey")]
     pub north_west: K,
-    #[serde(bound(deserialize = "K: QueryKey"))]
+    #[serde(bound = "K: SerialKey")]
     pub north_east: K,
-    #[serde(bound(deserialize = "K: QueryKey"))]
+    #[serde(bound = "K: SerialKey")]
     pub south_west: K,
-    #[serde(bound(deserialize = "K: QueryKey"))]
+    #[serde(bound = "K: SerialKey")]
     pub south_east: K,
 }
 
 impl<N> From<N> for Area<N>
 where
-    N: QueryKey,
+    N: Key,
 {
     fn from(value: N) -> Self {
         Area {
@@ -58,11 +56,9 @@ where
     }
 }
 
-query_impl! { From<Tile> for Area }
-
 impl<K> Area<K>
 where
-    K: QueryKey,
+    K: Key,
 {
     pub fn new(north_west: K, north_east: K, south_west: K, south_east: K) -> Self {
         Self {
@@ -76,7 +72,7 @@ where
 
 impl<K> Index<Diagonal> for Area<K>
 where
-    K: QueryKey,
+    K: Key,
 {
     type Output = K;
 
@@ -104,7 +100,7 @@ where
 
 impl<K> IndexMut<Diagonal> for Area<K>
 where
-    K: CanonNode,
+    K: NodeKey,
 {
     fn index_mut(&mut self, index: Diagonal) -> &mut Self::Output {
         match index {
@@ -145,13 +141,7 @@ pub trait AreaQuery: ToQuery {
     fn to_lines(self, axis: Axis) -> RangeIter<Self::Query<Line>, Sign>;
 }
 
-impl ElementInformation for Qry<'_, Area> {
-    fn kind(&self) -> ElementKind {
-        ElementKind::Tile
-    }
-}
-
-impl Bounded<AreaBounds> for Qry<'_, Area> {
+impl BoundedQuery<AreaBounds> for Qry<'_, Area> {
     fn bounds(&self) -> AreaBounds {
         AreaBounds::new(
             AxisBounds::new(
@@ -171,6 +161,21 @@ impl GroupInformation for Qry<'_, Area> {
         Cardinal::ALL
             .iter()
             .all(|&dir| self.to_side(dir).is_connected())
+    }
+}
+
+impl GroupQuery for Qry<'_, Area> {
+    type Component = Tile;
+
+    fn to_singular(self) -> Option<Self::Query<Self::Component>> {
+        let mut deduped = Diagonal::ALL.into_iter().map(|dir| self[dir]).dedup();
+        if let Some(first) = deduped.next()
+            && deduped.next().is_none()
+        {
+            Some(self.to(first))
+        } else {
+            None
+        }
     }
 }
 
@@ -219,15 +224,21 @@ impl AreaQuery for Qry<'_, Area> {
     }
 }
 
-impl Standardisation for Qry<'_, Area> {
+impl InteriorQuery for Qry<'_, Area> {
+    fn to_surface(self) -> Self::Query<Surface> {
+        self.to_corner(NORTH_WEST).to_surface()
+    }
+}
+
+impl StandardizableQuery for Qry<'_, Area> {
     type Error = AreaError;
 
     fn to_validated(self) -> Result<Self, AreaError> {
         if Diagonal::ALL
-            .map(|diagonal| Qry::<Surface>::from(self.to_corner(diagonal)).0)
+            .map(|diagonal| self.to_corner(diagonal).to_surface().0)
             .iter()
-            .collect::<HashSet<_>>()
-            .len()
+            .dedup()
+            .count()
             != 1
         {
             Err(AreaError::MultipleSurfaces)
@@ -245,10 +256,10 @@ impl Standardisation for Qry<'_, Area> {
     }
 }
 
-impl QueryContext<Area> for Graph {
+impl QueryResolver<Area> for Graph {
     type OutKey = Area;
 
-    type ErrorDetail = QueryError<Tile, <Self as QueryContext<Tile>>::ErrorDetail, AreaError>;
+    type ErrorDetail = QueryError<Tile, <Self as QueryResolver<Tile>>::ErrorDetail, AreaError>;
 
     fn resolve(
         &self,

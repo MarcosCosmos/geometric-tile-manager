@@ -9,51 +9,46 @@ use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, Axis, AxisBounds, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign,
 };
-use crate::key::QueryKey;
-use crate::query::{Bounded, Information};
-use geotm_macros::{QueryKey, ValidationError};
+use crate::key::{Key, SerialKey};
+use crate::query::{BoundedQuery};
+use geotm_macros::ValidationError;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::fmt::{Debug, Display, Formatter};
 /// todo: transforming a surface by one axis might get weird with the gap so I'll have to redesign the params?
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, QueryKey, Command)]
-pub struct Transform<K, G = AxisBounds>
-where
-    K: QueryKey,
-    G: 'static + Copy + Clone + Debug + Eq + PartialEq + Serialize + Display + DeserializeOwned,
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Command)]
+pub struct Transform<K, S>
+where K: Key,
+    S: Key,
 {
-    #[serde(bound(deserialize = "K: QueryKey"))]
+    #[serde(bound = "K: SerialKey")]
     pub target: K,
-    pub axis: Axis,
-    #[serde(bound(deserialize = "G: DeserializeOwned"))]
-    pub shape: G,
+    #[serde(bound = "S: SerialKey")]
+    pub shape: S,
 }
 
-impl<K, B> Transform<K, B>
-where
-    K: QueryKey,
-    B: 'static + Copy + Clone + Debug + Eq + PartialEq + Serialize + Display + DeserializeOwned,
+impl<K, S> Transform<K, S>
+where K: Key,
+      S: Key,
 {
-    pub fn new(target: K, axis: Axis, intended_bounds: B) -> Self {
+    pub fn new(target: K, shape: S) -> Self {
         Self {
             target,
-            axis,
-            shape: intended_bounds,
+            shape,
         }
     }
 }
 
-impl<K, B> Display for Transform<K, B>
-where
-    K: QueryKey,
-    B: 'static + Copy + Clone + Debug + Eq + PartialEq + Serialize + Display + DeserializeOwned,
+impl<K, S> Display for Transform<K, S>
+where K: Key,
+      S: Key,
 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "TransformArea({},{},{})",
-            self.target, self.axis, self.shape
+            "TransformArea({},{})",
+            self.target, self.shape
         )
     }
 }
@@ -141,7 +136,7 @@ impl TransformSurroundings {
 }
 
 // todo: when we refactor XInformation traits into structs with derived provider traits, the existing TransformDetails will become that struct for transform queries.
-pub trait TransformInformation: Information + Bounded<AreaBounds> {
+pub trait TransformQuery: BoundedQuery<AreaBounds> {
     fn surroundings(&self) -> Option<TransformSurroundings>;
 }
 

@@ -7,7 +7,7 @@
 // use geotm_core::geometry::AxisBounds;
 // use geotm_core::graph::{Graph, NodeId};
 // use geotm_core::line::Line;
-// use geotm_core::query::{ElementInformation, ElementInformation2D, ElementKind, GraphQuery, Query};
+// use geotm_core::query::{ElementInformation2D, ElementKind, GraphQuery, Query};
 //
 // /// todo: will probably move extras like this into a utils crate; It will be OK with the orphaning rules as long as Auto is owned in util.
 // #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]

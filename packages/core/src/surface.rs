@@ -1,51 +1,33 @@
+use crate::ToEnumQuery;
 use crate::area::Area;
 use crate::caret::{Caret, CaretQuery};
-use crate::context::QueryContext;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
-use crate::geometry::{AreaBounds, EAST, NORTH_WEST, WEST};
+use crate::geometry::{EAST, WEST};
 use crate::graph::Graph;
-use crate::key::QueryKey;
+use crate::key::{Key, SerialKey};
 use crate::line::Line;
 use crate::links::SentinelLinks;
-use crate::node::{CanonNode, Node, NodeQuery};
-use crate::query::{ElementInformation, ElementKind, Qry, Standardisation, ToQuery};
+use crate::node::{Node, NodeKey, NodeNotFound, NodeQuery};
+use crate::query::{Qry, Query, StandardizableQuery, ToQuery};
+use crate::resolve::QueryResolver;
 use crate::tile::Tile;
-use geotm_macros::{Encode, QueryKey};
+use geotm_macros::Encode;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, ensure};
+use std::any::TypeId;
 use std::fmt::Debug;
 use std::fmt::Display;
-use std::fmt::Formatter;
-use std::ops::Deref;
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, QueryKey, Encode)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Encode)]
 #[encode("%{}")]
 #[repr(transparent)]
-pub struct Surface<K = Uuid>(#[serde(bound(deserialize = "K: QueryKey"))] pub K)
+pub struct Surface<K = Uuid>(#[serde(bound = "K: SerialKey")] pub K)
 where
-    K: QueryKey;
+    K: Key;
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, QueryKey)]
-pub struct SurfaceGeometry {
-    pub gap: i32,
-    pub bounds: AreaBounds,
-}
-
-impl SurfaceGeometry {
-    pub fn new(gap: i32, bounds: AreaBounds) -> Self {
-        Self { gap, bounds }
-    }
-}
-
-impl Display for SurfaceGeometry {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        Debug::fmt(self, f)
-    }
-}
-
-impl CanonNode for Surface {}
+impl NodeKey for Surface {}
 
 impl AsRef<Uuid> for Surface {
     fn as_ref(&self) -> &Uuid {
@@ -59,54 +41,57 @@ impl From<Surface> for Uuid {
     }
 }
 
-impl From<Uuid> for Surface {
-    fn from(value: Uuid) -> Self {
-        Self(value)
+impl From<Surface> for Node {
+    fn from(value: Surface) -> Self {
+        Self::Surface(value)
     }
 }
 
-impl<'a> From<Qry<'a, Node>> for Qry<'a, Surface> {
-    fn from(value: Qry<'a, Node>) -> Self {
-        value.to(Surface(value.0)).to_normalized()
+impl From<Caret<Surface>> for Caret<Node> {
+    fn from(value: Caret<Surface>) -> Self {
+        Self::new(Node::Surface(value.node), value.side)
     }
 }
 
-impl<'a> From<Qry<'a, Tile>> for Qry<'a, Surface> {
-    fn from(value: Qry<'a, Tile>) -> Self {
-        value.to(Surface(value.0)).to_normalized()
-    }
-}
-
-impl<'a, N> From<Qry<'a, Caret<N>>> for Qry<'a, Surface>
-where
-    N: CanonNode,
+impl ToEnumQuery for Qry<'_, Tile>
 {
-    fn from(value: Qry<'a, Caret<N>>) -> Self {
-        value.to(Surface(value.node.into())).to_normalized()
+    type Enum = Node;
+
+    fn to_enum(self) -> Self::Query<Self::Enum> {
+        self.to((*self).into())
     }
 }
 
-impl<'a> From<Qry<'a, Area>> for Qry<'a, Surface> {
-    fn from(value: Qry<'a, Area>) -> Self {
-        value.to(Surface(value[NORTH_WEST].0)).to_normalized()
+impl ToEnumQuery for Qry<'_, Caret<Surface>>
+{
+    type Enum = Caret<Node>;
+
+    fn to_enum(self) -> Self::Query<Self::Enum> {
+        self.to(Caret::new(self.node.into(), self.side))
     }
 }
 
-pub trait SentinelQuery: CaretQuery<Surface> + Deref<Target = Caret<Surface>> {
+
+pub trait SentinelQuery: CaretQuery + Query<Caret<Surface>> {
     /// If and only if this is a non-empty surface return the area,
     /// made up of tile corners, that encloses all of the interior tiles
     fn to_interior(self) -> Option<Self::Query<Line>>;
+    fn to_sentinel_links(self) -> Self::Query<SentinelLinks>;
 }
 
-pub trait SurfaceQuery: NodeQuery<Surface> + Deref<Target = Surface> {
+pub trait SurfaceQuery: NodeQuery + Query<Surface> {
     /// If and only if this is a non-empty surface return the area,
     /// made up of tile corners, that encloses all of the interior tiles
     fn to_interior(self) -> Option<Self::Query<Area>>;
 }
 
+pub trait InteriorQuery: ToQuery {
+    fn to_surface(self) -> Self::Query<Surface>;
+}
+
 impl SentinelQuery for Qry<'_, Caret<Surface>> {
     fn to_interior(self) -> Option<Self::Query<Line>> {
-        let mut tiles = Qry::<SentinelLinks>::from(self).into_iter();
+        let mut tiles = self.to_sentinel_links().into_iter();
         let neg = *tiles.next()?;
         Some(self.to(Line::new(
             neg,
@@ -114,25 +99,25 @@ impl SentinelQuery for Qry<'_, Caret<Surface>> {
             self.side,
         )))
     }
+
+    fn to_sentinel_links(self) -> Self::Query<SentinelLinks> {
+        self.to(SentinelLinks(*self))
+    }
 }
 
 impl SurfaceQuery for Qry<'_, Surface> {
     fn to_interior(self) -> Option<Self::Query<Area>> {
         println!(
             "west: {:#?}",
-            Qry::<SentinelLinks>::from(self.to_side(WEST))
-                .into_iter()
-                .collect_vec()
+            self.to_side(WEST).to_sentinel_links().into_iter().collect_vec()
         );
-        let mut west = Qry::<SentinelLinks>::from(self.to_side(WEST)).into_iter();
+        let mut west = self.to_side(WEST).to_sentinel_links().into_iter();
         let north_west = *west.next()?;
         let south_west = west.next_back().map(|n| *n).unwrap_or(north_west);
-        let mut east = Qry::<SentinelLinks>::from(self.to_side(EAST)).into_iter();
+        let mut east = self.to_side(EAST).to_sentinel_links().into_iter();
         println!(
             "east: {:#?}",
-            Qry::<SentinelLinks>::from(self.to_side(EAST))
-                .into_iter()
-                .collect_vec()
+            self.to_side(EAST).to_sentinel_links().into_iter().collect_vec()
         );
         let north_east = *east.next()?;
         let south_east = east.next_back().map(|n| *n).unwrap_or(north_east);
@@ -145,7 +130,7 @@ impl SurfaceQuery for Qry<'_, Surface> {
     }
 }
 
-impl Standardisation for Qry<'_, Surface> {
+impl StandardizableQuery for Qry<'_, Surface> {
     type Error = WrongKindError;
 
     fn to_normalized(mut self) -> Self {
@@ -159,31 +144,32 @@ impl Standardisation for Qry<'_, Surface> {
     }
 
     fn to_validated(self) -> Result<Self, Self::Error> {
-        let found = self.kind();
         ensure!(
-            found == ElementKind::Surface,
+            !self.graph.containing_surfaces.contains_key(self.as_ref()),
             WrongKindSnafu {
-                expected: ElementKind::Tile,
-                found
+                expected: TypeId::of::<Surface>(),
+                found: TypeId::of::<Tile>(),
             }
         );
         Ok(self)
     }
 }
 
-impl QueryContext<Surface> for Graph {
+impl QueryResolver<Surface> for Graph {
     type OutKey = Surface;
-    type ErrorDetail = QueryError<
-        <Self as QueryContext<Node>>::OutKey,
-        <Self as QueryContext<Node>>::ErrorDetail,
-        WrongKindError,
-    >;
+    type ErrorDetail = QueryError<Uuid, NodeNotFound, WrongKindError>;
 
     fn resolve(
         &self,
         key: Surface,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Surface, Self::ErrorDetail>> {
-        (|| Ok(Qry::<Surface>::from(self.resolve(Node::from(key))?).to_validated()?))()
-            .with_context(|_| KeyedSnafu { key })
+        (|| {
+            if !self.bounds.contains_key(key.as_ref()) {
+                Err(NodeNotFound).with_context(|_| KeyedSnafu { key })?
+            } else {
+                Ok(self.to(key).to_validated()?)
+            }
+        })()
+        .with_context(|_| KeyedSnafu { key })
     }
 }

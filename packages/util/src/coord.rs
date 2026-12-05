@@ -1,21 +1,21 @@
 use geotm_core::caret::Caret;
-use geotm_core::context::QueryContext;
 use geotm_core::error::{KeyedError, KeyedSnafu};
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
 use geotm_core::graph::Graph;
-use geotm_core::key::QueryKey;
+use geotm_core::key::Key;
 use geotm_core::node::{Node, NodeNotFound, NodeQuery};
-use geotm_core::query::{Bounded, ElementInformation, ElementKind, Qry};
+use geotm_core::query::{BoundedQuery, Qry};
+use geotm_core::resolve::QueryResolver;
 use geotm_core::surface::Surface;
-use geotm_macros::QueryKey;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::cmp::Ordering;
 use std::fmt::{Display, Formatter};
 use std::ops::{Index, IndexMut};
+use geotm_core::{InteriorQuery, ToVariantsQuery};
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, QueryKey)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct Coord {
     pub x: i32,
     pub y: i32,
@@ -47,7 +47,7 @@ impl IndexMut<Axis> for Coord {
     }
 }
 
-impl QueryContext<Coord> for Graph {
+impl QueryResolver<Coord> for Graph {
     type OutKey = Caret<Node>;
     type ErrorDetail = NodeNotFound;
 
@@ -64,16 +64,16 @@ impl QueryContext<Coord> for Graph {
             f32::sqrt(((x * x) + (y * y)) as f32)
         }
         self.iter()
-            .map(|node| (node, dist(key, node.bounds()), node.kind()))
-            .min_by(|(a, dist_a, kind_a), (b, dist_b, kind_b)| {
-                match ((dist_a, kind_a), (dist_b, kind_b)) {
-                    ((0f32, ElementKind::Surface), (_, ElementKind::Tile))
-                        if Qry::<Surface>::from(*b).as_ref() == a.as_ref() =>
+            .map(|node| (node, dist(key, node.bounds())))
+            .min_by(|(a, dist_a), (b, dist_b)| {
+                match ((a.to_variants(), dist_a), (b.to_variants(), dist_b)) {
+                    ((Node::Surface(_), 0f32), (Node::Tile(_), _))
+                        if b.to_surface().as_ref() == a.as_ref() =>
                     {
                         Ordering::Greater
                     }
-                    ((_, ElementKind::Tile), (0f32, ElementKind::Surface))
-                        if Qry::<Surface>::from(*a).as_ref() == b.as_ref() =>
+                    ((Node::Tile(_), _), (Node::Surface(_), 0f32))
+                        if a.to_surface().as_ref() == b.as_ref() =>
                     {
                         Ordering::Less
                     }

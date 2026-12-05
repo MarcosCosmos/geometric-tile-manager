@@ -1,7 +1,7 @@
-use crate::context::QueryContext;
 use crate::error::KeyedError;
 use crate::graph::Graph;
-use crate::key::QueryKey;
+use crate::key::Key;
+use crate::resolve::QueryResolver;
 use geotm_macros::Command;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
@@ -11,7 +11,7 @@ use std::fmt::Debug;
 pub mod add;
 pub mod transform;
 
-pub trait Command: Copy + Clone + Debug + Eq + PartialEq + Serialize + DeserializeOwned {}
+pub trait Command: Key {}
 
 // guides are a todo: demo first.
 // A guide for how to execute certain commands. Can be either strict or hint;
@@ -32,7 +32,7 @@ where
 
 pub trait CommandExecutor<Com>
 where
-    Com: Command + QueryKey,
+    Com: Command + Key,
 {
     type Response: Serialize;
     type ErrorDetail: Error + 'static;
@@ -44,11 +44,12 @@ where
 
 impl<C> CommandExecutor<C> for Graph
 where
-    C: Command + QueryKey,
-    Self: QueryContext<C, OutKey: Command> + RawCommandExecutor<<Self as QueryContext<C>>::OutKey>,
+    C: Command + Key,
+    Self:
+        QueryResolver<C, OutKey: Command> + RawCommandExecutor<<Self as QueryResolver<C>>::OutKey>,
 {
-    type Response = <Self as RawCommandExecutor<<Self as QueryContext<C>>::OutKey>>::Response;
-    type ErrorDetail = <Self as QueryContext<C>>::ErrorDetail;
+    type Response = <Self as RawCommandExecutor<<Self as QueryResolver<C>>::OutKey>>::Response;
+    type ErrorDetail = <Self as QueryResolver<C>>::ErrorDetail;
 
     fn try_execute(
         &mut self,
