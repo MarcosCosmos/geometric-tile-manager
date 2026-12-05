@@ -71,7 +71,7 @@ where
 }
 
 
-impl<'a, N> CaretQuery for Qry<'_, Caret<N>>
+impl<N> CaretQuery for Qry<'_, Caret<N>>
 where
     N: NodeKey,
     Self: ToQuery,

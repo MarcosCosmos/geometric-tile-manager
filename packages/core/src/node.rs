@@ -40,17 +40,11 @@ where
     S: Display + Debug,
 {
     pub fn is_tile(&self) -> bool {
-        match self {
-            Self::Tile(_) => true,
-            _ => false,
-        }
+        matches!(self, Self::Tile(_))
     }
 
     pub fn is_surface(&self) -> bool {
-        match self {
-            Self::Tile(_) => true,
-            _ => false,
-        }
+        matches!(self, Self::Tile(_))
     }
     
     pub fn tile(self) -> Option<T> {

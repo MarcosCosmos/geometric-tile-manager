@@ -59,17 +59,11 @@ impl<N, S> Links<N, S>
 where N: Display + Debug, S: Display + Debug
 {
     pub fn is_neighbours(&self) -> bool {
-        match self {
-            Self::Neighbours(_) => true,
-            _ => false,
-        }
+        matches!(self, Self::Neighbours(_))
     }
 
     pub fn is_sentinel(&self) -> bool {
-        match self {
-            Self::Sentinel(_) => true,
-            _ => false,
-        }
+        matches!(self, Self::Sentinel(_))
     }
 
     pub fn neighbours(self) -> Option<N> {
