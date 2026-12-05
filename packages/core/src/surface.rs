@@ -22,9 +22,7 @@ use uuid::Uuid;
 #[derive(Copy, Clone, Default, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("%{}")]
 #[repr(transparent)]
-pub struct Surface<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K)
-where
-    K: Key;
+pub struct Surface<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K);
 
 impl NodeKey for Surface {}
 

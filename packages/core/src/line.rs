@@ -30,8 +30,6 @@ use crate::LinksQuery;
 #[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("[{negative}..{positive}].{side}")]
 pub struct Line<K = Tile>
-where
-    K: Key,
 {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
     negative: K,
@@ -41,8 +39,6 @@ where
 }
 
 impl<K> Line<K>
-where
-    K: Key,
 {
     pub fn new(negative: K, positive: K, side: Cardinal) -> Self {
         Self {
@@ -54,8 +50,6 @@ where
 }
 
 impl<K> Index<Sign> for Line<K>
-where
-    K: Key,
 {
     type Output = K;
 
@@ -81,7 +75,7 @@ where
 
 impl<K> From<Caret<K>> for Line<K>
 where
-    K: Key,
+    K: Copy,
 {
     fn from(value: Caret<K>) -> Self {
         Self::new(value.node, value.node, value.side)

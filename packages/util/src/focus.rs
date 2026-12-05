@@ -1,5 +1,5 @@
 use crate::coord::Coord;
-use geotm_core::{Axis, Caret, Graph, Surface, geometry::Cardinal, prelude::*, Node};
+use geotm_core::{Axis, Caret, Graph, Node, Surface, geometry::Cardinal, prelude::*};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::ops::Deref;
@@ -31,7 +31,8 @@ impl FocusState {
 
     /// checks if the current Elm<Caret<Tile>, Caret<Surface>> still exists in the graph, and sets it to none if so
     fn prune(&mut self, graph: &Graph) {
-        self.target.take_if(|c| graph.resolve(*c.node.as_ref()).is_err());
+        self.target
+            .take_if(|c| graph.resolve(*c.node.as_ref()).is_err());
         self.cursors
             .retain(|&id, _| graph.resolve(Surface(id)).is_ok());
     }
@@ -118,26 +119,28 @@ impl Navigation for FocusNavigator<'_, '_> {
             let candidates = {
                 let prelims = match current.variants() {
                     Node::Tile(current) => {
-                        let tiles =  current.to_neighbours();
+                        let tiles = current.to_neighbours();
                         if !tiles.items().is_empty() {
                             tiles.wrap()
                         } else {
-                            current.to_surface().to_side(current.side).to_neighbours().wrap()
+                            current
+                                .to_surface()
+                                .to_side(current.side)
+                                .to_neighbours()
+                                .wrap()
                         }
-                    },
+                    }
                     Node::Surface(current) => current.to_neighbours().wrap(),
                     _ => panic!("???"),
                 };
                 match prelims.variants() {
                     Node::Surface(surfaces)
-                        if let Some(next_surface) =
-                            surfaces.into_iter().min_by_key(|node| {
-                                node.bounds()[axis].distance_to(historical_location)
-                            }) =>
+                        if let Some(next_surface) = surfaces.into_iter().min_by_key(|node| {
+                            node.bounds()[axis].distance_to(historical_location)
+                        }) =>
                     {
                         let distant = next_surface.to_side(direction).to_sentinel_links();
-                        if distant.items().is_empty()
-                        {
+                        if distant.items().is_empty() {
                             prelims.wrap()
                         } else {
                             distant.wrap()

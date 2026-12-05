@@ -21,16 +21,12 @@ use uuid::Uuid;
 #[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("[{}]")]
 #[repr(transparent)]
-pub struct Neighbours<K>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub Caret<K>)
-where
-    K: Key;
+pub struct Neighbours<K>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub Caret<K>);
 
 #[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("|{}|")]
 #[repr(transparent)]
-pub struct SentinelLinks<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub Caret<Surface<K>>)
-where
-    K: Key;
+pub struct SentinelLinks<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub Caret<Surface<K>>);
 
 pub trait LinksQuery<'a>: ToQuery {
     type Owner: Key;
@@ -40,8 +36,6 @@ pub trait LinksQuery<'a>: ToQuery {
 }
 
 impl<K> Neighbours<K>
-where
-    K: Key,
 {
     pub fn new(node: K, side: Cardinal) -> Self {
         Self(Caret { node, side })

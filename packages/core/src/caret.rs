@@ -22,8 +22,6 @@ use std::cmp::Ordering;
 #[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("{node}.{side}")]
 pub struct Caret<K>
-where
-    K: Key,
 {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub node: K,
@@ -31,8 +29,6 @@ where
 }
 
 impl<K> Caret<K>
-where
-    K: Key,
 {
     pub fn new(node: K, side: Cardinal) -> Self {
         Self { node, side }

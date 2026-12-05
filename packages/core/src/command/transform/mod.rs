@@ -19,8 +19,6 @@ use std::fmt::{Debug, Display, Formatter};
 /// todo: transforming a surface by one axis might get weird with the gap so I'll have to redesign the params?
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Key, Serialize, Deserialize, Command)]
 pub struct Transform<K, S>
-where K: Key,
-    S: Key,
 {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub target: K,
@@ -29,8 +27,6 @@ where K: Key,
 }
 
 impl<K, S> Transform<K, S>
-where K: Key,
-      S: Key,
 {
     pub fn new(target: K, shape: S) -> Self {
         Self {
@@ -41,8 +37,8 @@ where K: Key,
 }
 
 impl<K, S> Display for Transform<K, S>
-where K: Key,
-      S: Key,
+where K: Display,
+      S: Display,
 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(

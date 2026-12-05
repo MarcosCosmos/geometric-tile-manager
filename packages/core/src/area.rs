@@ -30,8 +30,6 @@ use std::ops::{Index, IndexMut};
 #[derive(Copy, Clone, Default, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("[{north_west}..{north_east}..{south_west}..{south_east}]")]
 pub struct Area<K = Tile>
-where
-    K: Key,
 {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub north_west: K,
@@ -45,7 +43,7 @@ where
 
 impl<N> From<N> for Area<N>
 where
-    N: Key,
+    N: Copy,
 {
     fn from(value: N) -> Self {
         Area {
@@ -58,8 +56,6 @@ where
 }
 
 impl<K> Area<K>
-where
-    K: Key,
 {
     pub fn new(north_west: K, north_east: K, south_west: K, south_east: K) -> Self {
         Self {
@@ -72,8 +68,6 @@ where
 }
 
 impl<K> Index<Diagonal> for Area<K>
-where
-    K: Key,
 {
     type Output = K;
 

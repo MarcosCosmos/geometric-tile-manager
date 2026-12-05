@@ -17,10 +17,6 @@ pub mod tile;
 /// Unlike other selections, it will never expand the selection line.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Key, Serialize, Deserialize, Command)]
 pub struct Add<T, D, S>
-where
-    T: Key,
-    D: Key,
-    S: Key,
 {
     #[serde(bound = "D: Serialize + DeserializeOwned")]
     pub destination: D,
@@ -32,9 +28,9 @@ where
 
 impl<T, D, S> Display for Add<T, D, S>
 where
-    T: Key,
-    D: Key,
-    S: Key,
+    T: Display,
+    D: Display,
+    S: Display,
 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(f, "AddTile({},{})", self.destination, self.shape)
@@ -42,10 +38,6 @@ where
 }
 
 impl<T, D, S> Add<T, D, S>
-where
-    T: Key,
-    D: Key,
-    S: Key,
 {
     pub fn new(destination: D, shape: S) -> Self {
         Self {

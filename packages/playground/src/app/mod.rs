@@ -2,6 +2,7 @@ use eframe::emath::{Rect, Vec2};
 use eframe::epaint::{CornerRadius, Stroke};
 use egui::epaint::RectShape;
 use egui::{Color32, Rangef, Sense, StrokeKind};
+use geotm_core::ToVariantsQuery;
 use geotm_core::command::add::Add;
 use geotm_core::command::transform::Transform;
 use geotm_core::command::transform::surface::SurfaceShape;
@@ -11,9 +12,8 @@ use geotm_core::geometry::Sign::{Negative, Positive};
 use geotm_core::geometry::{AreaBounds, AxisBounds, EAST, NORTH, WEST};
 use geotm_core::graph::Graph;
 use geotm_core::key::Nil;
-use geotm_core::ToVariantsQuery;
 use geotm_core::node::NodeQuery;
-use geotm_core::query::{BoundedQuery};
+use geotm_core::query::BoundedQuery;
 use geotm_core::surface::SentinelQuery;
 use geotm_util::focus::FocusState;
 
@@ -58,10 +58,10 @@ impl Playground {
                 }),
                 Box::new(|state| {
                     let surface = state
-                            .graph
-                            .iter()
-                            .find_map(|node| node.variants().surface())
-                            .unwrap();
+                        .graph
+                        .iter()
+                        .find_map(|node| node.variants().surface())
+                        .unwrap();
                     let surface_bounds = surface.bounds();
                     let west_side = *surface.to_side(WEST);
                     state
@@ -233,11 +233,7 @@ impl eframe::App for Playground {
                     // );
                     painter.add(shape);
                 }
-                for node in self
-                    .graph
-                    .iter()
-                    .filter_map(|node| node.variants().tile())
-                {
+                for node in self.graph.iter().filter_map(|node| node.variants().tile()) {
                     let bounds = node.bounds();
                     let shape = RectShape::new(
                         Rect::from_x_y_ranges(

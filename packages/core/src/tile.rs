@@ -20,9 +20,7 @@ use uuid::Uuid;
 #[derive(Copy, Clone, Default, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
 #[encode("#{}")]
 #[repr(transparent)]
-pub struct Tile<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K)
-where
-    K: Key;
+pub struct Tile<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K);
 
 impl NodeKey for Tile {}
 

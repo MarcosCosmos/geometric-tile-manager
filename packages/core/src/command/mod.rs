@@ -10,7 +10,7 @@ pub mod add;
 pub mod transform;
 pub mod delete;
 
-pub trait Command: Key {}
+pub trait Command {}
 
 // guides are a todo: demo first.
 // A guide for how to execute certain commands. Can be either strict or hint;
