@@ -60,7 +60,7 @@ impl Playground {
                     let surface = state
                             .graph
                             .iter()
-                            .find_map(|node| node.to_variants().surface())
+                            .find_map(|node| node.variants().surface())
                             .unwrap();
                     let surface_bounds = surface.bounds();
                     let west_side = *surface.to_side(WEST);
@@ -73,7 +73,7 @@ impl Playground {
                     let surface = state
                         .graph
                         .iter()
-                        .find_map(|node| node.to_variants().surface())
+                        .find_map(|node| node.variants().surface())
                         .unwrap();
                     let east_side = *surface.to_side(EAST).to_interior().unwrap();
 
@@ -86,7 +86,7 @@ impl Playground {
                     let surface = state
                         .graph
                         .iter()
-                        .find_map(|node| node.to_variants().surface())
+                        .find_map(|node| node.variants().surface())
                         .unwrap();
                     let east_side = *surface.to_side(EAST).to_interior().unwrap();
 
@@ -99,7 +99,7 @@ impl Playground {
                     let surface = state
                         .graph
                         .iter()
-                        .find_map(|node| node.to_variants().surface())
+                        .find_map(|node| node.variants().surface())
                         .unwrap();
                     let east_side = *surface.to_side(EAST).to_interior().unwrap();
 
@@ -112,7 +112,7 @@ impl Playground {
                     let surface = state
                         .graph
                         .iter()
-                        .find_map(|node| node.to_variants().surface())
+                        .find_map(|node| node.variants().surface())
                         .unwrap();
 
                     let north_side = *surface.to_side(NORTH).to_interior().unwrap();
@@ -126,7 +126,7 @@ impl Playground {
                     let surface = state
                         .graph
                         .iter()
-                        .find_map(|node| node.to_variants().surface())
+                        .find_map(|node| node.variants().surface())
                         .unwrap();
 
                     let north_side = *surface.to_side(NORTH).to_interior().unwrap();
@@ -139,7 +139,7 @@ impl Playground {
                     let surface = state
                         .graph
                         .iter()
-                        .find_map(|node| node.to_variants().surface())
+                        .find_map(|node| node.variants().surface())
                         .unwrap();
 
                     state
@@ -182,7 +182,7 @@ impl eframe::App for Playground {
                 for node in self
                     .graph
                     .iter()
-                    .filter_map(|node| node.to_variants().surface())
+                    .filter_map(|node| node.variants().surface())
                 {
                     let bounds = node.bounds();
                     let shape = RectShape::new(
@@ -236,7 +236,7 @@ impl eframe::App for Playground {
                 for node in self
                     .graph
                     .iter()
-                    .filter_map(|node| node.to_variants().tile())
+                    .filter_map(|node| node.variants().tile())
                 {
                     let bounds = node.bounds();
                     let shape = RectShape::new(

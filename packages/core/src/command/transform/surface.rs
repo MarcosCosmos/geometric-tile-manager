@@ -82,20 +82,17 @@ impl RawCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
 
     fn execute(&mut self, command: Transform<Surface, SurfaceShape>) -> Self::Response {
         let initial_bounds = self.bounds[command.target.as_ref()];
-        let gap = self.gaps.get_mut(command.target.as_ref()).unwrap();
-        let gap_changed = if gap != &command.shape.gap {
-            *gap = command.shape.gap;
-            true
-        } else {
-            false
-        };
+        let gap_changed = self.gaps.get_mut(command.target.as_ref()).unwrap() != &command.shape.gap;
 
         for axis in Axis::ALL {
             if gap_changed || initial_bounds[axis] != command.shape.bounds[axis] {
-                self.transform_node(command.target.0, axis, command.shape.bounds[axis], Positive);
-
+                self.transform_node(command.target.0, axis, command.shape.bounds[axis], command.shape.gap, Positive);
                 println!("{axis} intermediate: {:#?}", self);
             }
+        }
+
+        if gap_changed {
+            *self.gaps.get_mut(command.target.as_ref()).unwrap() = command.shape.gap;
         }
     }
 }

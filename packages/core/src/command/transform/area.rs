@@ -154,7 +154,7 @@ impl RawCommandExecutor<Transform<Area, AxisShape>> for Graph {
                     let old_bounds = area.bounds()[command.shape.axis];
                     let mut new_bounds = old_bounds;
                     new_bounds[!sign] = command.shape.bounds[sign] + (sign * gap);
-                    self.transform_area(part, new_bounds, sign);
+                    self.transform_area(part, new_bounds, gap, sign);
                     let area = self.to(part.area());
                     surrounding_area = *self
                         .to(surrounding_area)
@@ -165,6 +165,7 @@ impl RawCommandExecutor<Transform<Area, AxisShape>> for Graph {
         self.transform_area(
             &self.to(command.target).to_segmented(command.shape.axis),
             command.shape.bounds,
+            gap,
             Positive,
         );
         for sign in Sign::ALL {

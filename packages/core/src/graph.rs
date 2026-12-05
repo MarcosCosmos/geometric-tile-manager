@@ -13,7 +13,7 @@ use crate::node::{Node, NodeKey};
 use crate::query::{BoundedQuery, GroupInformation, Qry, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{GroupQuery, InteriorQuery, QueryResolver, ToVariantsQuery, NodeQuery};
+use crate::{GroupQuery, InteriorQuery, QueryResolver, ToVariantsQuery, NodeQuery, ToEnumQuery};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
@@ -148,10 +148,11 @@ impl Graph {
         node_id: Uuid,
         axis: Axis,
         new_bounds: AxisBounds,
+        new_gap: i32,
         packing_tiebreaker: Sign,
     ) {
         self.bounds.get_mut(&node_id).unwrap()[axis] = new_bounds;
-        if let Node::Surface(surface) = self.resolve(node_id).unwrap().to_variants()
+        if let Some(surface) = self.to(node_id).variants().surface()
             && let Some(interior) = surface.to_interior()
         {
             let segments = interior.to_segmented(axis);
@@ -161,7 +162,7 @@ impl Graph {
                 segments,
                 interior.to_lines(axis).collect::<Vec<_>>()
             );
-            self.transform_area(&segments, new_bounds, packing_tiebreaker);
+            self.transform_area(&segments, new_bounds, new_gap, packing_tiebreaker);
         }
     }
 
@@ -169,18 +170,19 @@ impl Graph {
         &self,
         container: &SegmentedArea,
         new_bounds: AxisBounds,
+        new_gap: i32,
         packing_tiebreaker: Sign,
     ) -> Vec<AxisBounds> {
         // todo: move this into a query maybe?
         if container.segments.len() == 1 {
             return vec![new_bounds];
         }
-
+        let old_gap = self.gaps[self.to(container.segments[0]).to_surface().as_ref()];
         let old_container_bounds = self.to(container.area()).bounds()[container.axis];
-        let gap = self.gaps[self.to(container.segments[0]).to_surface().as_ref()];
-        let gap_tax = gap * (container.segments.len() as i32 - 1);
-        let old_container_size = i32::max(0, old_container_bounds.extent() - gap_tax);
-        let new_container_size = i32::max(0, new_bounds.extent() - gap_tax);
+        let old_gap_tax =  old_gap * (container.segments.len() as i32 - 1);
+        let new_gap_tax = new_gap * (container.segments.len() as i32 - 1);
+        let old_container_size = i32::max(0, old_container_bounds.extent() - old_gap_tax);
+        let new_container_size = i32::max(0, new_bounds.extent() - new_gap_tax);
         let (mut result, repairs): (Vec<AxisBounds>, Vec<AxisBounds>) = container
             .segments
             .iter()
@@ -240,15 +242,16 @@ impl Graph {
             let size = segment_bounds.extent();
             segment_bounds[Negative] = next_origin;
             segment_bounds[Positive] = next_origin + size;
-            next_origin = next_origin + size + gap;
+            next_origin = next_origin + size + new_gap;
         }
 
-        for (segment_bounds, repair) in result.iter_mut().zip(repairs) {
+        for (segment_bounds, repair) in result.iter_mut().zip(repairs.iter()) {
             segment_bounds[Negative] += repair[Negative];
             segment_bounds[Positive] += repair[Positive];
         }
-        // println!("{gap}, {gap_tax}, {}, {old_container_bounds}, {new_container_size}, {:#?}", container.segments.len(), result);
+        println!("{new_gap}, {new_gap_tax}, {}, {old_container_bounds}, {new_container_size}, {:#?}", container.segments.len(), result);
 
+        debug_assert_eq!(result.iter().last().unwrap()[Positive], new_bounds[Positive]);
         result
     }
 
@@ -256,15 +259,16 @@ impl Graph {
         &mut self,
         container: &SegmentedArea,
         intended_bounds: AxisBounds,
+        old_gap: i32,
         packing_tiebreaker: Sign,
     ) {
         if let Some(tile) = self.to(container.area()).to_singular() {
-            self.transform_node(tile.0, container.axis, intended_bounds, packing_tiebreaker);
+            self.transform_node(tile.0, container.axis, intended_bounds, old_gap, packing_tiebreaker);
             return;
         }
 
         let new_segment_bounds =
-            self.compute_new_bounds(container, intended_bounds, packing_tiebreaker);
+            self.compute_new_bounds(container, intended_bounds, old_gap, packing_tiebreaker);
 
         for (segment, segment_bounds) in container.segments.iter().zip(new_segment_bounds) {
             for cross_segment in self
@@ -274,7 +278,7 @@ impl Graph {
                 .collect::<Vec<_>>()
             {
                 let subcontainer = self.to(cross_segment).to_segmented(container.axis);
-                self.transform_area(&subcontainer, segment_bounds, packing_tiebreaker);
+                self.transform_area(&subcontainer, segment_bounds, old_gap, packing_tiebreaker);
             }
         }
     }

@@ -5,7 +5,7 @@ use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
 use crate::key::{Key};
-use crate::mix::ToEnumQuery;
+use crate::wrap::ToEnumQuery;
 use crate::query::{BoundedQuery, Qry, Query, ToQuery};
 use crate::resolve::QueryResolver;
 use crate::surface::{InteriorQuery, Surface};
@@ -138,7 +138,7 @@ impl InteriorQuery for Qry<'_, Node> {
 impl ToVariantsQuery for Qry<'_, Node> {
     type Variants = Node<Self::Query<Tile>, Self::Query<Surface>>;
 
-    fn to_variants(self) -> Self::Variants {
+    fn variants(self) -> Self::Variants {
         match *self {
             Node::Tile(tile) => Node::Tile(self.to(tile)),
             Node::Surface(surface) => Node::Surface(self.to(surface))
@@ -150,7 +150,7 @@ impl ToVariantsQuery for Qry<'_, Node> {
 impl ToVariantsQuery for Qry<'_, Caret<Node>> {
     type Variants = Node<Self::Query<Caret<Tile>>, Self::Query<Caret<Surface>>>;
 
-    fn to_variants(self) -> Self::Variants {
+    fn variants(self) -> Self::Variants {
         match self.node {
             Node::Tile(tile) => Node::Tile(self.to(Caret::new(tile, self.side))),
 
@@ -166,12 +166,22 @@ pub struct NodeNotFound;
 
 impl ToEnumQuery for Qry<'_, Uuid> {
     type Enum = Node;
-    fn to_enum(self) -> Self::Query<Self::Enum> {
-        self.to(if self.graph.containing_surfaces.contains_key(self.deref()) {
-            Node::Tile(Tile(*self))
+    fn wrap(self) -> Self::Query<Self::Enum> {
+        match self.variants() {
+            Node::Tile(tile) => self.to((*tile).into()),
+            Node::Surface(surface) => self.to((*surface).into()),
+        }
+    }
+}
+
+impl ToVariantsQuery for Qry<'_, Uuid> {
+    type Variants = Node<Self::Query<Tile>, Self::Query<Surface>>;
+    fn variants(self) -> Self::Variants {
+        if self.graph.containing_surfaces.contains_key(self.deref()) {
+            Node::Tile(self.to(Tile(*self)))
         } else {
-            Node::Surface(Surface(*self))
-        })
+            Node::Surface(self.to(Surface(*self)))
+        }
     }
 }
 
@@ -186,7 +196,7 @@ impl QueryResolver<Uuid> for Graph {
         if !self.bounds.contains_key(&key) {
             Err(NodeNotFound).with_context(|_| KeyedSnafu { key })?
         } else {
-            Ok(self.to(key).to_enum())
+            Ok(self.to(key).wrap())
         }
     }
 }

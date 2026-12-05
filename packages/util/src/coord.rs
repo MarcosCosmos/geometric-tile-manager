@@ -66,7 +66,7 @@ impl QueryResolver<Coord> for Graph {
         self.iter()
             .map(|node| (node, dist(key, node.bounds())))
             .min_by(|(a, dist_a), (b, dist_b)| {
-                match ((a.to_variants(), dist_a), (b.to_variants(), dist_b)) {
+                match ((a.variants(), dist_a), (b.variants(), dist_b)) {
                     ((Node::Surface(_), 0f32), (Node::Tile(_), _))
                         if b.to_surface().as_ref() == a.as_ref() =>
                     {

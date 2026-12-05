@@ -4,7 +4,7 @@ use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKind
 use crate::graph::Graph;
 use crate::key::{Key};
 use crate::line::Line;
-use crate::mix::ToEnumQuery;
+use crate::wrap::ToEnumQuery;
 use crate::node::{Node, NodeKey, NodeNotFound};
 use crate::prelude::GroupableQuery;
 use crate::query::{Qry, StandardizableQuery, ToQuery};
@@ -54,7 +54,7 @@ impl ToEnumQuery for Qry<'_, Surface>
 {
     type Enum = Node;
 
-    fn to_enum(self) -> Self::Query<Node> {
+    fn wrap(self) -> Self::Query<Node> {
         self.to((*self).into())
     }
 }
@@ -63,7 +63,7 @@ impl ToEnumQuery for Qry<'_, Caret<Tile>>
 {
     type Enum = Caret<Node>;
 
-    fn to_enum(self) -> Self::Query<Caret<Node>> {
+    fn wrap(self) -> Self::Query<Caret<Node>> {
         self.to(Caret::new(self.node.into(), self.side))
     }
 }

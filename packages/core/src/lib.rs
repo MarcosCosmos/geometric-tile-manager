@@ -1,7 +1,7 @@
 pub mod area;
 pub mod caret;
 pub mod command;
-pub mod mix;
+pub mod wrap;
 pub mod error;
 pub mod geometry;
 pub mod graph;

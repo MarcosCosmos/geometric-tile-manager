@@ -56,7 +56,7 @@ impl ToEnumQuery for Qry<'_, Tile>
 {
     type Enum = Node;
 
-    fn to_enum(self) -> Self::Query<Self::Enum> {
+    fn wrap(self) -> Self::Query<Self::Enum> {
         self.to((*self).into())
     }
 }
@@ -65,7 +65,7 @@ impl ToEnumQuery for Qry<'_, Caret<Surface>>
 {
     type Enum = Caret<Node>;
 
-    fn to_enum(self) -> Self::Query<Self::Enum> {
+    fn wrap(self) -> Self::Query<Self::Enum> {
         self.to(Caret::new(self.node.into(), self.side))
     }
 }

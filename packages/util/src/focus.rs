@@ -106,7 +106,7 @@ impl Navigation for FocusNavigator<'_, '_> {
     fn peek(&self, direction: Cardinal) -> Option<Caret<Node>> {
         let current = self.context.to(**self);
 
-        if let Node::Tile(current) = current.to_variants()
+        if let Node::Tile(current) = current.variants()
             && direction.axis != current.side.axis
             && let Some(result) = current.peek(direction.sign)
         {
@@ -116,19 +116,19 @@ impl Navigation for FocusNavigator<'_, '_> {
             let axis = direction.axis;
             let historical_location = cursor.coord[axis];
             let candidates = {
-                let prelims = match current.to_variants() {
+                let prelims = match current.variants() {
                     Node::Tile(current) => {
                         let tiles =  current.to_neighbours();
                         if !tiles.items().is_empty() {
-                            tiles.to_enum()
+                            tiles.wrap()
                         } else {
-                            current.to_surface().to_side(current.side).to_neighbours().to_enum()
+                            current.to_surface().to_side(current.side).to_neighbours().wrap()
                         }
                     },
-                    Node::Surface(current) => current.to_neighbours().to_enum(),
+                    Node::Surface(current) => current.to_neighbours().wrap(),
                     _ => panic!("???"),
                 };
-                match prelims.to_variants() {
+                match prelims.variants() {
                     Node::Surface(surfaces)
                         if let Some(next_surface) =
                             surfaces.into_iter().min_by_key(|node| {
@@ -138,12 +138,12 @@ impl Navigation for FocusNavigator<'_, '_> {
                         let distant = next_surface.to_side(direction).to_sentinel_links();
                         if distant.items().is_empty()
                         {
-                            prelims.to_enum()
+                            prelims.wrap()
                         } else {
-                            distant.to_enum()
+                            distant.wrap()
                         }
                     }
-                    _ => prelims.to_enum(),
+                    _ => prelims.wrap(),
                 }
             };
             candidates

@@ -8,6 +8,7 @@ use std::error::Error;
 
 pub mod add;
 pub mod transform;
+pub mod delete;
 
 pub trait Command: Key {}
 
