@@ -38,10 +38,7 @@ pub trait CaretQuery: ToQuery {
     fn to_neighbours(self) -> Self::Query<Self::Neighbours>;
 }
 
-pub trait CaretNavigationMut<N>: NavigationMut
-where
-    N: Copy,
-{
+pub trait CaretNavigationMut<N> {
     fn set_node(&mut self, node: N);
 
     fn set_side(&mut self, side: Cardinal);
@@ -118,9 +115,7 @@ where
         key: Caret<N>,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Caret<N>, Self::ErrorDetail>> {
         Ok(self.to(Caret::new(
-            *self
-                .try_to(key.node)
-                .with_context(|_| KeyedSnafu { key })?,
+            *self.try_to(key.node).with_context(|_| KeyedSnafu { key })?,
             key.side,
         )))
     }

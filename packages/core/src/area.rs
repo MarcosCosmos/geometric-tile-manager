@@ -116,13 +116,11 @@ where
     }
 }
 
-pub trait AreaQuery: ToQuery + SidedQuery {
+pub trait AreaQuery: ToQuery {
     type SegmentIter: Iterator<Item = Self::Query<Area>>;
     fn to_corner(self, corner: Diagonal) -> Self::Query<Tile>;
 
-    fn to_segmented(self, axis: Axis) -> SegmentedArea {
-        SegmentedArea::new(self.to_segments(axis).map(|qry| *qry).collect(), axis)
-    }
+    fn to_segmented(self, axis: Axis) -> SegmentedArea;
 
     fn to_segments(self, axis: Axis) -> Self::SegmentIter;
     /// Constrain an area by updating one of its sides with a line.
@@ -195,6 +193,10 @@ impl AreaQuery for Qry<'_, Area> {
 
     fn to_corner(self, corner: Diagonal) -> Self::Query<Tile> {
         self.to(self[corner])
+    }
+
+    fn to_segmented(self, axis: Axis) -> SegmentedArea {
+        SegmentedArea::new(self.to_segments(axis).map(|qry| *qry).collect(), axis)
     }
 
     fn to_segments(self, axis: Axis) -> Self::SegmentIter {

@@ -92,7 +92,7 @@ impl TryToQuery<Coord> for Graph {
 
 impl<K> ClosestSideExt for Qry<'_, K>
 where
-    Self: SidedQuery,
+    Self: SidedQuery + Copy,
     Self::Query<Self::Side>: BoundedQuery<LineBounds>,
 {
     fn to_closest_side(self, target: Coord) -> Self::Query<Self::Side> {

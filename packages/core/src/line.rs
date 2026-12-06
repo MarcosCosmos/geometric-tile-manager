@@ -75,9 +75,7 @@ where
     }
 }
 
-pub trait LineQuery:
-    ToQuery + Query<Line> + BoundedQuery<LineBounds> + IterableQuery + Navigation<Direction = Sign>
-{
+pub trait LineQuery: ToQuery + Sized + IterableQuery {
     fn to_end(self, sign: Sign) -> Self::Query<Caret<Tile>>;
 
     /// Opposable as in is facing towards an opposing line.
@@ -98,7 +96,7 @@ pub trait LineQuery:
         F: FnOnce(NavIter<Self>) -> Option<Self>;
 }
 
-pub trait LineNavigationMut: NavigationMut + Query<Line> {
+pub trait LineNavigationMut {
     fn set_side(&mut self, side: Cardinal);
     fn set_nodes(&mut self, negative: Uuid, positive: Uuid);
 }

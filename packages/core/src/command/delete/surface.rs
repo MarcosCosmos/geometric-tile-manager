@@ -1,3 +1,4 @@
+use crate::command::RawCommandExecutor;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::query::{Qry, TryToQuery};
 use crate::{Cardinal, Caret, CaretQuery, Graph, SidedQuery, Surface, Tile, ToQuery};
@@ -6,7 +7,6 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::fmt::Debug;
-use crate::command::RawCommandExecutor;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("DeleteSurface({})")]
@@ -31,15 +31,23 @@ impl RawCommandExecutor<DeleteSurface> for Graph {
 
     fn execute(&mut self, command: DeleteSurface) -> Self::Outcome {
         for dir in Cardinal::ALL {
-            let neighbours: Vec<_> = self.to(command.0).to_side(dir).to_neighbours().into_iter().map(|qry|*qry).collect();
+            let neighbours: Vec<_> = self
+                .to(command.0)
+                .to_side(dir)
+                .to_neighbours()
+                .into_iter()
+                .map(|qry| *qry)
+                .collect();
             for neighbour in neighbours {
                 self.disconnect(Caret::new(command.0, dir), Caret::new(neighbour, !dir))
             }
         }
         self.surface_neighbourhoods.remove(command.0.as_ref());
-        let orphan_tiles = self.containing_surfaces.extract_if(|_, surface| surface == command.0.as_ref()).map(|(tile, _)| tile);
+        let orphan_tiles = self
+            .containing_surfaces
+            .extract_if(|_, surface| surface == command.0.as_ref())
+            .map(|(tile, _)| tile);
         for tile in orphan_tiles {
-
             self.tile_neighbourhoods.remove(&tile);
             self.bounds.remove(&tile);
         }

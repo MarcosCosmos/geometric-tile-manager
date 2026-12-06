@@ -35,7 +35,7 @@ pub trait GapBoundedQuery<B> {
 
 impl<'a, K> GapBoundedQuery<AxisBounds> for Qry<'a, K>
 where
-    Self: BoundedQuery<LineBounds> + ToQuery<Graph = &'a Graph> + InteriorQuery,
+    Self: Copy + BoundedQuery<LineBounds> + ToQuery<Graph = &'a Graph> + InteriorQuery,
 {
     fn gapped_bounds(&self) -> AxisBounds {
         let mut result = self.bounds().axis_bounds;

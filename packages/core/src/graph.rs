@@ -365,7 +365,10 @@ impl Graph {
             .flat_map(|&remove| self.to(remove).into_iter().map(|qry| *qry))
             .collect();
 
-        let replacements = replacement.iter().flat_map(|&replacement|self.to(replacement).into_iter().map(|c| *c)).collect::<Vec<_>>();
+        let replacements = replacement
+            .iter()
+            .flat_map(|&replacement| self.to(replacement).into_iter().map(|c| *c))
+            .collect::<Vec<_>>();
 
         for &target_caret in &targets {
             let target_bounds = self.to(target_caret).bounds().axis_bounds;
@@ -420,7 +423,7 @@ impl Graph {
             let sentinel = *sentinel;
 
             for target_caret in &targets {
-                self.unlink_sentinel(sentinel, target_caret.node);
+                self.disconnect_sentinel(sentinel, target_caret.node);
             }
             for target_caret in targets {
                 self.link_sentinel(sentinel, target_caret.node);
@@ -436,7 +439,7 @@ impl Graph {
         }
     }
 
-    pub(crate) fn unlink_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
+    pub(crate) fn disconnect_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
         self.neighbours_mut(SentinelLinks(sentinel))
             .retain(|id| id != target.as_ref());
     }

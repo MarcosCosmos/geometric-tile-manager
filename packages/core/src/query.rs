@@ -6,14 +6,14 @@ use crate::error::KeyedError;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut};
 
-pub trait Query<K>: Deref<Target = K> + Copy
+pub trait Query<K>: Deref<Target = K> + Sized + Copy
 where
     K: Copy,
 {
 }
 
 // todo: add serialisation requirement to output the results once other testing has started.
-pub trait ToQuery: Copy {
+pub trait ToQuery {
     type Graph;
     type Query<K>: Query<K>
     where
@@ -121,10 +121,7 @@ impl<K> DerefMut for Qry<'_, K> {
     }
 }
 
-impl<'a, K> ToQuery for Qry<'a, K>
-where
-    K: Copy,
-{
+impl<'a, K> ToQuery for Qry<'a, K> {
     type Graph = &'a Graph;
     type Query<Q>
         = Qry<'a, Q>

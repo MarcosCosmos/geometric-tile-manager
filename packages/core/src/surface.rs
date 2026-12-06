@@ -66,14 +66,14 @@ impl ToEnumQuery for Qry<'_, Caret<Surface>> {
     }
 }
 
-pub trait SentinelQuery: CaretQuery + Query<Caret<Surface>> {
+pub trait SentinelQuery: ToQuery {
     /// If and only if this is a non-empty surface return the area,
     /// made up of tile corners, that encloses all of the interior tiles
     fn to_interior(self) -> Option<Self::Query<Line>>;
     fn to_sentinel_links(self) -> Self::Query<SentinelLinks>;
 }
 
-pub trait SurfaceQuery: SidedQuery + Query<Surface> {
+pub trait SurfaceQuery: ToQuery {
     /// If and only if this is a non-empty surface return the area,
     /// made up of tile corners, that encloses all of the interior tiles
     fn to_interior(self) -> Option<Self::Query<Area>>;
