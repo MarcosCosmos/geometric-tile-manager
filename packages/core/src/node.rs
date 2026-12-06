@@ -3,8 +3,8 @@ use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
+use crate::query::TryToQuery;
 use crate::query::{BoundedQuery, Qry, SidedQuery, ToQuery};
-use crate::resolve::QueryResolver;
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
 use crate::wrap::ToEnumQuery;
@@ -21,12 +21,10 @@ pub trait NodeKey: Copy + AsRef<Uuid> + Into<Uuid> + Eq + Display + Debug + 'sta
 #[derive(Copy, Clone, Eq, Debug, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
 #[fmt("?{}")]
 #[non_exhaustive]
-pub enum Node<T=Tile, S=Surface>
-{
+pub enum Node<T = Tile, S = Surface> {
     Tile(T),
     Surface(S),
 }
-
 
 impl NodeKey for Node {}
 
@@ -42,9 +40,9 @@ where
     pub fn is_surface(&self) -> bool {
         matches!(self, Self::Tile(_))
     }
-    
+
     pub fn tile(self) -> Option<T> {
-        match self { 
+        match self {
             Self::Tile(tile) => Some(tile),
             Self::Surface(_) => None,
         }
@@ -107,7 +105,7 @@ where
 
 impl<N> SidedQuery for Qry<'_, N>
 where
-    N: NodeKey
+    N: NodeKey,
 {
     type Side = Caret<N>;
 
@@ -125,8 +123,7 @@ impl InteriorQuery for Qry<'_, Node> {
     }
 }
 
-impl InteriorQuery for Qry<'_, Caret<Node>>
-{
+impl InteriorQuery for Qry<'_, Caret<Node>> {
     fn to_surface(self) -> Self::Query<Surface> {
         self.to_node().to_surface()
     }
@@ -138,11 +135,10 @@ impl ToVariantsQuery for Qry<'_, Node> {
     fn variants(self) -> Self::Variants {
         match *self {
             Node::Tile(tile) => Node::Tile(self.to(tile)),
-            Node::Surface(surface) => Node::Surface(self.to(surface))
+            Node::Surface(surface) => Node::Surface(self.to(surface)),
         }
     }
 }
-
 
 impl ToVariantsQuery for Qry<'_, Caret<Node>> {
     type Variants = Node<Self::Query<Caret<Tile>>, Self::Query<Caret<Surface>>>;
@@ -151,7 +147,7 @@ impl ToVariantsQuery for Qry<'_, Caret<Node>> {
         match self.node {
             Node::Tile(tile) => Node::Tile(self.to(Caret::new(tile, self.side))),
 
-            Node::Surface(surface) => Node::Surface(self.to(Caret::new(surface, self.side)))
+            Node::Surface(surface) => Node::Surface(self.to(Caret::new(surface, self.side))),
         }
     }
 }
@@ -182,11 +178,11 @@ impl ToVariantsQuery for Qry<'_, Uuid> {
     }
 }
 
-impl QueryResolver<Uuid> for Graph {
+impl TryToQuery<Uuid> for Graph {
     type OutKey = Node;
     type ErrorDetail = NodeNotFound;
 
-    fn resolve(
+    fn try_to(
         &self,
         key: Uuid,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Uuid, Self::ErrorDetail>> {

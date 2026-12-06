@@ -1,8 +1,11 @@
 use crate::graph::Graph;
+use std::error::Error;
 
 use crate::Cardinal;
+use crate::error::KeyedError;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut};
+
 pub trait Query<K>: Deref<Target = K> + Copy
 where
     K: Copy,
@@ -12,8 +15,12 @@ where
 // todo: add serialisation requirement to output the results once other testing has started.
 pub trait ToQuery: Copy {
     type Graph;
-    type Query<K>: Query<K> where K: Copy;
-    fn to<K>(self, key: K) -> Self::Query<K> where K: Copy;
+    type Query<K>: Query<K>
+    where
+        K: Copy;
+    fn to<K>(self, key: K) -> Self::Query<K>
+    where
+        K: Copy;
     fn graph(&self) -> Self::Graph;
 }
 
@@ -21,7 +28,7 @@ pub trait ToQuery: Copy {
 /// Implementation details for normalization and validation to ensure that keys are safe to query.
 /// Warning: these methods may panic for outer keys e.g. Caret<Tile> whose inner keys are invalid.
 /// In general, this trait only normalizes or validates the key against requirements specific to the outermost type.
-/// [`QueryResolver`]s are the correct way to process untrusted keys, as they responsible for composing whole key standardization.
+/// [`TryToQuery::try_to`]s are the correct way to process untrusted keys, as they responsible for composing whole key standardization.
 pub trait StandardizableQuery: Sized {
     type Error;
     fn to_normalized(self) -> Self {
@@ -74,8 +81,7 @@ pub trait GroupableQuery: ToQuery {
 ///   - Note: in principle, `Query<K>` should also mirror all `(Try)From/Into` traits of K that exist, mainly for convenience. A query_impl macro is provided for this, but it is not a procedural macro (yet).
 /// - `GraphQuery` implements Deref<K> and DerefMut, rather than exposing the key directly, so that it acts more like a smart `K` and there is less
 #[derive(Copy, Clone)]
-pub struct Qry<'a, K>
-{
+pub struct Qry<'a, K> {
     pub graph: &'a Graph,
     key: K,
 }
@@ -92,8 +98,7 @@ where
     }
 }
 
-impl<'a, K> Qry<'a, K>
-{
+impl<'a, K> Qry<'a, K> {
     pub fn new(context: &'a Graph, key: K) -> Self {
         Self {
             graph: context,
@@ -102,8 +107,7 @@ impl<'a, K> Qry<'a, K>
     }
 }
 
-impl<K> Deref for Qry<'_, K>
-{
+impl<K> Deref for Qry<'_, K> {
     type Target = K;
 
     fn deref(&self) -> &Self::Target {
@@ -111,21 +115,25 @@ impl<K> Deref for Qry<'_, K>
     }
 }
 
-impl<K> DerefMut for Qry<'_, K>
-{
+impl<K> DerefMut for Qry<'_, K> {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.key
     }
 }
 
 impl<'a, K> ToQuery for Qry<'a, K>
-where K: Copy
+where
+    K: Copy,
 {
     type Graph = &'a Graph;
     type Query<Q>
-        = Qry<'a, Q> where Q: Copy;
+        = Qry<'a, Q>
+    where
+        Q: Copy;
 
-    fn to<Q>(self, key: Q) -> Qry<'a, Q> where Q: Copy
+    fn to<Q>(self, key: Q) -> Qry<'a, Q>
+    where
+        Q: Copy,
     {
         self.graph.to(key)
     }
@@ -156,3 +164,21 @@ where
 }
 
 impl<K> Eq for Qry<'_, K> where K: PartialEq {}
+
+pub trait TryToQuery<K>
+where
+    K: Display + Debug,
+{
+    type OutKey: Copy;
+    type ErrorDetail: Error + 'static;
+
+    /// A safe method for creating a Query: unlike direct instantiation this method validates that the key is correct and resolves it into some potentially more primitive/canonical Query.
+    /// In general, this method should be preferred for all user inputs, and direct instantiation should only be used with data that has already been through validation.
+    /// None of the core crate's methods are guaranteed to panic otherwise fail gracefully if called from a manually constructed Query.
+    /// Note: for now this specifically allows arbitrary contexts to resolve into an inner query contextualised by the actual graph.
+    /// That's because this trait is mostly for creating alias keys that
+    /// Examples of how this can be used include:
+    /// - e.g. assigning tags/names to node ids (without storing that in the core graph)
+    /// - grid snapping, by creating a command/key that resolves to look internally for a nearby line and outputs that instead.
+    fn try_to(&self, key: K) -> Result<Qry<'_, Self::OutKey>, KeyedError<K, Self::ErrorDetail>>;
+}

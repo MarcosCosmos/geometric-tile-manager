@@ -5,11 +5,10 @@ use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::graph::Graph;
 use crate::navigation::{IterableQuery, NavIter, Navigation, NavigationMut, RangeIter};
 use crate::query::SidedQuery;
+use crate::query::TryToQuery;
 use crate::query::{
-    BoundedQuery, GroupInformation, GroupQuery, Qry, Query,
-    StandardizableQuery, ToQuery,
+    BoundedQuery, GroupInformation, GroupQuery, Qry, Query, StandardizableQuery, ToQuery,
 };
-use crate::resolve::QueryResolver;
 
 use crate::command::transform::area::GapBoundedQuery;
 use crate::surface::{InteriorQuery, Surface};
@@ -29,17 +28,15 @@ use uuid::Uuid;
 // This line may or may not be fully "connected" (without cutting through the interior of any tiles)
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("[{negative}..{positive}].{side}")]
-pub struct Line<K = Tile>
-{
+pub struct Line<K = Tile> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
-    negative: K,
+    pub negative: K,
     #[serde(bound = "K: Serialize + DeserializeOwned")]
-    positive: K,
+    pub positive: K,
     pub side: Cardinal,
 }
 
-impl<K> Line<K>
-{
+impl<K> Line<K> {
     pub fn new(negative: K, positive: K, side: Cardinal) -> Self {
         Self {
             negative,
@@ -49,8 +46,7 @@ impl<K> Line<K>
     }
 }
 
-impl<K> Index<Sign> for Line<K>
-{
+impl<K> Index<Sign> for Line<K> {
     type Output = K;
 
     fn index(&self, index: Sign) -> &Self::Output {
@@ -61,8 +57,7 @@ impl<K> Index<Sign> for Line<K>
     }
 }
 
-impl<N> IndexMut<Sign> for Line<N>
-{
+impl<N> IndexMut<Sign> for Line<N> {
     fn index_mut(&mut self, index: Sign) -> &mut Self::Output {
         match index {
             Negative => &mut self.negative,
@@ -307,7 +302,6 @@ where
     }
 }
 
-
 /// For `Line` queries, navigation is among 'siblings' occupying the same row/column area:
 /// - A group of 'sibling' lines must all be parallel, with the same axis bounds, and there must be perpendiclar lines at those bounds consisting entirely of collinear carets.
 impl Navigation for Qry<'_, Line> {
@@ -390,20 +384,20 @@ impl<'a> IntoIterator for Qry<'a, Line> {
     }
 }
 
-impl QueryResolver<Line> for Graph {
-    type OutKey = Line<<Self as QueryResolver<Tile>>::OutKey>;
+impl TryToQuery<Line> for Graph {
+    type OutKey = Line<<Self as TryToQuery<Tile>>::OutKey>;
 
-    type ErrorDetail = QueryError<Tile, <Self as QueryResolver<Tile>>::ErrorDetail, LineError>;
+    type ErrorDetail = QueryError<Tile, <Self as TryToQuery<Tile>>::ErrorDetail, LineError>;
 
-    fn resolve(
+    fn try_to(
         &self,
         key: Line,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Line, Self::ErrorDetail>> {
         (|| {
             Ok(self
                 .to(Line::new(
-                    *self.resolve(key[Negative])?,
-                    *self.resolve(key[Positive])?,
+                    *self.try_to(key[Negative])?,
+                    *self.try_to(key[Positive])?,
                     key.side,
                 ))
                 .to_normalized()

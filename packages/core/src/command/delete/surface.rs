@@ -1,27 +1,26 @@
-use std::fmt::Debug;
-use serde::{Deserialize, Serialize};
-use serde::de::DeserializeOwned;
-use snafu::ResultExt;
-use geotm_macros::Shorthand;
-use crate::{Graph, QueryResolver, Surface, ToQuery};
 use crate::error::{KeyedError, KeyedSnafu};
-use crate::query::Qry;
+use crate::query::{Qry, TryToQuery};
+use crate::{Graph, Surface, ToQuery};
+use geotm_macros::Shorthand;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use snafu::ResultExt;
+use std::fmt::Debug;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("DeleteSurface({target})")]
-pub struct DeleteSurface<T=Surface>
-{
-    #[serde(bound = "T: Serialize + DeserializeOwned")]
-    pub target: T,
-}
+#[fmt("DeleteSurface({})")]
+pub struct DeleteSurface<T = Surface>(#[serde(bound = "T: Serialize + DeserializeOwned")] pub T);
 
-impl QueryResolver<DeleteSurface> for Graph {
+impl TryToQuery<DeleteSurface> for Graph {
     type OutKey = DeleteSurface;
-    type ErrorDetail = KeyedError<Surface, <Self as QueryResolver<Surface>>::ErrorDetail>;
+    type ErrorDetail = KeyedError<Surface, <Self as TryToQuery<Surface>>::ErrorDetail>;
 
-    fn resolve(&self, key: DeleteSurface) -> Result<Qry<'_, Self::OutKey>, KeyedError<DeleteSurface, Self::ErrorDetail>> {
-        self.resolve(key.target).with_context(|_| KeyedSnafu { key })?;
-        Ok(self.to(key))
+    fn try_to(
+        &self,
+        key: DeleteSurface,
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<DeleteSurface, Self::ErrorDetail>> {
+        Ok(self.to(DeleteSurface(
+            *self.try_to(key.0).with_context(|_| KeyedSnafu { key })?,
+        )))
     }
 }
-

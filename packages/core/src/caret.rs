@@ -1,12 +1,11 @@
 use crate::error::{KeyedError, KeyedSnafu};
-use crate::geometry::{AxisBounds, Cardinal, LineBounds, Sign};
+use crate::geometry::{Cardinal, LineBounds, Sign};
 use crate::graph::Graph;
 use crate::links::Neighbours;
 use crate::node::NodeKey;
+use crate::query::TryToQuery;
 use crate::query::{BoundedQuery, Qry, SidedQuery, ToQuery};
-use crate::resolve::QueryResolver;
 
-use crate::command::transform::area::GapBoundedQuery;
 use crate::navigation::{Navigation, NavigationMut};
 use crate::tile::Tile;
 use geotm_macros::Shorthand;
@@ -19,15 +18,13 @@ use std::cmp::Ordering;
 /// they provide the step function for navigating along the gutter of carets parallel to them.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("{node}.{side}")]
-pub struct Caret<K>
-{
+pub struct Caret<K> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub node: K,
     pub side: Cardinal,
 }
 
-impl<K> Caret<K>
-{
+impl<K> Caret<K> {
     pub fn new(node: K, side: Cardinal) -> Self {
         Self { node, side }
     }
@@ -64,7 +61,6 @@ where
     }
 }
 
-
 impl<N> CaretQuery for Qry<'_, Caret<N>>
 where
     N: Copy,
@@ -82,18 +78,9 @@ where
     }
 }
 
-impl<'a, N> Ord for Qry<'a, Caret<N>>
-where
-    Self: GapBoundedQuery<AxisBounds> + Eq + PartialOrd,
-{
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.gapped_bounds().cmp(&other.gapped_bounds())
-    }
-}
-
 impl<N> PartialOrd for Qry<'_, Caret<N>>
 where
-    Self: GapBoundedQuery<AxisBounds> + Eq,
+    Self: Ord,
 {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))
@@ -118,21 +105,21 @@ impl Navigation for Qry<'_, Caret<Tile>> {
     }
 }
 
-impl<N> QueryResolver<Caret<N>> for Graph
+impl<N> TryToQuery<Caret<N>> for Graph
 where
-    Self: QueryResolver<N, OutKey = N>,
+    Self: TryToQuery<N, OutKey = N>,
     N: NodeKey,
 {
     type OutKey = Caret<N>;
-    type ErrorDetail = KeyedError<N, <Self as QueryResolver<N>>::ErrorDetail>;
+    type ErrorDetail = KeyedError<N, <Self as TryToQuery<N>>::ErrorDetail>;
 
-    fn resolve(
+    fn try_to(
         &self,
         key: Caret<N>,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Caret<N>, Self::ErrorDetail>> {
         Ok(self.to(Caret::new(
             *self
-                .resolve(key.node)
+                .try_to(key.node)
                 .with_context(|_| KeyedSnafu { key })?,
             key.side,
         )))

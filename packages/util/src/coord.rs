@@ -2,8 +2,8 @@ use geotm_core::error::{KeyedError, KeyedSnafu};
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
 use geotm_core::node::{Node, NodeNotFound};
-use geotm_core::query::{BoundedQuery, Qry, SidedQuery};
-use geotm_core::{Graph, InteriorQuery, LineBounds, QueryResolver, ToQuery, ToVariantsQuery};
+use geotm_core::query::{BoundedQuery, Qry, SidedQuery, TryToQuery};
+use geotm_core::{Graph, InteriorQuery, LineBounds, ToQuery, ToVariantsQuery};
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::cmp::Ordering;
@@ -56,14 +56,14 @@ pub trait ClosestSideExt: SidedQuery {
     fn to_closest_side(self, target: Coord) -> Self::Query<Self::Side>;
 }
 
-impl QueryResolver<Coord> for Graph {
+impl TryToQuery<Coord> for Graph {
     type OutKey = Node;
     type ErrorDetail = NodeNotFound;
 
     /// This method finds the node nearest to the given point, if any nodes (at all) exist.
     /// For points inside surfaces, it will prefer any tiles inside the surface over the surface itself,
     /// but it otherwise targets the nearest node in general.
-    fn resolve(
+    fn try_to(
         &self,
         key: Coord,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Coord, Self::ErrorDetail>> {
@@ -72,26 +72,28 @@ impl QueryResolver<Coord> for Graph {
             .min_by(|(a, dist_a), (b, dist_b)| {
                 match ((a.variants(), dist_a), (b.variants(), dist_b)) {
                     ((Node::Surface(a), 0f32), (Node::Tile(b), _))
-                    if b.to_surface().as_ref() == a.as_ref() =>
-                        {
-                            Ordering::Greater
-                        }
+                        if b.to_surface().as_ref() == a.as_ref() =>
+                    {
+                        Ordering::Greater
+                    }
                     ((Node::Tile(a), _), (Node::Surface(b), 0f32))
-                    if a.to_surface().as_ref() == b.as_ref() =>
-                        {
-                            Ordering::Less
-                        }
+                        if a.to_surface().as_ref() == b.as_ref() =>
+                    {
+                        Ordering::Less
+                    }
                     _ => dist_a.total_cmp(dist_b),
                 }
             })
             .map(|(node, _)| node)
             .ok_or(NodeNotFound)
             .with_context(|_| KeyedSnafu { key })
-
     }
 }
 
-impl <K> ClosestSideExt for Qry<'_, K> where Self: SidedQuery, Self::Query<Self::Side>: BoundedQuery<LineBounds>
+impl<K> ClosestSideExt for Qry<'_, K>
+where
+    Self: SidedQuery,
+    Self::Query<Self::Side>: BoundedQuery<LineBounds>,
 {
     fn to_closest_side(self, target: Coord) -> Self::Query<Self::Side> {
         let (caret, _) = [NORTH, SOUTH, EAST, WEST]
@@ -100,7 +102,8 @@ impl <K> ClosestSideExt for Qry<'_, K> where Self: SidedQuery, Self::Query<Self:
                 let caret = self.to_side(dir);
                 (caret, distance(target, caret.bounds().into()))
             })
-            .min_by(|(_, dist_a), (_, dist_b)| dist_a.total_cmp(dist_b)).unwrap();
+            .min_by(|(_, dist_a), (_, dist_b)| dist_a.total_cmp(dist_b))
+            .unwrap();
         caret
     }
 }

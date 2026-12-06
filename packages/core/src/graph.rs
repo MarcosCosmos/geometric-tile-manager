@@ -9,10 +9,10 @@ use crate::navigation::{IterExt, MapWith};
 use crate::line::{Line, LineQuery};
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
 use crate::node::{Node, NodeKey};
-use crate::query::{BoundedQuery, GroupInformation, Qry, SidedQuery, ToQuery};
+use crate::query::{BoundedQuery, GroupInformation, Qry, SidedQuery, ToQuery, TryToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{GroupQuery, InteriorQuery, QueryResolver, ToVariantsQuery};
+use crate::{GroupQuery, InteriorQuery, ToVariantsQuery};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
@@ -178,7 +178,7 @@ impl Graph {
         }
         let old_gap = self.gaps[self.to(container.segments[0]).to_surface().as_ref()];
         let old_container_bounds = self.to(container.area()).bounds()[container.axis];
-        let old_gap_tax =  old_gap * (container.segments.len() as i32 - 1);
+        let old_gap_tax = old_gap * (container.segments.len() as i32 - 1);
         let new_gap_tax = new_gap * (container.segments.len() as i32 - 1);
         let old_container_size = i32::max(0, old_container_bounds.extent() - old_gap_tax);
         let new_container_size = i32::max(0, new_bounds.extent() - new_gap_tax);
@@ -248,9 +248,16 @@ impl Graph {
             segment_bounds[Negative] += repair[Negative];
             segment_bounds[Positive] += repair[Positive];
         }
-        println!("{new_gap}, {new_gap_tax}, {}, {old_container_bounds}, {new_container_size}, {:#?}", container.segments.len(), result);
+        println!(
+            "{new_gap}, {new_gap_tax}, {}, {old_container_bounds}, {new_container_size}, {:#?}",
+            container.segments.len(),
+            result
+        );
 
-        debug_assert_eq!(result.iter().last().unwrap()[Positive], new_bounds[Positive]);
+        debug_assert_eq!(
+            result.iter().last().unwrap()[Positive],
+            new_bounds[Positive]
+        );
         result
     }
 
@@ -262,7 +269,13 @@ impl Graph {
         packing_tiebreaker: Sign,
     ) {
         if let Some(tile) = self.to(container.area()).to_singular() {
-            self.transform_node(tile.0, container.axis, intended_bounds, old_gap, packing_tiebreaker);
+            self.transform_node(
+                tile.0,
+                container.axis,
+                intended_bounds,
+                old_gap,
+                packing_tiebreaker,
+            );
             return;
         }
 
@@ -282,16 +295,12 @@ impl Graph {
         }
     }
 
-    fn find_insertion_index<N, L>(
-        &self,
-        destination: L,
-        target: Caret<N>,
-    ) -> Option<usize>
+    fn find_insertion_index<N, L>(&self, destination: L, target: Caret<N>) -> Option<usize>
     where
         L: Copy,
         N: NodeKey,
-        for<'a> Qry<'a, L>: LinksQuery<'a> + IntoIterator<Item=Qry<'a, N>>,
-        for<'a> Qry<'a, Caret<N>>: Ord
+        for<'a> Qry<'a, L>: LinksQuery<'a> + IntoIterator<Item = Qry<'a, N>>,
+        for<'a> Qry<'a, Caret<N>>: Ord,
     {
         let destination = self.to(destination);
         let target = self.to(target);
@@ -300,9 +309,7 @@ impl Graph {
                 destination
                     .into_iter()
                     .map(|node| node.to_side(target.side))
-                    .position(|sib| {
-                        sib > target
-                    })
+                    .position(|sib| sib > target)
                     .unwrap_or(destination.items().len()),
             )
         } else {
@@ -310,13 +317,12 @@ impl Graph {
         }
     }
 
-    fn link<N>(&mut self, a: Caret<N>, b: Caret<N>)
-
+    pub(crate) fn connect<N>(&mut self, a: Caret<N>, b: Caret<N>)
     where
         N: NodeKey,
         Self: NeighbourIndexMut<Neighbours<N>>,
-        for<'a> Qry<'a, Neighbours<N>>: LinksQuery<'a> + IntoIterator<Item=Qry<'a, N>>,
-        for<'a> Qry<'a, Caret<N>>: Ord
+        for<'a> Qry<'a, Neighbours<N>>: LinksQuery<'a> + IntoIterator<Item = Qry<'a, N>>,
+        for<'a> Qry<'a, Caret<N>>: Ord,
     {
         debug_assert_ne!(a.node, b.node);
 
@@ -331,7 +337,7 @@ impl Graph {
         }
     }
 
-    fn unlink<N>(&mut self, a: Caret<N>, b: Caret<N>)
+    pub(crate) fn disconnect<N>(&mut self, a: Caret<N>, b: Caret<N>)
     where
         N: NodeKey,
         Self: NeighbourIndexMut<Neighbours<N>>,
@@ -371,14 +377,14 @@ impl Graph {
         for &target_caret in &targets {
             let target_bounds = self.to(target_caret).bounds().axis_bounds;
             for &remove_caret in &removes {
-                self.unlink(target_caret, remove_caret);
+                self.disconnect(target_caret, remove_caret);
             }
             for &replacement_caret in &replacements {
                 let replacement_bounds = self.to(replacement_caret).bounds().axis_bounds;
                 match replacement_bounds.alignment(&target_bounds) {
                     BoundsAlignment::Before | BoundsAlignment::After => {}
                     _ => {
-                        self.link(target_caret, replacement_caret);
+                        self.connect(target_caret, replacement_caret);
                     }
                 }
             }
@@ -402,7 +408,7 @@ impl Graph {
             for target_caret in targets {
                 let target_bounds = self.to(target_caret).bounds().axis_bounds;
                 for &opposing in &opposites {
-                    self.unlink(target_caret, Caret::new(opposing, opposing_side));
+                    self.disconnect(target_caret, Caret::new(opposing, opposing_side));
                 }
 
                 for &opposing in &opposites {
@@ -411,7 +417,7 @@ impl Graph {
                     match target_bounds.alignment(&opposing_bounds) {
                         BoundsAlignment::Before | BoundsAlignment::After => {}
                         _ => {
-                            self.link(target_caret, opposing_caret);
+                            self.connect(target_caret, opposing_caret);
                         }
                     }
                 }
@@ -468,7 +474,7 @@ impl Graph {
     ) -> MapWith<Keys<'a, Uuid, AreaBounds>, &'a Self, fn(&'a Self, &Uuid) -> Qry<'a, Node>> {
         self.bounds
             .keys()
-            .map_with(self, |graph, id| graph.resolve(*id).unwrap())
+            .map_with(self, |graph, id| graph.try_to(*id).unwrap())
     }
 }
 
@@ -484,8 +490,7 @@ impl<'a> IntoIterator for &'a Graph {
 
 /// a mirror of the index trait specifically to facilitate neighbourhood queries.
 /// Don't want to make it public because I don't want to expose the implementation details of the graph other than through queries.
-trait NeighbourIndexMut<Idx>
-{
+trait NeighbourIndexMut<Idx> {
     fn neighbours_mut(&mut self, index: Idx) -> &mut Vec<Uuid>;
 }
 

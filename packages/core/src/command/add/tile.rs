@@ -1,6 +1,3 @@
-use std::fmt::Debug; 
-use serde::{Deserialize, Serialize};
-use serde::de::DeserializeOwned;
 use crate::area::{Area, AreaQuery};
 use crate::caret::Caret;
 use crate::command::RawCommandExecutor;
@@ -13,17 +10,20 @@ use crate::geometry::{
 };
 use crate::graph::Graph;
 use crate::navigation::IterableQuery;
-use crate::resolve::QueryResolver;
+use crate::query::TryToQuery;
+use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
+use std::fmt::Debug;
 
+use crate::command::transform::area::AxisShape;
 use crate::line::{Line, LineQuery};
 use crate::query::BoundedQuery;
 use crate::query::{GroupInformation, Qry, StandardizableQuery, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use snafu::{ResultExt, ensure};
-use geotm_macros::Shorthand;
 use crate::{CaretQuery, InteriorQuery};
-use crate::command::transform::area::AxisShape;
+use geotm_macros::Shorthand;
+use snafu::{ResultExt, ensure};
 
 // todo: expand the concept of the guide to include both a line and an axis bounds?
 /// A simple selection for injecting a new tile along a line.
@@ -32,8 +32,7 @@ use crate::command::transform::area::AxisShape;
 /// Unlike other selections, it will never expand the selection line.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("AddTile({destination}, {shape})")]
-pub struct AddTile<D=Line, S=AxisBounds>
-{
+pub struct AddTile<D = Line, S = AxisBounds> {
     #[serde(bound = "D: Serialize + DeserializeOwned")]
     pub destination: D,
 
@@ -51,7 +50,7 @@ impl<D, S> BoundedQuery<AreaBounds> for Qry<'_, AddTile<D, S>>
 where
     D: Copy,
     S: Copy,
-    for<'a> Qry<'a, D>: BoundedQuery<LineBounds>
+    for<'a> Qry<'a, D>: BoundedQuery<LineBounds>,
 {
     fn bounds(&self) -> AreaBounds {
         self.to(self.destination).bounds().into()
@@ -144,19 +143,19 @@ impl StandardizableQuery for Qry<'_, AddTile<Caret<Surface>, AxisBounds>> {
     }
 }
 
-impl QueryResolver<AddTile<Line, AxisBounds>> for Graph {
+impl TryToQuery<AddTile<Line, AxisBounds>> for Graph {
     type OutKey = AddTile<Line, AxisBounds>;
 
-    type ErrorDetail = QueryError<Line, <Self as QueryResolver<Line>>::ErrorDetail, TransformError>;
+    type ErrorDetail = QueryError<Line, <Self as TryToQuery<Line>>::ErrorDetail, TransformError>;
 
-    fn resolve(
+    fn try_to(
         &self,
         key: AddTile<Line, AxisBounds>,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<AddTile<Line, AxisBounds>, Self::ErrorDetail>>
     {
         (|| {
             Ok(self
-                .to(AddTile::new(*self.resolve(key.destination)?, key.shape))
+                .to(AddTile::new(*self.try_to(key.destination)?, key.shape))
                 .to_normalized()
                 .to_validated()?)
         })()
@@ -164,16 +163,16 @@ impl QueryResolver<AddTile<Line, AxisBounds>> for Graph {
     }
 }
 
-impl QueryResolver<AddTile<Caret<Surface>, AxisBounds>> for Graph {
+impl TryToQuery<AddTile<Caret<Surface>, AxisBounds>> for Graph {
     type OutKey = AddTile<Caret<Surface>, AxisBounds>;
 
     type ErrorDetail = QueryError<
         Caret<Surface>,
-        <Self as QueryResolver<Caret<Surface>>>::ErrorDetail,
+        <Self as TryToQuery<Caret<Surface>>>::ErrorDetail,
         TransformError,
     >;
 
-    fn resolve(
+    fn try_to(
         &self,
         key: AddTile<Caret<Surface>, AxisBounds>,
     ) -> Result<
@@ -182,7 +181,7 @@ impl QueryResolver<AddTile<Caret<Surface>, AxisBounds>> for Graph {
     > {
         (|| {
             Ok(self
-                .to(AddTile::new(*self.resolve(key.destination)?, key.shape))
+                .to(AddTile::new(*self.try_to(key.destination)?, key.shape))
                 .to_normalized()
                 .to_validated()?)
         })()

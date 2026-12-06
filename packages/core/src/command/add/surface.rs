@@ -1,13 +1,13 @@
-use std::fmt::Debug;
-use serde::{Deserialize, Serialize};
-use geotm_macros::Shorthand;
 use crate::command::RawCommandExecutor;
 use crate::command::transform::surface::SurfaceShape;
 use crate::error::{KeyedError, QueryError};
 use crate::graph::{Graph, NeighbourhoodGroup};
+use crate::query::TryToQuery;
 use crate::query::{Qry, ToQuery};
-use crate::resolve::QueryResolver;
 use crate::surface::Surface;
+use geotm_macros::Shorthand;
+use serde::{Deserialize, Serialize};
+use std::fmt::Debug;
 
 // todo: expand the concept of the guide to include both a line and an axis bounds?
 /// A simple selection for injecting a new tile along a line.
@@ -16,8 +16,7 @@ use crate::surface::Surface;
 /// Unlike other selections, it will never expand the selection line.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("AddSurface({shape})")]
-pub struct AddSurface
-{
+pub struct AddSurface {
     pub shape: SurfaceShape,
 }
 
@@ -27,18 +26,15 @@ impl AddSurface {
     }
 }
 
-impl QueryResolver<AddSurface> for Graph {
+impl TryToQuery<AddSurface> for Graph {
     type OutKey = AddSurface;
 
     type ErrorDetail = QueryError<AddSurface, !, !>;
 
-    fn resolve(
+    fn try_to(
         &self,
         key: AddSurface,
-    ) -> Result<
-        Qry<'_, Self::OutKey>,
-        KeyedError<AddSurface, Self::ErrorDetail>,
-    > {
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<AddSurface, Self::ErrorDetail>> {
         Ok(self.to(key))
     }
 }

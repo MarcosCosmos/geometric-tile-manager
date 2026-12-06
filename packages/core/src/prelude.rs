@@ -8,10 +8,7 @@ pub use crate::navigation::IterableQuery;
 pub use crate::navigation::Navigation;
 pub use crate::navigation::NavigationMut;
 pub use crate::query::SidedQuery;
-pub use crate::query::{
-    BoundedQuery, GroupQuery, GroupableQuery,
-    StandardizableQuery, ToQuery,
-};
-pub use crate::resolve::QueryResolver;
+pub use crate::query::TryToQuery;
+pub use crate::query::{BoundedQuery, GroupQuery, GroupableQuery, StandardizableQuery, ToQuery};
 pub use crate::surface::{InteriorQuery, SentinelQuery, SurfaceQuery};
 pub use crate::wrap::{ToEnumQuery, ToVariantsQuery};

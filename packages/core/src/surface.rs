@@ -1,4 +1,3 @@
-use crate::ToEnumQuery;
 use crate::area::Area;
 use crate::caret::{Caret, CaretQuery};
 use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
@@ -7,15 +6,17 @@ use crate::graph::Graph;
 use crate::line::Line;
 use crate::links::SentinelLinks;
 use crate::node::{Node, NodeKey, NodeNotFound};
+use crate::query::TryToQuery;
 use crate::query::{Qry, Query, SidedQuery, StandardizableQuery, ToQuery};
-use crate::resolve::QueryResolver;
 use crate::tile::Tile;
+use crate::{BoundedQuery, ToEnumQuery};
 use geotm_macros::Shorthand;
 use itertools::Itertools;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, ensure};
 use std::any::TypeId;
+use std::cmp::Ordering;
 use uuid::Uuid;
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
@@ -49,8 +50,7 @@ impl From<Caret<Surface>> for Caret<Node> {
     }
 }
 
-impl ToEnumQuery for Qry<'_, Tile>
-{
+impl ToEnumQuery for Qry<'_, Tile> {
     type Enum = Node;
 
     fn wrap(self) -> Self::Query<Self::Enum> {
@@ -58,15 +58,13 @@ impl ToEnumQuery for Qry<'_, Tile>
     }
 }
 
-impl ToEnumQuery for Qry<'_, Caret<Surface>>
-{
+impl ToEnumQuery for Qry<'_, Caret<Surface>> {
     type Enum = Caret<Node>;
 
     fn wrap(self) -> Self::Query<Self::Enum> {
         self.to(Caret::new(self.node.into(), self.side))
     }
 }
-
 
 pub trait SentinelQuery: CaretQuery + Query<Caret<Surface>> {
     /// If and only if this is a non-empty surface return the area,
@@ -105,7 +103,10 @@ impl SurfaceQuery for Qry<'_, Surface> {
     fn to_interior(self) -> Option<Self::Query<Area>> {
         println!(
             "west: {:#?}",
-            self.to_side(WEST).to_sentinel_links().into_iter().collect_vec()
+            self.to_side(WEST)
+                .to_sentinel_links()
+                .into_iter()
+                .collect_vec()
         );
         let mut west = self.to_side(WEST).to_sentinel_links().into_iter();
         let north_west = *west.next()?;
@@ -113,7 +114,10 @@ impl SurfaceQuery for Qry<'_, Surface> {
         let mut east = self.to_side(EAST).to_sentinel_links().into_iter();
         println!(
             "east: {:#?}",
-            self.to_side(EAST).to_sentinel_links().into_iter().collect_vec()
+            self.to_side(EAST)
+                .to_sentinel_links()
+                .into_iter()
+                .collect_vec()
         );
         let north_east = *east.next()?;
         let south_east = east.next_back().map(|n| *n).unwrap_or(north_east);
@@ -151,11 +155,17 @@ impl StandardizableQuery for Qry<'_, Surface> {
     }
 }
 
-impl QueryResolver<Surface> for Graph {
+impl Ord for Qry<'_, Caret<Surface>> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.bounds().axis_bounds.cmp(&other.bounds().axis_bounds)
+    }
+}
+
+impl TryToQuery<Surface> for Graph {
     type OutKey = Surface;
     type ErrorDetail = QueryError<Uuid, NodeNotFound, WrongKindError>;
 
-    fn resolve(
+    fn try_to(
         &self,
         key: Surface,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Surface, Self::ErrorDetail>> {

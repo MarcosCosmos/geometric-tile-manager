@@ -1,15 +1,15 @@
 use crate::error::KeyedError;
 use crate::graph::Graph;
-use crate::resolve::QueryResolver;
+use crate::query::TryToQuery;
+use geotm_macros::Shorthand;
 use serde::Serialize;
 use std::error::Error;
 use std::fmt::{Debug, Display};
-use geotm_macros::Shorthand;
 
 pub mod add;
-pub mod transform;
-pub mod delete;
 pub mod connect;
+pub mod delete;
+pub mod transform;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Shorthand)]
 #[fmt("Response({resolved_key}, {outcome})")]
@@ -22,7 +22,10 @@ pub struct Response<K, O> {
 
 impl<K, O> Response<K, O> {
     pub fn new(resolved_key: K, outcome: O) -> Self {
-        Self { resolved_key, outcome }
+        Self {
+            resolved_key,
+            outcome,
+        }
     }
 }
 
@@ -35,8 +38,7 @@ impl<K, O> Response<K, O> {
 // - If there is a guide selection/line that doesn't need to be expanded to be usable, it should usually be preferred, as expanding carries a risk of pancaking another tile into invisibility.
 // pub enum Guide<T>()
 
-pub trait RawCommandExecutor<C>
-{
+pub trait RawCommandExecutor<C> {
     type Outcome: Serialize;
     fn execute(&mut self, command: C) -> Self::Outcome;
 }
@@ -58,17 +60,16 @@ where
     R: Copy + Serialize,
     O: Serialize,
     C: Copy + Display + Debug,
-    Self:
-        QueryResolver<C, OutKey=R> + RawCommandExecutor<R, Outcome=O>,
+    Self: TryToQuery<C, OutKey = R> + RawCommandExecutor<R, Outcome = O>,
 {
     type Response = Response<R, O>;
-    type ErrorDetail = <Self as QueryResolver<C>>::ErrorDetail;
+    type ErrorDetail = <Self as TryToQuery<C>>::ErrorDetail;
 
     fn try_execute(
         &mut self,
         command: C,
     ) -> Result<Self::Response, KeyedError<C, Self::ErrorDetail>> {
-        let resolved = *(*self).resolve(command)?;
+        let resolved = *(*self).try_to(command)?;
         Ok(Response::new(resolved, self.execute(resolved)))
     }
 }

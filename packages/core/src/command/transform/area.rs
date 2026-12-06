@@ -6,7 +6,7 @@ use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Cardinal, Sign};
 use crate::graph::Graph;
 use crate::navigation::IterableQuery;
-use crate::resolve::QueryResolver;
+use crate::query::TryToQuery;
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 
@@ -29,14 +29,13 @@ impl AxisShape {
     }
 }
 
-
-
 pub trait GapBoundedQuery<B> {
     fn gapped_bounds(&self) -> B;
 }
 
 impl<'a, K> GapBoundedQuery<AxisBounds> for Qry<'a, K>
-where Self: BoundedQuery<LineBounds> + ToQuery<Graph = &'a Graph> + InteriorQuery,
+where
+    Self: BoundedQuery<LineBounds> + ToQuery<Graph = &'a Graph> + InteriorQuery,
 {
     fn gapped_bounds(&self) -> AxisBounds {
         let mut result = self.bounds().axis_bounds;
@@ -115,7 +114,9 @@ impl StandardizableQuery for Qry<'_, Transform<Area, AxisShape>> {
 
         for sign in Sign::ALL {
             if self.shape.bounds[sign] != initial_bounds[sign] {
-                if let Some(start) = target.to_side(Cardinal::new(self.shape.axis, sign)).to_opposing()
+                if let Some(start) = target
+                    .to_side(Cardinal::new(self.shape.axis, sign))
+                    .to_opposing()
                     && let Some(end) = start.to_siblings(sign).last()
                 {
                     debug_assert_eq!(end.side, !start.side);
@@ -135,19 +136,19 @@ impl StandardizableQuery for Qry<'_, Transform<Area, AxisShape>> {
     }
 }
 
-impl QueryResolver<Transform<Area, AxisShape>> for Graph {
+impl TryToQuery<Transform<Area, AxisShape>> for Graph {
     type OutKey = Transform<Area, AxisShape>;
 
-    type ErrorDetail = QueryError<Area, <Self as QueryResolver<Area>>::ErrorDetail, TransformError>;
+    type ErrorDetail = QueryError<Area, <Self as TryToQuery<Area>>::ErrorDetail, TransformError>;
 
-    fn resolve(
+    fn try_to(
         &self,
         key: Transform<Area, AxisShape>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Transform<Area, AxisShape>, Self::ErrorDetail>> {
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Transform<Area, AxisShape>, Self::ErrorDetail>>
+    {
         (|| {
-            let area: Area = *Into::<Qry<Area>>::into(self.resolve(key.target)?);
             Ok(self
-                .to(Transform::new(area, key.shape))
+                .to(Transform::new(*self.try_to(key.target)?, key.shape))
                 .to_normalized()
                 .to_validated()?)
         })()

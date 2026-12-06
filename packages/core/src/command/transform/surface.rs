@@ -5,13 +5,13 @@ use crate::error::{KeyedError, KeyedSnafu, QueryError};
 use crate::geometry::Axis;
 use crate::geometry::Sign::{Negative, Positive};
 use crate::graph::Graph;
+use crate::query::TryToQuery;
 use crate::query::{Qry, StandardizableQuery, ToQuery};
-use crate::resolve::QueryResolver;
 use crate::surface::Surface;
+use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::fmt::Debug;
-use geotm_macros::Shorthand;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("SurfaceShape({gap}, {bounds})")]
@@ -44,13 +44,13 @@ impl StandardizableQuery for Qry<'_, Transform<Surface, SurfaceShape>> {
     }
 }
 
-impl QueryResolver<Transform<Surface, SurfaceShape>> for Graph {
+impl TryToQuery<Transform<Surface, SurfaceShape>> for Graph {
     type OutKey = Transform<Surface, SurfaceShape>;
 
     type ErrorDetail =
-        QueryError<Surface, <Self as QueryResolver<Surface>>::ErrorDetail, TransformError>;
+        QueryError<Surface, <Self as TryToQuery<Surface>>::ErrorDetail, TransformError>;
 
-    fn resolve(
+    fn try_to(
         &self,
         key: Transform<Surface, SurfaceShape>,
     ) -> Result<
@@ -59,10 +59,7 @@ impl QueryResolver<Transform<Surface, SurfaceShape>> for Graph {
     > {
         (|| {
             Ok(self
-                .to(Transform::new(
-                    *self.resolve(key.target)?,
-                    key.shape,
-                ))
+                .to(Transform::new(*self.try_to(key.target)?, key.shape))
                 .to_normalized()
                 .to_validated()?)
         })()
@@ -79,7 +76,13 @@ impl RawCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
 
         for axis in Axis::ALL {
             if gap_changed || initial_bounds[axis] != command.shape.bounds[axis] {
-                self.transform_node(command.target.0, axis, command.shape.bounds[axis], command.shape.gap, Positive);
+                self.transform_node(
+                    command.target.0,
+                    axis,
+                    command.shape.bounds[axis],
+                    command.shape.gap,
+                    Positive,
+                );
                 println!("{axis} intermediate: {:#?}", self);
             }
         }

@@ -32,9 +32,9 @@ impl FocusState {
     /// checks if the current Elm<Caret<Tile>, Caret<Surface>> still exists in the graph, and sets it to none if so
     fn prune(&mut self, graph: &Graph) {
         self.target
-            .take_if(|c| graph.resolve(*c.node.as_ref()).is_err());
+            .take_if(|c| graph.try_to(*c.node.as_ref()).is_err());
         self.cursors
-            .retain(|&id, _| graph.resolve(Surface(id)).is_ok());
+            .retain(|&id, _| graph.try_to(Surface(id)).is_ok());
     }
 
     /// returns none if there is no current focus

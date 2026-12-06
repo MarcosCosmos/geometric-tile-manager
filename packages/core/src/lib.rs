@@ -1,38 +1,31 @@
 pub mod area;
 pub mod caret;
 pub mod command;
-pub mod wrap;
 pub mod error;
 pub mod geometry;
 pub mod graph;
-pub mod navigation;
 pub mod line;
 pub mod links;
+pub mod navigation;
 pub mod node;
 pub mod prelude;
 pub mod query;
-pub mod resolve;
 pub mod surface;
 pub mod tile;
+pub mod wrap;
 
-pub use prelude::*;
+pub use area::Area;
+pub use caret::Caret;
 pub use command::{
-    add::{
-        tile::AddTile,
-        surface::AddSurface,
-    },
-    transform::{Transform, surface::SurfaceShape, area::AxisShape},
-    delete::{
-        tile::DeleteTile,
-        surface::DeleteSurface,
-    }
+    add::{surface::AddSurface, tile::AddTile},
+    delete::{surface::DeleteSurface, tile::DeleteTile},
+    transform::{Transform, area::AxisShape, surface::SurfaceShape},
 };
 pub use geometry::*;
 pub use graph::Graph;
-pub use tile::Tile;
-pub use surface::Surface;
-pub use caret::Caret;
 pub use line::Line;
-pub use area::Area;
-pub use node::Node;
 pub use links::Links;
+pub use node::Node;
+pub use prelude::*;
+pub use surface::Surface;
+pub use tile::Tile;

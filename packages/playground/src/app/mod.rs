@@ -46,12 +46,10 @@ impl Playground {
         let mut result = Playground {
             frames: vec![
                 Box::new(|state| {
-                    state.graph.execute(AddSurface::new(
-                        SurfaceShape::new(
-                            10,
-                            AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
-                        ),
-                    ));
+                    state.graph.execute(AddSurface::new(SurfaceShape::new(
+                        10,
+                        AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
+                    )));
                 }),
                 Box::new(|state| {
                     let surface = state

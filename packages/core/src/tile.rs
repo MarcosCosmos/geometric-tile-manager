@@ -3,19 +3,20 @@ use crate::caret::Caret;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
 use crate::graph::Graph;
 use crate::line::Line;
-use crate::wrap::ToEnumQuery;
 use crate::node::{Node, NodeKey, NodeNotFound};
 use crate::prelude::GroupableQuery;
+use crate::query::TryToQuery;
 use crate::query::{Qry, StandardizableQuery, ToQuery};
-use crate::resolve::QueryResolver;
 use crate::surface::{InteriorQuery, Surface};
-use geotm_macros::{Shorthand};
-use serde::{Deserialize, Serialize};
+use crate::wrap::ToEnumQuery;
+use crate::{CaretQuery, GapBoundedQuery};
+use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, ensure};
 use std::any::TypeId;
+use std::cmp::Ordering;
 use uuid::Uuid;
-use crate::CaretQuery;
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("#{}")]
@@ -48,8 +49,7 @@ impl From<Caret<Tile>> for Caret<Node> {
     }
 }
 
-impl ToEnumQuery for Qry<'_, Surface>
-{
+impl ToEnumQuery for Qry<'_, Surface> {
     type Enum = Node;
 
     fn wrap(self) -> Self::Query<Node> {
@@ -57,8 +57,7 @@ impl ToEnumQuery for Qry<'_, Surface>
     }
 }
 
-impl ToEnumQuery for Qry<'_, Caret<Tile>>
-{
+impl ToEnumQuery for Qry<'_, Caret<Tile>> {
     type Enum = Caret<Node>;
 
     fn wrap(self) -> Self::Query<Caret<Node>> {
@@ -72,8 +71,7 @@ impl InteriorQuery for Qry<'_, Tile> {
     }
 }
 
-impl InteriorQuery for Qry<'_, Caret<Tile>>
-{
+impl InteriorQuery for Qry<'_, Caret<Tile>> {
     fn to_surface(self) -> Self::Query<Surface> {
         self.to_node().to_surface()
     }
@@ -108,11 +106,17 @@ impl StandardizableQuery for Qry<'_, Tile> {
     }
 }
 
-impl QueryResolver<Tile> for Graph {
+impl Ord for Qry<'_, Caret<Tile>> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.gapped_bounds().cmp(&other.gapped_bounds())
+    }
+}
+
+impl TryToQuery<Tile> for Graph {
     type OutKey = Tile;
     type ErrorDetail = QueryError<Uuid, NodeNotFound, WrongKindError>;
 
-    fn resolve(
+    fn try_to(
         &self,
         key: Tile,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Tile, Self::ErrorDetail>> {

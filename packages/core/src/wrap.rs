@@ -1,4 +1,3 @@
-
 use crate::query::ToQuery;
 
 pub trait ToVariantsQuery: ToQuery {

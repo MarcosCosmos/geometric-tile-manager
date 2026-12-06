@@ -6,7 +6,7 @@ use crate::geometry::{
 };
 use crate::graph::Graph;
 use crate::navigation::RangeIter;
-use crate::resolve::QueryResolver;
+use crate::query::TryToQuery;
 
 use crate::line::Line;
 use crate::node::NodeKey;
@@ -29,8 +29,7 @@ use std::ops::{Index, IndexMut};
 ///     in this case it is a single row/column or even single tile.
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("[{north_west}..{north_east}..{south_west}..{south_east}]")]
-pub struct Area<K = Tile>
-{
+pub struct Area<K = Tile> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub north_west: K,
     #[serde(bound = "K: Serialize + DeserializeOwned")]
@@ -55,8 +54,7 @@ where
     }
 }
 
-impl<K> Area<K>
-{
+impl<K> Area<K> {
     pub fn new(north_west: K, north_east: K, south_west: K, south_east: K) -> Self {
         Self {
             north_west,
@@ -67,8 +65,7 @@ impl<K> Area<K>
     }
 }
 
-impl<K> Index<Diagonal> for Area<K>
-{
+impl<K> Index<Diagonal> for Area<K> {
     type Output = K;
 
     fn index(&self, index: Diagonal) -> &Self::Output {
@@ -255,19 +252,19 @@ impl StandardizableQuery for Qry<'_, Area> {
     }
 }
 
-impl QueryResolver<Area> for Graph {
+impl TryToQuery<Area> for Graph {
     type OutKey = Area;
 
-    type ErrorDetail = QueryError<Tile, <Self as QueryResolver<Tile>>::ErrorDetail, AreaError>;
+    type ErrorDetail = QueryError<Tile, <Self as TryToQuery<Tile>>::ErrorDetail, AreaError>;
 
-    fn resolve(
+    fn try_to(
         &self,
         key: Area,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Area, Self::ErrorDetail>> {
         (|| {
             let mut result = self.to(Area::default());
             for dir in Diagonal::ALL {
-                result[dir] = *self.resolve(key[dir])?
+                result[dir] = *self.try_to(key[dir])?
             }
             Ok(result.to_validated()?)
         })()
