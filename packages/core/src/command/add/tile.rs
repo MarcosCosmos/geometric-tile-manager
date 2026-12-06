@@ -218,17 +218,17 @@ impl RawCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
             let first = neighbours.next().unwrap();
             let last = neighbours.next_back().unwrap_or(first);
             let neighbouring = Line::new(*first, *last, !command.destination.side);
-            self.replace_neighbours(
+            self.change_connections(
                 neighbouring,
                 Some(command.destination),
-                Line::new(Tile(id), Tile(id), command.destination.side),
+                Some(Line::new(Tile(id), Tile(id), command.destination.side)),
             );
             Some(neighbouring)
         };
-        self.replace_neighbours(
+        self.change_connections(
             command.destination,
             neighbouring_line,
-            Line::new(Tile(id), Tile(id), !command.destination.side),
+            Some(Line::new(Tile(id), Tile(id), !command.destination.side)),
         );
 
         for sign in Sign::ALL {
@@ -238,7 +238,7 @@ impl RawCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
                 Cardinal::new(!command.destination.side.axis, sign),
             );
             cross_side[!command.destination.side.sign] = command.destination[sign];
-            self.update_connections(cross_side);
+            self.refresh_connections(cross_side);
         }
 
         self.execute(Transform::new(

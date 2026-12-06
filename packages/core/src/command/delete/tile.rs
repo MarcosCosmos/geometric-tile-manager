@@ -9,6 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::fmt::Debug;
+use crate::command::RawCommandExecutor;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("DeleteTile({origin})")]
@@ -58,5 +59,14 @@ impl TryToQuery<DeleteTile> for Graph {
                 .to_validated()?)
         })()
         .with_context(|_| KeyedSnafu { key })
+    }
+}
+
+impl RawCommandExecutor<DeleteTile> for Graph {
+    type Outcome = ();
+
+    fn execute(&mut self, command: DeleteTile) -> Self::Outcome {
+        let line = self.to(command.origin).to_group().to_opposable().unwrap();
+        
     }
 }

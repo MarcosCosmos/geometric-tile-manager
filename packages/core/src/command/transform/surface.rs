@@ -67,6 +67,7 @@ impl TryToQuery<Transform<Surface, SurfaceShape>> for Graph {
     }
 }
 
+// todo: transforming a surface should also cause a re-ordering of connections, but we only have code for tile connection refresh so far 
 impl RawCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
     type Outcome = ();
 

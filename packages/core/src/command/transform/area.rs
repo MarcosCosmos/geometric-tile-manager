@@ -184,7 +184,7 @@ impl RawCommandExecutor<Transform<Area, AxisShape>> for Graph {
             Positive,
         );
         for sign in Sign::ALL {
-            self.update_connections(
+            self.refresh_connections(
                 *self
                     .to(surrounding_area)
                     .to_side(Cardinal::new(!command.shape.axis, sign)),

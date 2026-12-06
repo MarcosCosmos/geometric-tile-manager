@@ -349,30 +349,23 @@ impl Graph {
             .retain(|id| id != a.node.as_ref());
     }
 
-    pub(crate) fn replace_neighbours(
+    pub(crate) fn change_connections(
         &mut self,
         target: Line,
         remove: Option<Line>,
-        replacement: Line,
+        replacement: Option<Line>,
     ) {
-        debug_assert_ne!(target[Negative], replacement[Negative]);
-        debug_assert_ne!(target[Positive], replacement[Positive]);
-        debug_assert_ne!(target.side, replacement.side);
         debug_assert!(self.to(target).is_connected());
-        debug_assert!(self.to(replacement).is_connected());
         let target = self.to(target);
 
         let targets: Vec<_> = target.into_iter().map(|c| *c).collect();
 
         let removes: Vec<Caret<Tile>> = remove
             .iter()
-            .flat_map(|&line| self.to(line).into_iter().map(|qry| *qry))
+            .flat_map(|&remove| self.to(remove).into_iter().map(|qry| *qry))
             .collect();
 
-        let replacements = {
-            let replacement = self.to(replacement);
-            replacement.into_iter().map(|c| *c).collect::<Vec<_>>()
-        };
+        let replacements = replacement.iter().flat_map(|&replacement|self.to(replacement).into_iter().map(|c| *c)).collect::<Vec<_>>();
 
         for &target_caret in &targets {
             let target_bounds = self.to(target_caret).bounds().axis_bounds;
@@ -392,7 +385,8 @@ impl Graph {
     }
 
     /// note: the replacements are attached to the scope, since it's possible that at this stage the scope has no opposites yet
-    pub(crate) fn update_connections(&mut self, target: Line) {
+    /// todo: this can probably be generalized to accept something that iterates over a range of carets so it also supports surfaces.
+    pub(crate) fn refresh_connections(&mut self, target: Line) {
         let target = self.to(target);
         let targets: Vec<_> = target.into_iter().map(|c| *c).collect();
 
