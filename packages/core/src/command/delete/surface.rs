@@ -1,4 +1,4 @@
-use std::fmt::{Debug, Display, Formatter};
+use std::fmt::Debug;
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use snafu::ResultExt;
@@ -8,7 +8,7 @@ use crate::error::{KeyedError, KeyedSnafu};
 use crate::query::Qry;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("DeleteSurface({})")]
+#[encode("DeleteSurface({target})")]
 pub struct DeleteSurface<T=Surface>
 {
     #[serde(bound = "T: Serialize + DeserializeOwned")]

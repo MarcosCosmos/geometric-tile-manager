@@ -3,18 +3,15 @@ use crate::geometry::{AxisBounds, Cardinal, LineBounds, Sign};
 use crate::graph::Graph;
 use crate::links::Neighbours;
 use crate::node::{NodeKey, SidedQuery};
-use crate::query::{BoundedQuery, GapBoundedQuery, Navigation, NavigationMut, Qry, Query, ToQuery};
+use crate::query::{BoundedQuery, GapBoundedQuery, Navigation, NavigationMut, Qry, ToQuery};
 use crate::resolve::QueryResolver;
 
-use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
 use geotm_macros::{Encode};
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use snafu::ResultExt;
 use std::cmp::Ordering;
-use std::fmt::{Display};
-use crate::AreaBounds;
 
 /// A caret is a position on the side of a node.
 /// they provide the step function for navigating along the gutter of carets parallel to them.

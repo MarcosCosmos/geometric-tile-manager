@@ -1,7 +1,6 @@
 use crate::geometry::{AxisBounds, LineBounds, Sign};
 use crate::graph::Graph;
 
-use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut, Not};
 use crate::InteriorQuery;

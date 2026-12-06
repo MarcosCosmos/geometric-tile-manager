@@ -1,12 +1,10 @@
 use crate::error::KeyedError;
 use crate::graph::Graph;
 use crate::resolve::QueryResolver;
-use serde::{Deserialize, Serialize};
-use serde::de::DeserializeOwned;
+use serde::Serialize;
 use std::error::Error;
 use std::fmt::{Debug, Display};
 use geotm_macros::Encode;
-use crate::AreaBounds;
 
 pub mod add;
 pub mod transform;

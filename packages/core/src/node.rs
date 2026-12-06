@@ -5,7 +5,7 @@ use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
 use crate::wrap::ToEnumQuery;
-use crate::query::{BoundedQuery, Qry, Query, ToQuery};
+use crate::query::{BoundedQuery, Qry, ToQuery};
 use crate::resolve::QueryResolver;
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;

@@ -13,7 +13,7 @@ use geotm_macros::{Encode, ValidationError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
-use std::fmt::{Debug, Display, Formatter};
+use std::fmt::Debug;
 /// todo: transforming a surface by one axis might get weird with the gap so I'll have to redesign the params?
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
 #[encode("Transform({target}, {shape})")]

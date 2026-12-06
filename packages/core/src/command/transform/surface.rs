@@ -10,7 +10,7 @@ use crate::resolve::QueryResolver;
 use crate::surface::Surface;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
-use std::fmt::{Debug, Display, Formatter};
+use std::fmt::Debug;
 use geotm_macros::Encode;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]

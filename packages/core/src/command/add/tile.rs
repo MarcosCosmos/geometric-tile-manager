@@ -1,4 +1,4 @@
-use std::fmt::{Debug, Display, Formatter}; 
+use std::fmt::Debug; 
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use crate::area::{Area, AreaQuery};

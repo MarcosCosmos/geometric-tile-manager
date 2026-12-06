@@ -1,4 +1,4 @@
-use std::fmt::{Debug, Display, Formatter};
+use std::fmt::Debug;
 use serde::{Deserialize, Serialize};
 use geotm_macros::Encode;
 use crate::command::RawCommandExecutor;
@@ -15,7 +15,7 @@ use crate::surface::Surface;
 /// It has the loosest requirements: only that there is some non-zero area in the row/column around the line.
 /// Unlike other selections, it will never expand the selection line.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("AddSurface({})")]
+#[encode("AddSurface({shape})")]
 pub struct AddSurface
 {
     pub shape: SurfaceShape,

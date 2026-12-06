@@ -1,12 +1,11 @@
 use proc_macro::TokenStream;
 use proc_macro2::Span;
-use quote::{ToTokens, quote};
+use quote::quote;
 use syn::punctuated::Punctuated;
 use syn::token::Comma;
 use syn::{
     Data, DataEnum, DataStruct, DeriveInput, Field, Fields, FieldsNamed, FieldsUnnamed, LitInt,
-    LitStr, Path, PathArguments, PathSegment, PredicateType, TraitBound, Type, TypeParamBound,
-    TypePath, WhereClause, WherePredicate, parse_macro_input,
+    LitStr, Type, parse_macro_input,
 };
 
 #[proc_macro_derive(Encode, attributes(encode))]

@@ -1,15 +1,15 @@
-use std::fmt::{Debug, Display, Formatter};
+use std::fmt::Debug;
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use snafu::ResultExt;
 use geotm_macros::Encode;
-use crate::{AxisShape, Caret, Graph, GroupableQuery, LineQuery, QueryResolver, StandardizableQuery, Tile, ToQuery};
+use crate::{Caret, Graph, GroupableQuery, LineQuery, QueryResolver, StandardizableQuery, Tile, ToQuery};
 use crate::command::transform::TransformError;
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
 use crate::query::Qry;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("DeleteTile({})")]
+#[encode("DeleteTile({origin})")]
 pub struct DeleteTile<T=Caret<Tile>>
 {
     #[serde(bound = "T: Serialize + DeserializeOwned")]

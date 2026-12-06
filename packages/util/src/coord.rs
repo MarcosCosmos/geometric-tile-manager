@@ -1,4 +1,3 @@
-use geotm_core::caret::Caret;
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
 use geotm_core::node::{Node, NodeNotFound, SidedQuery};

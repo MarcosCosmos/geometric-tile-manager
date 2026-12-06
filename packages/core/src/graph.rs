@@ -12,13 +12,13 @@ use crate::node::{Node, NodeKey};
 use crate::query::{BoundedQuery, GroupInformation, Qry, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{GroupQuery, InteriorQuery, QueryResolver, ToVariantsQuery, SidedQuery, ToEnumQuery};
+use crate::{GroupQuery, InteriorQuery, QueryResolver, ToVariantsQuery, SidedQuery};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
-use std::ops::{Deref, Index, IndexMut};
+use std::ops::{Index, IndexMut};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
