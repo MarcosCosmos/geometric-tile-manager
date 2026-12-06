@@ -1,4 +1,3 @@
-use crate::key::Key;
 use std::fmt::{Debug, Display, Formatter};
 use serde::{Deserialize, Serialize};
 use crate::area::{Area, AreaQuery};
@@ -14,10 +13,11 @@ use crate::resolve::QueryResolver;
 use crate::line::LineQuery;
 use crate::query::{BoundedQuery, GroupInformation, Qry, StandardizableQuery, ToQuery};
 use snafu::ResultExt;
-use geotm_macros::Key;
-use crate::{Axis, AxisBounds, InteriorQuery};
+use geotm_macros::Encode;
+use crate::{Axis, AxisBounds, InteriorQuery, SidedQuery};
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Key, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[encode("AxisShape({axis}, {bounds})")]
 pub struct AxisShape {
     pub axis: Axis,
     pub bounds: AxisBounds,
@@ -29,11 +29,6 @@ impl AxisShape {
     }
 }
 
-impl Display for AxisShape {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        Debug::fmt(self, f)
-    }
-}
 impl BoundedQuery<AreaBounds> for Qry<'_, Transform<Area, AxisShape>> {
     fn bounds(&self) -> AreaBounds {
         self.to(self.target).bounds()
@@ -142,9 +137,9 @@ impl QueryResolver<Transform<Area, AxisShape>> for Graph {
 }
 
 impl RawCommandExecutor<Transform<Area, AxisShape>> for Graph {
-    type Response = ();
+    type Outcome = ();
 
-    fn execute(&mut self, command: Transform<Area, AxisShape>) -> Self::Response {
+    fn execute(&mut self, command: Transform<Area, AxisShape>) -> Self::Outcome {
         let mut surrounding_area = command.target;
         let gap = self.gaps[self.to(command.target).to_surface().as_ref()];
         if let Some(surroundings) = self.to(command).surroundings() {

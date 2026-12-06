@@ -1,9 +1,9 @@
-use crate::key::Key;
 use std::any::TypeId;
 
 use geotm_macros::ValidationError;
 use snafu::Snafu;
 use std::error::Error;
+use std::fmt::{Debug, Display};
 
 pub trait ValidationError: Error {}
 
@@ -14,7 +14,7 @@ impl ValidationError for ! {}
 #[snafu(display("Invalid key {key}"))]
 pub struct KeyedError<K, E>
 where
-    K: Key + 'static,
+    K: Debug + Display + 'static,
     E: Error + 'static,
 {
     key: K,
@@ -25,7 +25,7 @@ where
 #[snafu(visibility(pub))]
 pub enum QueryError<K, T, V>
 where
-    K: Key + 'static,
+    K: Debug + Display + 'static,
     T: Error + 'static,
     V: ValidationError + 'static,
 {

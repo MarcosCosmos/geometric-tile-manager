@@ -1,4 +1,3 @@
-use crate::key::Key;
 use crate::AreaBounds;
 use crate::command::RawCommandExecutor;
 use crate::command::transform::{Transform, TransformError};
@@ -12,9 +11,10 @@ use crate::surface::Surface;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::fmt::{Debug, Display, Formatter};
-use geotm_macros::Key;
+use geotm_macros::Encode;
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Key, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[encode("SurfaceShape({gap}, {bounds})")]
 pub struct SurfaceShape {
     pub gap: i32,
     pub bounds: AreaBounds,
@@ -25,13 +25,6 @@ impl SurfaceShape {
         Self { gap, bounds }
     }
 }
-
-impl Display for SurfaceShape {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        Debug::fmt(self, f)
-    }
-}
-
 
 impl StandardizableQuery for Qry<'_, Transform<Surface, SurfaceShape>> {
     type Error = TransformError;
@@ -78,9 +71,9 @@ impl QueryResolver<Transform<Surface, SurfaceShape>> for Graph {
 }
 
 impl RawCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
-    type Response = ();
+    type Outcome = ();
 
-    fn execute(&mut self, command: Transform<Surface, SurfaceShape>) -> Self::Response {
+    fn execute(&mut self, command: Transform<Surface, SurfaceShape>) -> Self::Outcome {
         let initial_bounds = self.bounds[command.target.as_ref()];
         let gap_changed = self.gaps.get_mut(command.target.as_ref()).unwrap() != &command.shape.gap;
 

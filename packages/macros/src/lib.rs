@@ -17,10 +17,14 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
     let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
 
     let old_where = &where_clause.unwrap().predicates;
-    let new_where = input.generics.type_params().map(|param|{
-        let ident = &param.ident;
-        quote! {#ident: std::fmt::Display,}
-    }).collect::<Vec<_>>();
+    let new_where = input
+        .generics
+        .type_params()
+        .map(|param| {
+            let ident = &param.ident;
+            quote! {#ident: std::fmt::Display,}
+        })
+        .collect::<Vec<_>>();
     fn skip_phantom(fields: &Punctuated<Field, Comma>) -> impl Iterator<Item = &Field> {
         fields
             .iter()
@@ -70,29 +74,37 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
                     });
                 let fmt = local_fmt.as_ref().or(global_fmt.as_ref())
                     .unwrap_or_else(|| panic!("Variant {} is missing required attribute encode(\"...\") (a root attribute is allowed if compatible)", variant_ident));
-                let field_list = match &variant.fields {
+                match &variant.fields {
                     Fields::Named(FieldsNamed { named, .. } ) => {
                         let fields = named.iter().map(|field| {
                             let ident = field.ident.as_ref().unwrap();
                             quote!{#ident,}
                         });
-                        quote!{ #(#fields)* }
+                        let fields = quote! {#(#fields)*};
+                        quote! {
+                            #name::#variant_ident(#fields) => {
+                                write!(f, #fmt, #fields)
+                            },
+                        }
                     },
                     Fields::Unnamed(FieldsUnnamed { unnamed, .. }) => {
                         let fields = (b'a'..=b'z').take(skip_phantom(unnamed).count()).map(|l| {
                             let l = quote::format_ident!("__{}", l as char);
                             quote! {#l,}
                         });
-                        quote! { #(#fields)* }
+                        let fields = quote! {#(#fields)*};
+                        quote! {
+                            #name::#variant_ident(#fields) => {
+                                write!(f, #fmt, #fields)
+                            },
+                        }
                     },
-                    Fields::Unit => quote!{
-                        Ok(())
-                    },
-                };
-                quote! {
-                    #name::#variant_ident(#field_list) => {
-                        write!(f, #fmt, #field_list)
-                    },
+                    Fields::Unit =>
+                        quote! {
+                            #name::#variant_ident => {
+                                write!(f, #fmt)
+                            },
+                        },
                 }
             });
             quote! {
@@ -111,44 +123,6 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
             fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
                 #body
             }
-        }
-        #[automatically_derived]
-        impl #impl_generics std::fmt::Debug for #name #ty_generics where #(#new_where)* #old_where {
-            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                #body
-            }
-        }
-    }
-    .into()
-}
-
-#[proc_macro_derive(Key)]
-pub fn key_derive(input: TokenStream) -> TokenStream {
-    let mut input = parse_macro_input!(input as DeriveInput);
-    let name = input.ident;
-    input.generics.make_where_clause();
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
-    let old_where = &where_clause.unwrap().predicates;
-    let new_where = input.generics.type_params().map(|param|{
-        let ident = &param.ident;
-        quote! {#ident: Key,}
-    }).collect::<Vec<_>>();
-    quote! {
-        #[automatically_derived]
-        impl #impl_generics Key for #name #ty_generics where #(#new_where)* #old_where {
-        }
-    }
-    .into()
-}
-
-#[proc_macro_derive(Command)]
-pub fn command_derive(input: TokenStream) -> TokenStream {
-    let input = parse_macro_input!(input as DeriveInput);
-    let name = input.ident;
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
-    quote! {
-        #[automatically_derived]
-        impl #impl_generics Command for #name #ty_generics #where_clause {
         }
     }
     .into()

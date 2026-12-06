@@ -1,13 +1,16 @@
 use crate::geometry::{AxisBounds, LineBounds, Sign};
 use crate::graph::Graph;
-use crate::key::Key;
 
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut, Not};
 use crate::InteriorQuery;
 
-/// todo: consider moving to_normalized entirely into utils e.g. as the replacement for desugaring.
+// todo: consider moving to_normalized entirely into utils e.g. as the replacement for desugaring.
+/// Implementation details for normalization and validation to ensure that keys are safe to query.
+/// Warning: these methods may panic for outer keys e.g. Caret<Tile> whose inner keys are invalid.
+/// In general, this trait only normalizes or validates the key against requirements specific to the outermost type.
+/// [`QueryResolver`]s are the correct way to process untrusted keys, as they responsible for composing whole key standardization. 
 pub trait StandardizableQuery: Sized {
     type Error;
     fn to_normalized(self) -> Self {
@@ -20,20 +23,16 @@ pub trait StandardizableQuery: Sized {
 }
 
 // todo: add serialisation requirement to output the results once other testing has started.
-pub trait ToQuery: Sized + Copy {
+pub trait ToQuery: Copy {
     type Graph;
-    type Query<K>: Query<K> + Sized
-    where
-        K: Key;
-    fn to<K>(self, key: K) -> Self::Query<K>
-    where
-        K: Key;
+    type Query<K>: Query<K> where K: Copy;
+    fn to<K>(self, key: K) -> Self::Query<K> where K: Copy;
     fn graph(&self) -> Self::Graph;
 }
 
-pub trait Query<K>: Deref<Target = K> + Sized + Display + Debug
+pub trait Query<K>: Deref<Target = K> + Copy
 where
-    K: Key,
+    K: Copy,
 {
 }
 
@@ -46,9 +45,7 @@ pub trait GapBoundedQuery<B> {
 }
 
 impl<'a, K> GapBoundedQuery<AxisBounds> for Qry<'a, K>
-where
-    K: Key,
-    Self: BoundedQuery<LineBounds> + ToQuery<Graph = &'a Graph> + InteriorQuery,
+where Self: BoundedQuery<LineBounds> + ToQuery<Graph = &'a Graph> + InteriorQuery,
 {
     fn gapped_bounds(&self) -> AxisBounds {
         let mut result = self.bounds().axis_bounds;
@@ -65,18 +62,18 @@ pub trait GroupInformation {
 }
 
 pub trait GroupQuery: ToQuery {
-    type Component: Key;
+    type Component: Copy;
     /// Some group queries (i.e. area, line) are re-representations of a singular, but not always.
     /// This returns false if self is not actually singular, rather than an error.
     fn to_singular(self) -> Option<Self::Query<Self::Component>>;
 }
 
 pub trait GroupableQuery: ToQuery {
-    type Group: Key;
+    type Group: Copy;
     fn to_group(self) -> Self::Query<Self::Group>;
 }
 
-pub trait Navigation: Deref<Target: Key> + Sized {
+pub trait Navigation: Deref<Target: Copy> {
     type Direction: Copy + Not<Output = Self::Direction>;
 
     fn peek(&self, direction: Self::Direction) -> Option<Self::Target>;
@@ -104,8 +101,6 @@ pub trait NavigationMut: Navigation {
 /// - `GraphQuery` implements Deref<K> and DerefMut, rather than exposing the key directly, so that it acts more like a smart `K` and there is less
 #[derive(Copy, Clone)]
 pub struct Qry<'a, K>
-where
-    K: Key,
 {
     pub graph: &'a Graph,
     key: K,
@@ -113,7 +108,7 @@ where
 
 impl<K> Debug for Qry<'_, K>
 where
-    K: Key,
+    K: Debug,
 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("Qry")
@@ -124,8 +119,6 @@ where
 }
 
 impl<'a, K> Qry<'a, K>
-where
-    K: Key,
 {
     pub fn new(context: &'a Graph, key: K) -> Self {
         Self {
@@ -136,8 +129,6 @@ where
 }
 
 impl<K> Deref for Qry<'_, K>
-where
-    K: Key,
 {
     type Target = K;
 
@@ -147,8 +138,6 @@ where
 }
 
 impl<K> DerefMut for Qry<'_, K>
-where
-    K: Key,
 {
     fn deref_mut(&mut self) -> &mut Self::Target {
         &mut self.key
@@ -156,18 +145,13 @@ where
 }
 
 impl<'a, K> ToQuery for Qry<'a, K>
-where
-    K: Key,
+where K: Copy
 {
     type Graph = &'a Graph;
     type Query<Q>
-        = Qry<'a, Q>
-    where
-        Q: Key;
+        = Qry<'a, Q> where Q: Copy;
 
-    fn to<Q>(self, key: Q) -> Qry<'a, Q>
-    where
-        Q: Key,
+    fn to<Q>(self, key: Q) -> Qry<'a, Q> where Q: Copy
     {
         self.graph.to(key)
     }
@@ -179,32 +163,22 @@ where
 
 impl<K> Display for Qry<'_, K>
 where
-    K: Key,
+    K: Debug,
 {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         Debug::fmt(self, f)
     }
 }
 
-impl<'a, K> Query<K> for Qry<'a, K> where K: Key {}
+impl<'a, K> Query<K> for Qry<'a, K> where K: Copy {}
 
 impl<K> PartialEq<Self> for Qry<'_, K>
 where
-    K: Key,
+    K: PartialEq,
 {
     fn eq(&self, other: &Self) -> bool {
         self.key == other.key
     }
 }
 
-impl<K> Eq for Qry<'_, K> where K: Key {}
-
-impl<K> PartialOrd<Self> for Qry<'_, K>
-where
-    K: Key,
-    Self: Ord,
-{
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
+impl<K> Eq for Qry<'_, K> where K: PartialEq {}

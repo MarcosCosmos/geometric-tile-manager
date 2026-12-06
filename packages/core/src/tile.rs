@@ -2,7 +2,6 @@ use crate::area::Area;
 use crate::caret::Caret;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
 use crate::graph::Graph;
-use crate::key::{Key};
 use crate::line::Line;
 use crate::wrap::ToEnumQuery;
 use crate::node::{Node, NodeKey, NodeNotFound};
@@ -10,14 +9,15 @@ use crate::prelude::GroupableQuery;
 use crate::query::{Qry, StandardizableQuery, ToQuery};
 use crate::resolve::QueryResolver;
 use crate::surface::{InteriorQuery, Surface};
-use geotm_macros::{Encode, Key};
+use geotm_macros::{Encode};
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use snafu::{ResultExt, ensure};
 use std::any::TypeId;
 use uuid::Uuid;
+use crate::CaretQuery;
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Encode)]
 #[encode("#{}")]
 #[repr(transparent)]
 pub struct Tile<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K);
@@ -69,6 +69,13 @@ impl ToEnumQuery for Qry<'_, Caret<Tile>>
 impl InteriorQuery for Qry<'_, Tile> {
     fn to_surface(self) -> Self::Query<Surface> {
         self.to(Surface(self.0)).to_normalized()
+    }
+}
+
+impl InteriorQuery for Qry<'_, Caret<Tile>>
+{
+    fn to_surface(self) -> Self::Query<Surface> {
+        self.to_node().to_surface()
     }
 }
 

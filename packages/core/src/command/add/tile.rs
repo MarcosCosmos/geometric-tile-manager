@@ -1,7 +1,9 @@
+use std::fmt::{Debug, Display, Formatter}; 
+use serde::{Deserialize, Serialize};
+use serde::de::DeserializeOwned;
 use crate::area::{Area, AreaQuery};
 use crate::caret::Caret;
 use crate::command::RawCommandExecutor;
-use crate::command::add::Add;
 use crate::command::transform::{Transform, TransformQuery, TransformSurroundings};
 use crate::command::transform::{TransformError, UnnecessarySentinelSnafu};
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
@@ -11,7 +13,6 @@ use crate::geometry::{
 };
 use crate::graph::Graph;
 use crate::iter::IterableQuery;
-use crate::key::{Key};
 use crate::resolve::QueryResolver;
 
 use crate::line::{Line, LineQuery};
@@ -20,20 +21,43 @@ use crate::query::{GroupInformation, Qry, StandardizableQuery, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
 use snafu::{ResultExt, ensure};
+use geotm_macros::Encode;
 use crate::{CaretQuery, InteriorQuery};
 use crate::command::transform::area::AxisShape;
 
-impl<D, S> BoundedQuery<AreaBounds> for Qry<'_, Add<Tile, D, S>>
+// todo: expand the concept of the guide to include both a line and an axis bounds?
+/// A simple selection for injecting a new tile along a line.
+/// It always results in space being subtracted from each of the selection's areas.
+/// It has the loosest requirements: only that there is some non-zero area in the row/column around the line.
+/// Unlike other selections, it will never expand the selection line.
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[encode("AddTile({destination}, {shape})")]
+pub struct AddTile<D=Line, S=AxisBounds>
+{
+    #[serde(bound = "D: Serialize + DeserializeOwned")]
+    pub destination: D,
+
+    #[serde(bound = "S: Serialize + DeserializeOwned")]
+    pub shape: S,
+}
+
+impl<D, S> AddTile<D, S> {
+    pub fn new(destination: D, shape: S) -> Self {
+        Self { destination, shape }
+    }
+}
+
+impl<D, S> BoundedQuery<AreaBounds> for Qry<'_, AddTile<D, S>>
 where
-    D: Key,
-    S: Key,
-    <Self as ToQuery>::Query<D>: BoundedQuery<LineBounds>,
+    D: Copy,
+    S: Copy,
+    for<'a> Qry<'a, D>: BoundedQuery<LineBounds>
 {
     fn bounds(&self) -> AreaBounds {
         self.to(self.destination).bounds().into()
     }
 }
-impl TransformQuery for Qry<'_, Add<Tile, Line, AxisBounds>> {
+impl TransformQuery for Qry<'_, AddTile> {
     fn surroundings(&self) -> Option<TransformSurroundings> {
         let destination = self.to(self.destination);
         let mut maybe_neg = destination
@@ -54,7 +78,7 @@ impl TransformQuery for Qry<'_, Add<Tile, Line, AxisBounds>> {
     }
 }
 
-impl StandardizableQuery for Qry<'_, Add<Tile, Line, AxisBounds>> {
+impl StandardizableQuery for Qry<'_, AddTile> {
     type Error = TransformError;
     fn to_normalized(mut self) -> Self {
         let destination = self.to(self.destination);
@@ -105,7 +129,7 @@ impl StandardizableQuery for Qry<'_, Add<Tile, Line, AxisBounds>> {
     }
 }
 
-impl StandardizableQuery for Qry<'_, Add<Tile, Caret<Surface>, AxisBounds>> {
+impl StandardizableQuery for Qry<'_, AddTile<Caret<Surface>, AxisBounds>> {
     type Error = TransformError;
     fn to_normalized(self) -> Self {
         self
@@ -120,19 +144,19 @@ impl StandardizableQuery for Qry<'_, Add<Tile, Caret<Surface>, AxisBounds>> {
     }
 }
 
-impl QueryResolver<Add<Tile, Line, AxisBounds>> for Graph {
-    type OutKey = Add<Tile, Line, AxisBounds>;
+impl QueryResolver<AddTile<Line, AxisBounds>> for Graph {
+    type OutKey = AddTile<Line, AxisBounds>;
 
     type ErrorDetail = QueryError<Line, <Self as QueryResolver<Line>>::ErrorDetail, TransformError>;
 
     fn resolve(
         &self,
-        key: Add<Tile, Line, AxisBounds>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Add<Tile, Line, AxisBounds>, Self::ErrorDetail>>
+        key: AddTile<Line, AxisBounds>,
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<AddTile<Line, AxisBounds>, Self::ErrorDetail>>
     {
         (|| {
             Ok(self
-                .to(Add::new(*self.resolve(key.destination)?, key.shape))
+                .to(AddTile::new(*self.resolve(key.destination)?, key.shape))
                 .to_normalized()
                 .to_validated()?)
         })()
@@ -140,8 +164,8 @@ impl QueryResolver<Add<Tile, Line, AxisBounds>> for Graph {
     }
 }
 
-impl QueryResolver<Add<Tile, Caret<Surface>, AxisBounds>> for Graph {
-    type OutKey = Add<Tile, Caret<Surface>, AxisBounds>;
+impl QueryResolver<AddTile<Caret<Surface>, AxisBounds>> for Graph {
+    type OutKey = AddTile<Caret<Surface>, AxisBounds>;
 
     type ErrorDetail = QueryError<
         Caret<Surface>,
@@ -151,14 +175,14 @@ impl QueryResolver<Add<Tile, Caret<Surface>, AxisBounds>> for Graph {
 
     fn resolve(
         &self,
-        key: Add<Tile, Caret<Surface>, AxisBounds>,
+        key: AddTile<Caret<Surface>, AxisBounds>,
     ) -> Result<
         Qry<'_, Self::OutKey>,
-        KeyedError<Add<Tile, Caret<Surface>, AxisBounds>, Self::ErrorDetail>,
+        KeyedError<AddTile<Caret<Surface>, AxisBounds>, Self::ErrorDetail>,
     > {
         (|| {
             Ok(self
-                .to(Add::new(*self.resolve(key.destination)?, key.shape))
+                .to(AddTile::new(*self.resolve(key.destination)?, key.shape))
                 .to_normalized()
                 .to_validated()?)
         })()
@@ -166,10 +190,10 @@ impl QueryResolver<Add<Tile, Caret<Surface>, AxisBounds>> for Graph {
     }
 }
 
-impl RawCommandExecutor<Add<Tile, Line, AxisBounds>> for Graph {
-    type Response = Tile;
+impl RawCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
+    type Outcome = Tile;
 
-    fn execute(&mut self, command: Add<Tile, Line, AxisBounds>) -> Self::Response {
+    fn execute(&mut self, command: AddTile<Line, AxisBounds>) -> Self::Outcome {
         let id = Self::new_id();
         let surface = self.to(command.destination).to_surface();
         let initial_bounds = self.to(command.destination).bounds().into();
@@ -228,10 +252,10 @@ impl RawCommandExecutor<Add<Tile, Line, AxisBounds>> for Graph {
 }
 
 /// todo: this logic assumes that it only applies to empty surfaces. All other cases should be normalised to the interior via decoding in the utils?
-impl RawCommandExecutor<Add<Tile, Caret<Surface>, AxisBounds>> for Graph {
-    type Response = Tile;
+impl RawCommandExecutor<AddTile<Caret<Surface>, AxisBounds>> for Graph {
+    type Outcome = Tile;
 
-    fn execute(&mut self, command: Add<Tile, Caret<Surface>, AxisBounds>) -> Self::Response {
+    fn execute(&mut self, command: AddTile<Caret<Surface>, AxisBounds>) -> Self::Outcome {
         let id = Self::new_id();
         let destination = self.to(command.destination);
         let initial_bounds = self.to(command.destination.node).bounds();

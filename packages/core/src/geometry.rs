@@ -1,16 +1,17 @@
-use crate::key::Key;
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
-use geotm_macros::{Encode, Key};
+use geotm_macros::{Encode};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::fmt::{Display, Formatter};
 use std::ops::{Index, IndexMut, Mul, Not};
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Encode)]
 pub enum Axis {
+    #[encode("X")]
     Horizontal,
+    #[encode("Y")]
     Vertical,
 }
 
@@ -21,24 +22,11 @@ impl Axis {
     }
 }
 
-impl Display for Axis {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Horizontal => write!(f, "X"),
-            Vertical => write!(f, "Y"),
-        }
-    }
-}
-
-impl Debug for Axis {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        Display::fmt(self, f)
-    }
-}
-
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Encode)]
 pub enum Sign {
+    #[encode("-")]
     Negative,
+    #[encode("+")]
     Positive,
 }
 
@@ -57,22 +45,7 @@ impl Mul<i32> for Sign {
     }
 }
 
-impl Display for Sign {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Negative => write!(f, "-"),
-            Positive => write!(f, "+"),
-        }
-    }
-}
-
-impl Debug for Sign {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        Display::fmt(self, f)
-    }
-}
-
-#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Key, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Encode)]
 #[encode("{negative}..{positive}")]
 pub struct AxisBounds {
     pub negative: i32,
@@ -205,7 +178,7 @@ impl Ord for AxisBounds {
     }
 }
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Encode)]
 #[encode("(X: {horizontal}, Y: {vertical})")]
 pub struct AreaBounds {
     horizontal: AxisBounds,
@@ -221,7 +194,7 @@ impl AreaBounds {
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize, Encode)]
 #[encode("({side_location}/{axis_bounds}).{side}")]
 pub struct LineBounds {
     pub side: Cardinal,
@@ -239,7 +212,7 @@ impl From<LineBounds> for AreaBounds {
     }
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 /// Usually associated with a side of a box
 pub struct Cardinal {
     pub axis: Axis,
@@ -309,12 +282,6 @@ impl Display for Cardinal {
     }
 }
 
-impl Debug for Cardinal {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        Display::fmt(self, f)
-    }
-}
-
 impl Index<Axis> for AreaBounds {
     type Output = AxisBounds;
 
@@ -379,7 +346,7 @@ impl Not for Cardinal {
     }
 }
 
-#[derive(Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 /// Usually associated with a corner of a box
 pub struct Diagonal {
     pub horizontal: Sign,
@@ -411,12 +378,6 @@ impl Diagonal {
             horizontal,
             vertical,
         }
-    }
-}
-
-impl Debug for Diagonal {
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        Display::fmt(self, f)
     }
 }
 
@@ -454,25 +415,9 @@ impl Display for Diagonal {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "{}",
-            match self {
-                Diagonal {
-                    horizontal: Negative,
-                    vertical: Negative,
-                } => "NW",
-                Diagonal {
-                    horizontal: Negative,
-                    vertical: Positive,
-                } => "SW",
-                Diagonal {
-                    horizontal: Positive,
-                    vertical: Negative,
-                } => "NE",
-                Diagonal {
-                    horizontal: Positive,
-                    vertical: Positive,
-                } => "SE",
-            }
+            "{}{}",
+            Cardinal::new(Vertical, self[Vertical]),
+            Cardinal::new(Horizontal, self[Horizontal])
         )
     }
 }

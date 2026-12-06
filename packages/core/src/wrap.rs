@@ -1,4 +1,4 @@
-use crate::key::Key;
+
 use crate::query::ToQuery;
 
 pub trait ToVariantsQuery: ToQuery {
@@ -7,6 +7,6 @@ pub trait ToVariantsQuery: ToQuery {
 }
 
 pub trait ToEnumQuery: ToQuery {
-    type Enum: Key;
+    type Enum: Copy;
     fn wrap(self) -> Self::Query<Self::Enum>;
 }

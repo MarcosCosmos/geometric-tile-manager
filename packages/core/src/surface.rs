@@ -4,14 +4,13 @@ use crate::caret::{Caret, CaretQuery};
 use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
 use crate::geometry::{EAST, WEST};
 use crate::graph::Graph;
-use crate::key::{Key};
 use crate::line::Line;
 use crate::links::SentinelLinks;
-use crate::node::{Node, NodeKey, NodeNotFound, NodeQuery};
+use crate::node::{Node, NodeKey, NodeNotFound, SidedQuery};
 use crate::query::{Qry, Query, StandardizableQuery, ToQuery};
 use crate::resolve::QueryResolver;
 use crate::tile::Tile;
-use geotm_macros::{Encode, Key};
+use geotm_macros::{Encode};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
@@ -19,7 +18,7 @@ use snafu::{ResultExt, ensure};
 use std::any::TypeId;
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Encode)]
 #[encode("%{}")]
 #[repr(transparent)]
 pub struct Surface<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K);
@@ -76,7 +75,7 @@ pub trait SentinelQuery: CaretQuery + Query<Caret<Surface>> {
     fn to_sentinel_links(self) -> Self::Query<SentinelLinks>;
 }
 
-pub trait SurfaceQuery: NodeQuery + Query<Surface> {
+pub trait SurfaceQuery: SidedQuery + Query<Surface> {
     /// If and only if this is a non-empty surface return the area,
     /// made up of tile corners, that encloses all of the interior tiles
     fn to_interior(self) -> Option<Self::Query<Area>>;

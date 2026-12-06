@@ -2,8 +2,7 @@ use eframe::emath::{Rect, Vec2};
 use eframe::epaint::{CornerRadius, Stroke};
 use egui::epaint::RectShape;
 use egui::{Color32, Rangef, Sense, StrokeKind};
-use geotm_core::ToVariantsQuery;
-use geotm_core::command::add::Add;
+use geotm_core::{AddSurface, AddTile, ToVariantsQuery};
 use geotm_core::command::transform::Transform;
 use geotm_core::command::transform::surface::SurfaceShape;
 use geotm_core::command::{CommandExecutor, RawCommandExecutor};
@@ -11,8 +10,7 @@ use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::Sign::{Negative, Positive};
 use geotm_core::geometry::{AreaBounds, AxisBounds, EAST, NORTH, WEST};
 use geotm_core::graph::Graph;
-use geotm_core::key::Nil;
-use geotm_core::node::NodeQuery;
+use geotm_core::node::SidedQuery;
 use geotm_core::query::BoundedQuery;
 use geotm_core::surface::SentinelQuery;
 use geotm_util::focus::FocusState;
@@ -48,8 +46,7 @@ impl Playground {
         let mut result = Playground {
             frames: vec![
                 Box::new(|state| {
-                    state.graph.execute(Add::new(
-                        Nil,
+                    state.graph.execute(AddSurface::new(
                         SurfaceShape::new(
                             10,
                             AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
@@ -66,7 +63,7 @@ impl Playground {
                     let west_side = *surface.to_side(WEST);
                     state
                         .graph
-                        .try_execute(Add::new(west_side, surface_bounds[Horizontal]))
+                        .try_execute(AddTile::new(west_side, surface_bounds[Horizontal]))
                         .unwrap();
                 }),
                 Box::new(|state| {
@@ -79,7 +76,7 @@ impl Playground {
 
                     state
                         .graph
-                        .try_execute(Add::new(east_side, AxisBounds::new(380, 450)))
+                        .try_execute(AddTile::new(east_side, AxisBounds::new(380, 450)))
                         .unwrap();
                 }),
                 Box::new(|state| {
@@ -92,7 +89,7 @@ impl Playground {
 
                     state
                         .graph
-                        .try_execute(Add::new(east_side, AxisBounds::new(380, 450)))
+                        .try_execute(AddTile::new(east_side, AxisBounds::new(380, 450)))
                         .unwrap();
                 }),
                 Box::new(|state| {
@@ -105,7 +102,7 @@ impl Playground {
 
                     state
                         .graph
-                        .try_execute(Add::new(east_side, AxisBounds::new(380, 450)))
+                        .try_execute(AddTile::new(east_side, AxisBounds::new(380, 450)))
                         .unwrap();
                 }),
                 Box::new(|state| {
@@ -119,7 +116,7 @@ impl Playground {
 
                     state
                         .graph
-                        .try_execute(Add::new(north_side, AxisBounds::new(50, 150)))
+                        .try_execute(AddTile::new(north_side, AxisBounds::new(50, 150)))
                         .unwrap();
                 }),
                 Box::new(|state| {
@@ -132,7 +129,7 @@ impl Playground {
                     let north_side = *surface.to_side(NORTH).to_interior().unwrap();
                     state
                         .graph
-                        .try_execute(Add::new(north_side, AxisBounds::new(50, 200)))
+                        .try_execute(AddTile::new(north_side, AxisBounds::new(50, 200)))
                         .unwrap();
                 }),
                 Box::new(|state| {

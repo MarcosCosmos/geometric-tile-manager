@@ -2,7 +2,7 @@ use crate::query::Navigation;
 use std::iter::{Chain, Once};
 use std::ops::{Deref, DerefMut};
 
-pub trait IterableQuery: Navigation + Ord {
+pub trait IterableQuery: Navigation + Sized {
     fn to_next(self, direction: Self::Direction) -> Option<Self>;
 
     fn to_siblings(self, direction: Self::Direction) -> NavIter<Self>
@@ -14,7 +14,7 @@ pub trait IterableQuery: Navigation + Ord {
 }
 impl<T> IterableQuery for T
 where
-    T: Navigation + Ord + DerefMut,
+    T: Navigation + DerefMut + Eq,
 {
     fn to_next(mut self, direction: Self::Direction) -> Option<Self> {
         *self = self.peek(direction)?;
@@ -125,7 +125,7 @@ impl<T, D> RangeIter<T, D> {
 
 impl<T> Iterator for RangeIter<T, T::Direction>
 where
-    T: IterableQuery + Copy,
+    T: IterableQuery + Copy + Eq,
     <T as Deref>::Target: Sized,
 {
     type Item = T;
@@ -147,7 +147,7 @@ where
 
 impl<T> DoubleEndedIterator for RangeIter<T, T::Direction>
 where
-    T: IterableQuery + Copy,
+    T: IterableQuery + Copy + Eq,
     <T as Deref>::Target: Sized,
 {
     fn next_back(&mut self) -> Option<Self::Item> {

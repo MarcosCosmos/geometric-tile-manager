@@ -1,33 +1,52 @@
+use std::fmt::{Debug, Display, Formatter};
+use serde::{Deserialize, Serialize};
+use geotm_macros::Encode;
 use crate::command::RawCommandExecutor;
-use crate::command::add::Add;
 use crate::command::transform::surface::SurfaceShape;
 use crate::error::{KeyedError, QueryError};
 use crate::graph::{Graph, NeighbourhoodGroup};
-use crate::key::Nil;
 use crate::query::{Qry, ToQuery};
 use crate::resolve::QueryResolver;
 use crate::surface::Surface;
 
-impl QueryResolver<Add<Surface, Nil, SurfaceShape>> for Graph {
-    type OutKey = Add<Surface, Nil, SurfaceShape>;
+// todo: expand the concept of the guide to include both a line and an axis bounds?
+/// A simple selection for injecting a new tile along a line.
+/// It always results in space being subtracted from each of the selection's areas.
+/// It has the loosest requirements: only that there is some non-zero area in the row/column around the line.
+/// Unlike other selections, it will never expand the selection line.
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[encode("AddSurface({})")]
+pub struct AddSurface
+{
+    pub shape: SurfaceShape,
+}
 
-    type ErrorDetail = QueryError<Add<Surface, Nil, SurfaceShape>, !, !>;
+impl AddSurface {
+    pub fn new(shape: SurfaceShape) -> Self {
+        Self { shape }
+    }
+}
+
+impl QueryResolver<AddSurface> for Graph {
+    type OutKey = AddSurface;
+
+    type ErrorDetail = QueryError<AddSurface, !, !>;
 
     fn resolve(
         &self,
-        key: Add<Surface, Nil, SurfaceShape>,
+        key: AddSurface,
     ) -> Result<
         Qry<'_, Self::OutKey>,
-        KeyedError<Add<Surface, Nil, SurfaceShape>, Self::ErrorDetail>,
+        KeyedError<AddSurface, Self::ErrorDetail>,
     > {
         Ok(self.to(key))
     }
 }
 
-impl RawCommandExecutor<Add<Surface, Nil, SurfaceShape>> for Graph {
-    type Response = Surface;
+impl RawCommandExecutor<AddSurface> for Graph {
+    type Outcome = Surface;
 
-    fn execute(&mut self, command: Add<Surface, Nil, SurfaceShape>) -> Self::Response {
+    fn execute(&mut self, command: AddSurface) -> Self::Outcome {
         let id = Self::new_id();
         self.bounds.insert(id, command.shape.bounds);
         self.gaps.insert(id, command.shape.gap);

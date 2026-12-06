@@ -2,50 +2,36 @@ pub mod area;
 pub mod surface;
 
 use crate::area::Area;
-use crate::command::Command;
 use crate::error::ValidationError;
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, Axis, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign,
 };
-use crate::key::{Key};
 use crate::query::{BoundedQuery};
-use geotm_macros::{Key, ValidationError};
+use geotm_macros::{Encode, ValidationError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::fmt::{Debug, Display, Formatter};
 /// todo: transforming a surface by one axis might get weird with the gap so I'll have to redesign the params?
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Key, Serialize, Deserialize, Command)]
-pub struct Transform<K, S>
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
+#[encode("Transform({target}, {shape})")]
+pub struct Transform<T, S>
 {
-    #[serde(bound = "K: Serialize + DeserializeOwned")]
-    pub target: K,
+    #[serde(bound = "T: Serialize + DeserializeOwned")]
+    pub target: T,
     #[serde(bound = "S: Serialize + DeserializeOwned")]
     pub shape: S,
 }
 
-impl<K, S> Transform<K, S>
+impl<T, S> Transform<T, S>
 {
-    pub fn new(target: K, shape: S) -> Self {
+    pub fn new(target: T, shape: S) -> Self {
         Self {
             target,
             shape,
         }
-    }
-}
-
-impl<K, S> Display for Transform<K, S>
-where K: Display,
-      S: Display,
-{
-    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
-        write!(
-            f,
-            "TransformArea({},{})",
-            self.target, self.shape
-        )
     }
 }
 
@@ -145,7 +131,7 @@ pub enum TransformError {
     InvertedBounds,
     /// Selected a surface when it was non-empty.
     UnnecessarySentinel,
-    /// Unable to transform the surrounding area to satisfy the requested bounds
+    /// Unable to transform the surrounding area to satisfy the requested action
     IncompatibleSurroundings,
     // There is insufficient space available for the requested size
     InsufficientSpace,

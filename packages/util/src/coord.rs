@@ -1,21 +1,17 @@
 use geotm_core::caret::Caret;
-use geotm_core::error::{KeyedError, KeyedSnafu};
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
-use geotm_core::graph::Graph;
-use geotm_core::key::Key;
-use geotm_core::node::{Node, NodeNotFound, NodeQuery};
+use geotm_core::node::{Node, NodeNotFound, SidedQuery};
 use geotm_core::query::{BoundedQuery, Qry};
-use geotm_core::resolve::QueryResolver;
-use geotm_core::{InteriorQuery, ToQuery, ToVariantsQuery};
-use geotm_macros::Key;
+use geotm_core::{Graph, InteriorQuery, LineBounds, QueryResolver, ToQuery, ToVariantsQuery};
 use serde::{Deserialize, Serialize};
-use snafu::ResultExt;
 use std::cmp::Ordering;
 use std::fmt::{Display, Formatter};
 use std::ops::{Index, IndexMut};
+use snafu::ResultExt;
+use geotm_core::error::{KeyedError, KeyedSnafu};
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Key, Serialize, Deserialize)]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct Coord {
     pub x: i32,
     pub y: i32,
@@ -47,13 +43,22 @@ impl IndexMut<Axis> for Coord {
     }
 }
 
+pub fn distance(coord: Coord, bounds: AreaBounds) -> f32 {
+    let x = bounds[Horizontal].distance_to(coord[Horizontal]);
+    let y = bounds[Vertical].distance_to(coord[Vertical]);
+    f32::sqrt(((x * x) + (y * y)) as f32)
+}
+
 pub trait CoordQuery: ToQuery {
-    fn to_node() -> Self::Query<Node>;
-    fn to_caret() -> Self::Query<Caret<Node>>;
+    fn to_node(self) -> Option<Self::Query<Node>>;
+}
+
+pub trait ClosestSideExt: SidedQuery {
+    fn to_closest_side(self, target: Coord) -> Self::Query<Self::Side>;
 }
 
 impl QueryResolver<Coord> for Graph {
-    type OutKey = Caret<Node>;
+    type OutKey = Node;
     type ErrorDetail = NodeNotFound;
 
     /// This method finds the node nearest to the given point, if any nodes (at all) exist.
@@ -63,39 +68,40 @@ impl QueryResolver<Coord> for Graph {
         &self,
         key: Coord,
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Coord, Self::ErrorDetail>> {
-        fn dist(coord: Coord, bounds: AreaBounds) -> f32 {
-            let x = bounds[Horizontal].distance_to(coord[Horizontal]);
-            let y = bounds[Vertical].distance_to(coord[Vertical]);
-            f32::sqrt(((x * x) + (y * y)) as f32)
-        }
         self.iter()
-            .map(|node| (node, dist(key, node.bounds())))
+            .map(|node| (node, distance(key, node.bounds())))
             .min_by(|(a, dist_a), (b, dist_b)| {
                 match ((a.variants(), dist_a), (b.variants(), dist_b)) {
-                    ((Node::Surface(_), 0f32), (Node::Tile(_), _))
-                        if b.to_surface().as_ref() == a.as_ref() =>
-                    {
-                        Ordering::Greater
-                    }
-                    ((Node::Tile(_), _), (Node::Surface(_), 0f32))
-                        if a.to_surface().as_ref() == b.as_ref() =>
-                    {
-                        Ordering::Less
-                    }
+                    ((Node::Surface(a), 0f32), (Node::Tile(b), _))
+                    if b.to_surface().as_ref() == a.as_ref() =>
+                        {
+                            Ordering::Greater
+                        }
+                    ((Node::Tile(a), _), (Node::Surface(b), 0f32))
+                    if a.to_surface().as_ref() == b.as_ref() =>
+                        {
+                            Ordering::Less
+                        }
                     _ => dist_a.total_cmp(dist_b),
                 }
             })
-            .and_then(|(node, ..)| {
-                let (caret, _) = [NORTH, SOUTH, EAST, WEST]
-                    .iter()
-                    .map(|&dir| {
-                        let caret = node.to_side(dir);
-                        (caret, dist(key, caret.bounds().into()))
-                    })
-                    .min_by(|(_, dist_a), (_, dist_b)| dist_a.total_cmp(dist_b))?;
-                Some(caret)
-            })
+            .map(|(node, _)| node)
             .ok_or(NodeNotFound)
             .with_context(|_| KeyedSnafu { key })
+
+    }
+}
+
+impl <K> ClosestSideExt for Qry<'_, K> where Self: SidedQuery, Self::Query<Self::Side>: BoundedQuery<LineBounds>
+{
+    fn to_closest_side(self, target: Coord) -> Self::Query<Self::Side> {
+        let (caret, _) = [NORTH, SOUTH, EAST, WEST]
+            .iter()
+            .map(|&dir| {
+                let caret = self.to_side(dir);
+                (caret, distance(target, caret.bounds().into()))
+            })
+            .min_by(|(_, dist_a), (_, dist_b)| dist_a.total_cmp(dist_b)).unwrap();
+        caret
     }
 }

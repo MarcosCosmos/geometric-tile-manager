@@ -1,31 +1,27 @@
-use crate::ToVariantsQuery;
+use crate::{CaretQuery, ToVariantsQuery};
 use crate::caret::Caret;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
-use crate::key::{Key};
 use crate::wrap::ToEnumQuery;
 use crate::query::{BoundedQuery, Qry, Query, ToQuery};
 use crate::resolve::QueryResolver;
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Encode, Key};
+use geotm_macros::{Encode};
 use snafu::{ResultExt, Snafu};
 use std::fmt::{Debug, Display};
 use std::ops::Deref;
 use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
-pub trait NodeKey: Key + AsRef<Uuid> + Into<Uuid> {}
+pub trait NodeKey: Copy + AsRef<Uuid> + Into<Uuid> + Eq + Display + Debug + 'static {}
 
-#[derive(Copy, Clone, Eq, PartialEq, Hash, Key, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Eq, Debug, PartialEq, Hash, Serialize, Deserialize, Encode)]
 #[encode("?{}")]
 #[non_exhaustive]
 pub enum Node<T=Tile, S=Surface>
-where
-    T: Display + Debug,
-    S: Display + Debug,
 {
     Tile(T),
     Surface(S),
@@ -100,9 +96,9 @@ impl From<Node> for Uuid {
     }
 }
 
-pub trait NodeQuery: ToQuery {
-    type Caret: Key;
-    fn to_side(self, side: Cardinal) -> Self::Query<Self::Caret>;
+pub trait SidedQuery: ToQuery {
+    type Side: Copy;
+    fn to_side(self, side: Cardinal) -> Self::Query<Self::Side>;
 }
 
 impl<N> BoundedQuery<AreaBounds> for Qry<'_, N>
@@ -114,14 +110,13 @@ where
     }
 }
 
-impl<N> NodeQuery for Qry<'_, N>
+impl<N> SidedQuery for Qry<'_, N>
 where
-    N: Key,
-    Self: Query<N>,
+    N: NodeKey
 {
-    type Caret = Caret<N>;
+    type Side = Caret<N>;
 
-    fn to_side(self, side: Cardinal) -> Self::Query<Self::Caret> {
+    fn to_side(self, side: Cardinal) -> Self::Query<Self::Side> {
         self.to(Caret::new(*self, side))
     }
 }
@@ -132,6 +127,13 @@ impl InteriorQuery for Qry<'_, Node> {
             Node::Tile(tile) => self.to(tile).to_surface(),
             Node::Surface(surface) => self.to(surface),
         }
+    }
+}
+
+impl InteriorQuery for Qry<'_, Caret<Node>>
+{
+    fn to_surface(self) -> Self::Query<Surface> {
+        self.to_node().to_surface()
     }
 }
 

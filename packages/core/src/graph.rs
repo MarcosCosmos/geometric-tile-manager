@@ -5,7 +5,6 @@ use crate::geometry::{
     AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*,
 };
 use crate::iter::{IterExt, MapWith};
-use crate::key::Key;
 
 use crate::line::{Line, LineQuery};
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
@@ -13,13 +12,13 @@ use crate::node::{Node, NodeKey};
 use crate::query::{BoundedQuery, GroupInformation, Qry, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{GroupQuery, InteriorQuery, QueryResolver, ToVariantsQuery, NodeQuery, ToEnumQuery};
+use crate::{GroupQuery, InteriorQuery, QueryResolver, ToVariantsQuery, SidedQuery, ToEnumQuery};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
-use std::ops::{Index, IndexMut};
+use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -107,11 +106,11 @@ impl<'a> ToQuery for &'a Graph {
     type Query<K>
         = Qry<'a, K>
     where
-        K: Key;
+        K: Copy;
 
     fn to<Q>(self, key: Q) -> Qry<'a, Q>
     where
-        Q: Key,
+        Q: Copy,
     {
         Qry::new(self, key)
     }
@@ -283,16 +282,16 @@ impl Graph {
         }
     }
 
-    fn find_insertion_index<'a, N, L>(
-        &'a self,
+    fn find_insertion_index<N, L>(
+        &self,
         destination: L,
         target: Caret<N>,
     ) -> Option<usize>
     where
-        L: Key,
+        L: Copy,
         N: NodeKey,
-        Qry<'a, L>: LinksQuery<'a> + IntoIterator<Item=Qry<'a, N>>,
-        Qry<'a, Caret<N>>: Ord,
+        for<'a> Qry<'a, L>: LinksQuery<'a> + IntoIterator<Item=Qry<'a, N>>,
+        for<'a> Qry<'a, Caret<N>>: Ord
     {
         let destination = self.to(destination);
         let target = self.to(target);
@@ -317,7 +316,7 @@ impl Graph {
         N: NodeKey,
         Self: NeighbourIndexMut<Neighbours<N>>,
         for<'a> Qry<'a, Neighbours<N>>: LinksQuery<'a> + IntoIterator<Item=Qry<'a, N>>,
-        for <'a> Qry<'a, Caret<N>>: Ord,
+        for<'a> Qry<'a, Caret<N>>: Ord
     {
         debug_assert_ne!(a.node, b.node);
 
@@ -486,8 +485,6 @@ impl<'a> IntoIterator for &'a Graph {
 /// a mirror of the index trait specifically to facilitate neighbourhood queries.
 /// Don't want to make it public because I don't want to expose the implementation details of the graph other than through queries.
 trait NeighbourIndexMut<Idx>
-where
-    Idx: Key,
 {
     fn neighbours_mut(&mut self, index: Idx) -> &mut Vec<Uuid>;
 }

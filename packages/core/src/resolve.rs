@@ -1,13 +1,13 @@
 use crate::error::KeyedError;
-use crate::key::Key;
 use crate::query::Qry;
 use std::error::Error;
+use std::fmt::{Debug, Display};
 
 pub trait QueryResolver<K>
 where
-    K: Key,
+    K: Display + Debug,
 {
-    type OutKey: Key;
+    type OutKey: Copy;
     type ErrorDetail: Error + 'static;
 
     /// A safe method for creating a Query: unlike direct instantiation this method validates that the key is correct and resolves it into some potentially more primitive/canonical Query.

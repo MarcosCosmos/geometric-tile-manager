@@ -4,9 +4,8 @@ use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::graph::Graph;
 use crate::iter::{IterableQuery, NavIter, RangeIter};
-use crate::key::{Key};
 use crate::resolve::QueryResolver;
-use crate::node::NodeQuery;
+use crate::node::SidedQuery;
 use crate::query::{
     BoundedQuery, GroupInformation, GroupQuery, Navigation, NavigationMut, Qry, Query,
     StandardizableQuery, ToQuery,
@@ -14,7 +13,7 @@ use crate::query::{
 
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Encode, Key, ValidationError};
+use geotm_macros::{Encode, ValidationError};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
@@ -23,11 +22,11 @@ use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
-use crate::LinksQuery;
+use crate::{AxisBounds, GapBoundedQuery, LinksQuery};
 
 // As in, a line between two parallel Carets.
 // This line may or may not be fully "connected" (without cutting through the interior of any tiles)
-#[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
 #[encode("[{negative}..{positive}].{side}")]
 pub struct Line<K = Tile>
 {
@@ -62,8 +61,6 @@ impl<K> Index<Sign> for Line<K>
 }
 
 impl<N> IndexMut<Sign> for Line<N>
-where
-    N: Key,
 {
     fn index_mut(&mut self, index: Sign) -> &mut Self::Output {
         match index {
@@ -299,6 +296,16 @@ impl Ord for Qry<'_, Line> {
             .cmp(&other.bounds().side_location)
     }
 }
+
+impl PartialOrd for Qry<'_, Line>
+where
+    Self: GapBoundedQuery<AxisBounds> + Eq,
+{
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
+    }
+}
+
 
 /// For `Line` queries, navigation is among 'siblings' occupying the same row/column area:
 /// - A group of 'sibling' lines must all be parallel, with the same axis bounds, and there must be perpendiclar lines at those bounds consisting entirely of collinear carets.

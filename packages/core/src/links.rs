@@ -3,7 +3,6 @@ use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError};
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
 use crate::iter::{IterExt, MapWith};
-use crate::key::{Key};
 use crate::wrap::ToEnumQuery;
 use crate::node::{Node, NodeKey};
 use crate::query::{Qry, ToQuery};
@@ -11,26 +10,26 @@ use crate::resolve::QueryResolver;
 use crate::surface::Surface;
 use crate::tile::Tile;
 use crate::{CaretQuery, ToVariantsQuery};
-use geotm_macros::{Encode, Key};
+use geotm_macros::{Encode};
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use snafu::ResultExt;
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
 #[encode("[{}]")]
 #[repr(transparent)]
 pub struct Neighbours<K>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub Caret<K>);
 
-#[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
 #[encode("|{}|")]
 #[repr(transparent)]
 pub struct SentinelLinks<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub Caret<Surface<K>>);
 
 pub trait LinksQuery<'a>: ToQuery {
-    type Owner: Key;
-    type Node: Key;
+    type Owner: Copy;
+    type Node: Copy;
     fn items(&self) -> &'a [Uuid];
     fn to_owner(self) -> Self::Query<Self::Owner>;
 }
@@ -42,7 +41,7 @@ impl<K> Neighbours<K>
     }
 }
 
-#[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Encode)]
 #[encode("?{}")]
 pub enum Links<N=Neighbours<Node>, S=SentinelLinks> where N: Display + Debug, S: Display + Debug {
     Neighbours(N),

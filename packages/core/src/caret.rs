@@ -1,25 +1,24 @@
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::{AxisBounds, Cardinal, LineBounds, Sign};
 use crate::graph::Graph;
-use crate::key::{Key};
 use crate::links::Neighbours;
-use crate::node::{NodeKey, NodeQuery};
-use crate::query::{
-    BoundedQuery, GapBoundedQuery, Navigation, NavigationMut, Qry, ToQuery,
-};
+use crate::node::{NodeKey, SidedQuery};
+use crate::query::{BoundedQuery, GapBoundedQuery, Navigation, NavigationMut, Qry, Query, ToQuery};
 use crate::resolve::QueryResolver;
 
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Encode, Key};
+use geotm_macros::{Encode};
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use snafu::ResultExt;
 use std::cmp::Ordering;
+use std::fmt::{Display};
+use crate::AreaBounds;
 
 /// A caret is a position on the side of a node.
 /// they provide the step function for navigating along the gutter of carets parallel to them.
-#[derive(Copy, Clone, Eq, PartialEq, Key, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
 #[encode("{node}.{side}")]
 pub struct Caret<K>
 {
@@ -36,8 +35,8 @@ impl<K> Caret<K>
 }
 
 pub trait CaretQuery: ToQuery {
-    type Node: Key;
-    type Neighbours: Key;
+    type Node: Copy;
+    type Neighbours: Copy;
     fn to_node(self) -> Self::Query<Self::Node>;
 
     fn to_neighbours(self) -> Self::Query<Self::Neighbours>;
@@ -45,7 +44,7 @@ pub trait CaretQuery: ToQuery {
 
 pub trait CaretNavigationMut<N>: NavigationMut
 where
-    N: Key,
+    N: Copy,
 {
     fn set_node(&mut self, node: N);
 
@@ -69,7 +68,7 @@ where
 
 impl<N> CaretQuery for Qry<'_, Caret<N>>
 where
-    N: NodeKey,
+    N: Copy,
     Self: ToQuery,
 {
     type Node = N;
@@ -84,24 +83,21 @@ where
     }
 }
 
-
-impl<N> InteriorQuery for Qry<'_, Caret<N>>
-where
-    N: NodeKey,
-    Self: ToQuery<Query<N>: InteriorQuery + ToQuery<Query<Surface>=Self::Query<Surface>>>,
-{
-    fn to_surface(self) -> Self::Query<Surface> {
-        self.to_node().to_surface()
-    }
-}
-
 impl<'a, N> Ord for Qry<'a, Caret<N>>
 where
-    N: NodeKey,
-    Self: GapBoundedQuery<AxisBounds>,
+    Self: GapBoundedQuery<AxisBounds> + Eq + PartialOrd,
 {
     fn cmp(&self, other: &Self) -> Ordering {
         self.gapped_bounds().cmp(&other.gapped_bounds())
+    }
+}
+
+impl<N> PartialOrd for Qry<'_, Caret<N>>
+where
+    Self: GapBoundedQuery<AxisBounds> + Eq,
+{
+    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+        Some(self.cmp(other))
     }
 }
 
@@ -126,7 +122,7 @@ impl Navigation for Qry<'_, Caret<Tile>> {
 impl<N> QueryResolver<Caret<N>> for Graph
 where
     Self: QueryResolver<N, OutKey = N>,
-    N: NodeKey + 'static,
+    N: NodeKey,
 {
     type OutKey = Caret<N>;
     type ErrorDetail = KeyedError<N, <Self as QueryResolver<N>>::ErrorDetail>;
