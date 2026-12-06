@@ -1,6 +1,16 @@
-use crate::query::Navigation;
 use std::iter::{Chain, Once};
-use std::ops::{Deref, DerefMut};
+use std::ops::{Deref, DerefMut, Not};
+
+pub trait Navigation: Deref<Target: Copy> {
+    type Direction: Copy + Not<Output = Self::Direction>;
+
+    fn peek(&self, direction: Self::Direction) -> Option<Self::Target>;
+}
+
+pub trait NavigationMut: Navigation {
+    fn next(&mut self, direction: Self::Direction) -> Option<&mut Self>;
+    fn set_target(&mut self, target: Self::Target);
+}
 
 pub trait IterableQuery: Navigation + Sized {
     fn to_next(self, direction: Self::Direction) -> Option<Self>;
@@ -14,7 +24,7 @@ pub trait IterableQuery: Navigation + Sized {
 }
 impl<T> IterableQuery for T
 where
-    T: Navigation + DerefMut + Eq,
+    T: Navigation + DerefMut,
 {
     fn to_next(mut self, direction: Self::Direction) -> Option<Self> {
         *self = self.peek(direction)?;

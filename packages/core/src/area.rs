@@ -5,30 +5,30 @@ use crate::geometry::{
     AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_WEST, SOUTH, Sign, WEST,
 };
 use crate::graph::Graph;
-use crate::iter::RangeIter;
+use crate::navigation::RangeIter;
 use crate::resolve::QueryResolver;
 
 use crate::line::Line;
 use crate::node::NodeKey;
+use crate::query::SidedQuery;
 use crate::query::{BoundedQuery, GroupInformation, GroupQuery, Qry, StandardizableQuery, ToQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Encode, ValidationError};
+use geotm_macros::{Shorthand, ValidationError};
 use itertools::{Itertools, Tuples};
-use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::fmt::Debug;
 use std::iter::Map;
 use std::ops::{Index, IndexMut};
-use crate::SidedQuery;
 
 /// Generally dividers will be clean lines that don't intersect any tiles,
 /// but the start or end may or may not result in cutting through some tiles
 /// Note: it is possible for a transform container to start and end with the same pair of ids and have no dividers.
 ///     in this case it is a single row/column or even single tile.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("[{north_west}..{north_east}..{south_west}..{south_east}]")]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("[{north_west}..{north_east}..{south_west}..{south_east}]")]
 pub struct Area<K = Tile>
 {
     #[serde(bound = "K: Serialize + DeserializeOwned")]

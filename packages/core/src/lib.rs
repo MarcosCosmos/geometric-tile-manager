@@ -5,7 +5,7 @@ pub mod wrap;
 pub mod error;
 pub mod geometry;
 pub mod graph;
-pub mod iter;
+pub mod navigation;
 pub mod line;
 pub mod links;
 pub mod node;

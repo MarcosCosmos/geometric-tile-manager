@@ -4,15 +4,15 @@ use crate::command::transform::SegmentedArea;
 use crate::geometry::{
     AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*,
 };
-use crate::iter::{IterExt, MapWith};
+use crate::navigation::{IterExt, MapWith};
 
 use crate::line::{Line, LineQuery};
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
 use crate::node::{Node, NodeKey};
-use crate::query::{BoundedQuery, GroupInformation, Qry, ToQuery};
+use crate::query::{BoundedQuery, GroupInformation, Qry, SidedQuery, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{GroupQuery, InteriorQuery, QueryResolver, ToVariantsQuery, SidedQuery};
+use crate::{GroupQuery, InteriorQuery, QueryResolver, ToVariantsQuery};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;

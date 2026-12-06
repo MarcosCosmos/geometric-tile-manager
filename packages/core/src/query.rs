@@ -1,15 +1,27 @@
-use crate::geometry::{AxisBounds, LineBounds, Sign};
 use crate::graph::Graph;
 
+use crate::Cardinal;
 use std::fmt::{Debug, Display, Formatter};
-use std::ops::{Deref, DerefMut, Not};
-use crate::InteriorQuery;
+use std::ops::{Deref, DerefMut};
+pub trait Query<K>: Deref<Target = K> + Copy
+where
+    K: Copy,
+{
+}
+
+// todo: add serialisation requirement to output the results once other testing has started.
+pub trait ToQuery: Copy {
+    type Graph;
+    type Query<K>: Query<K> where K: Copy;
+    fn to<K>(self, key: K) -> Self::Query<K> where K: Copy;
+    fn graph(&self) -> Self::Graph;
+}
 
 // todo: consider moving to_normalized entirely into utils e.g. as the replacement for desugaring.
 /// Implementation details for normalization and validation to ensure that keys are safe to query.
 /// Warning: these methods may panic for outer keys e.g. Caret<Tile> whose inner keys are invalid.
 /// In general, this trait only normalizes or validates the key against requirements specific to the outermost type.
-/// [`QueryResolver`]s are the correct way to process untrusted keys, as they responsible for composing whole key standardization. 
+/// [`QueryResolver`]s are the correct way to process untrusted keys, as they responsible for composing whole key standardization.
 pub trait StandardizableQuery: Sized {
     type Error;
     fn to_normalized(self) -> Self {
@@ -21,39 +33,13 @@ pub trait StandardizableQuery: Sized {
     }
 }
 
-// todo: add serialisation requirement to output the results once other testing has started.
-pub trait ToQuery: Copy {
-    type Graph;
-    type Query<K>: Query<K> where K: Copy;
-    fn to<K>(self, key: K) -> Self::Query<K> where K: Copy;
-    fn graph(&self) -> Self::Graph;
-}
-
-pub trait Query<K>: Deref<Target = K> + Copy
-where
-    K: Copy,
-{
+pub trait SidedQuery: ToQuery {
+    type Side: Copy;
+    fn to_side(self, side: Cardinal) -> Self::Query<Self::Side>;
 }
 
 pub trait BoundedQuery<B> {
     fn bounds(&self) -> B;
-}
-
-pub trait GapBoundedQuery<B> {
-    fn gapped_bounds(&self) -> B;
-}
-
-impl<'a, K> GapBoundedQuery<AxisBounds> for Qry<'a, K>
-where Self: BoundedQuery<LineBounds> + ToQuery<Graph = &'a Graph> + InteriorQuery,
-{
-    fn gapped_bounds(&self) -> AxisBounds {
-        let mut result = self.bounds().axis_bounds;
-        for sign in Sign::ALL {
-            let surface = *self.to_surface();
-            result[sign] += sign * self.graph().gaps[surface.as_ref()];
-        }
-        result
-    }
 }
 
 pub trait GroupInformation {
@@ -70,17 +56,6 @@ pub trait GroupQuery: ToQuery {
 pub trait GroupableQuery: ToQuery {
     type Group: Copy;
     fn to_group(self) -> Self::Query<Self::Group>;
-}
-
-pub trait Navigation: Deref<Target: Copy> {
-    type Direction: Copy + Not<Output = Self::Direction>;
-
-    fn peek(&self, direction: Self::Direction) -> Option<Self::Target>;
-}
-
-pub trait NavigationMut: Navigation {
-    fn next(&mut self, direction: Self::Direction) -> Option<&mut Self>;
-    fn set_target(&mut self, target: Self::Target);
 }
 
 /// A transparent wrapper struct containing a key and a context that facilitates a (pure) functional query language for describing the graph.

@@ -1,5 +1,3 @@
-use std::fmt::Debug;
-use serde::{Deserialize, Serialize};
 use crate::area::{Area, AreaQuery};
 use crate::command::RawCommandExecutor;
 use crate::command::transform::{Transform, TransformError, TransformQuery, TransformSurroundings};
@@ -7,17 +5,19 @@ use crate::error::{KeyedError, KeyedSnafu, QueryError};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Cardinal, Sign};
 use crate::graph::Graph;
-use crate::iter::IterableQuery;
+use crate::navigation::IterableQuery;
 use crate::resolve::QueryResolver;
+use serde::{Deserialize, Serialize};
+use std::fmt::Debug;
 
 use crate::line::LineQuery;
-use crate::query::{BoundedQuery, GroupInformation, Qry, StandardizableQuery, ToQuery};
+use crate::query::{BoundedQuery, GroupInformation, Qry, SidedQuery, StandardizableQuery, ToQuery};
+use crate::{Axis, AxisBounds, InteriorQuery, LineBounds};
+use geotm_macros::Shorthand;
 use snafu::ResultExt;
-use geotm_macros::Encode;
-use crate::{Axis, AxisBounds, InteriorQuery, SidedQuery};
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("AxisShape({axis}, {bounds})")]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("AxisShape({axis}, {bounds})")]
 pub struct AxisShape {
     pub axis: Axis,
     pub bounds: AxisBounds,
@@ -26,6 +26,25 @@ pub struct AxisShape {
 impl AxisShape {
     pub fn new(axis: Axis, bounds: AxisBounds) -> Self {
         Self { axis, bounds }
+    }
+}
+
+
+
+pub trait GapBoundedQuery<B> {
+    fn gapped_bounds(&self) -> B;
+}
+
+impl<'a, K> GapBoundedQuery<AxisBounds> for Qry<'a, K>
+where Self: BoundedQuery<LineBounds> + ToQuery<Graph = &'a Graph> + InteriorQuery,
+{
+    fn gapped_bounds(&self) -> AxisBounds {
+        let mut result = self.bounds().axis_bounds;
+        for sign in Sign::ALL {
+            let surface = *self.to_surface();
+            result[sign] += sign * self.graph().gaps[surface.as_ref()];
+        }
+        result
     }
 }
 

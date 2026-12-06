@@ -6,20 +6,20 @@ use crate::geometry::{EAST, WEST};
 use crate::graph::Graph;
 use crate::line::Line;
 use crate::links::SentinelLinks;
-use crate::node::{Node, NodeKey, NodeNotFound, SidedQuery};
-use crate::query::{Qry, Query, StandardizableQuery, ToQuery};
+use crate::node::{Node, NodeKey, NodeNotFound};
+use crate::query::{Qry, Query, SidedQuery, StandardizableQuery, ToQuery};
 use crate::resolve::QueryResolver;
 use crate::tile::Tile;
-use geotm_macros::{Encode};
+use geotm_macros::Shorthand;
 use itertools::Itertools;
-use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, ensure};
 use std::any::TypeId;
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("%{}")]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("%{}")]
 #[repr(transparent)]
 pub struct Surface<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K);
 

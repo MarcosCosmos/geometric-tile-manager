@@ -4,14 +4,15 @@ use crate::resolve::QueryResolver;
 use serde::Serialize;
 use std::error::Error;
 use std::fmt::{Debug, Display};
-use geotm_macros::Encode;
+use geotm_macros::Shorthand;
 
 pub mod add;
 pub mod transform;
 pub mod delete;
+pub mod connect;
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Encode)]
-#[encode("Response({resolved_key}, {outcome})")]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Shorthand)]
+#[fmt("Response({resolved_key}, {outcome})")]
 pub struct Response<K, O> {
     #[serde(bound = "K: Serialize")]
     pub resolved_key: K,

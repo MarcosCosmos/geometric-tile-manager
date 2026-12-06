@@ -9,7 +9,7 @@ use crate::prelude::GroupableQuery;
 use crate::query::{Qry, StandardizableQuery, ToQuery};
 use crate::resolve::QueryResolver;
 use crate::surface::{InteriorQuery, Surface};
-use geotm_macros::{Encode};
+use geotm_macros::{Shorthand};
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use snafu::{ResultExt, ensure};
@@ -17,8 +17,8 @@ use std::any::TypeId;
 use uuid::Uuid;
 use crate::CaretQuery;
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("#{}")]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("#{}")]
 #[repr(transparent)]
 pub struct Tile<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K);
 

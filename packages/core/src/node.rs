@@ -1,25 +1,25 @@
-use crate::{CaretQuery, ToVariantsQuery};
 use crate::caret::Caret;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
-use crate::wrap::ToEnumQuery;
-use crate::query::{BoundedQuery, Qry, ToQuery};
+use crate::query::{BoundedQuery, Qry, SidedQuery, ToQuery};
 use crate::resolve::QueryResolver;
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Encode};
+use crate::wrap::ToEnumQuery;
+use crate::{CaretQuery, ToVariantsQuery};
+use geotm_macros::Shorthand;
+use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::fmt::{Debug, Display};
 use std::ops::Deref;
-use serde::{Deserialize, Serialize};
 use uuid::Uuid;
 
 pub trait NodeKey: Copy + AsRef<Uuid> + Into<Uuid> + Eq + Display + Debug + 'static {}
 
-#[derive(Copy, Clone, Eq, Debug, PartialEq, Hash, Serialize, Deserialize, Encode)]
-#[encode("?{}")]
+#[derive(Copy, Clone, Eq, Debug, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
+#[fmt("?{}")]
 #[non_exhaustive]
 pub enum Node<T=Tile, S=Surface>
 {
@@ -94,11 +94,6 @@ impl From<Node> for Uuid {
             Node::Surface(surface) => surface.0,
         }
     }
-}
-
-pub trait SidedQuery: ToQuery {
-    type Side: Copy;
-    fn to_side(self, side: Cardinal) -> Self::Query<Self::Side>;
 }
 
 impl<N> BoundedQuery<AreaBounds> for Qry<'_, N>

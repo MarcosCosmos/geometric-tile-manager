@@ -8,15 +8,16 @@ use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, Axis, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign,
 };
-use crate::query::{BoundedQuery};
-use geotm_macros::{Encode, ValidationError};
+use crate::query::BoundedQuery;
+use geotm_macros::{Shorthand, ValidationError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::fmt::Debug;
+
 /// todo: transforming a surface by one axis might get weird with the gap so I'll have to redesign the params?
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("Transform({target}, {shape})")]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("Transform({target}, {shape})")]
 pub struct Transform<T, S>
 {
     #[serde(bound = "T: Serialize + DeserializeOwned")]

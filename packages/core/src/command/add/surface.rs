@@ -1,6 +1,6 @@
 use std::fmt::Debug;
 use serde::{Deserialize, Serialize};
-use geotm_macros::Encode;
+use geotm_macros::Shorthand;
 use crate::command::RawCommandExecutor;
 use crate::command::transform::surface::SurfaceShape;
 use crate::error::{KeyedError, QueryError};
@@ -14,8 +14,8 @@ use crate::surface::Surface;
 /// It always results in space being subtracted from each of the selection's areas.
 /// It has the loosest requirements: only that there is some non-zero area in the row/column around the line.
 /// Unlike other selections, it will never expand the selection line.
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("AddSurface({shape})")]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("AddSurface({shape})")]
 pub struct AddSurface
 {
     pub shape: SurfaceShape,

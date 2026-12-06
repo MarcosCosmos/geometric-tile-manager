@@ -11,10 +11,10 @@ use crate::surface::Surface;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::fmt::Debug;
-use geotm_macros::Encode;
+use geotm_macros::Shorthand;
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("SurfaceShape({gap}, {bounds})")]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("SurfaceShape({gap}, {bounds})")]
 pub struct SurfaceShape {
     pub gap: i32,
     pub bounds: AreaBounds,

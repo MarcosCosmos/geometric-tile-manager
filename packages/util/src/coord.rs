@@ -1,14 +1,14 @@
+use geotm_core::error::{KeyedError, KeyedSnafu};
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
-use geotm_core::node::{Node, NodeNotFound, SidedQuery};
-use geotm_core::query::{BoundedQuery, Qry};
+use geotm_core::node::{Node, NodeNotFound};
+use geotm_core::query::{BoundedQuery, Qry, SidedQuery};
 use geotm_core::{Graph, InteriorQuery, LineBounds, QueryResolver, ToQuery, ToVariantsQuery};
 use serde::{Deserialize, Serialize};
+use snafu::ResultExt;
 use std::cmp::Ordering;
 use std::fmt::{Display, Formatter};
 use std::ops::{Index, IndexMut};
-use snafu::ResultExt;
-use geotm_core::error::{KeyedError, KeyedSnafu};
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct Coord {

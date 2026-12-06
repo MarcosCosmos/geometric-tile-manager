@@ -12,7 +12,7 @@ use crate::geometry::{
     AreaBounds, AxisBounds, Cardinal, EAST, LineBounds, NORTH, SOUTH, Sign, WEST,
 };
 use crate::graph::Graph;
-use crate::iter::IterableQuery;
+use crate::navigation::IterableQuery;
 use crate::resolve::QueryResolver;
 
 use crate::line::{Line, LineQuery};
@@ -21,7 +21,7 @@ use crate::query::{GroupInformation, Qry, StandardizableQuery, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
 use snafu::{ResultExt, ensure};
-use geotm_macros::Encode;
+use geotm_macros::Shorthand;
 use crate::{CaretQuery, InteriorQuery};
 use crate::command::transform::area::AxisShape;
 
@@ -30,8 +30,8 @@ use crate::command::transform::area::AxisShape;
 /// It always results in space being subtracted from each of the selection's areas.
 /// It has the loosest requirements: only that there is some non-zero area in the row/column around the line.
 /// Unlike other selections, it will never expand the selection line.
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("AddTile({destination}, {shape})")]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("AddTile({destination}, {shape})")]
 pub struct AddTile<D=Line, S=AxisBounds>
 {
     #[serde(bound = "D: Serialize + DeserializeOwned")]

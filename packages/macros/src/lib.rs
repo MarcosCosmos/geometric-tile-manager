@@ -8,7 +8,7 @@ use syn::{
     LitStr, Type, parse_macro_input,
 };
 
-#[proc_macro_derive(Encode, attributes(encode))]
+#[proc_macro_derive(Shorthand, attributes(fmt))]
 pub fn encode_derive(input: TokenStream) -> TokenStream {
     let mut input = parse_macro_input!(input as DeriveInput);
     input.generics.make_where_clause();
@@ -33,15 +33,15 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
     let global_fmt = input
         .attrs
         .iter()
-        .find(|a| a.path().segments.len() == 1 && a.path().segments[0].ident == "encode")
+        .find(|a| a.path().segments.len() == 1 && a.path().segments[0].ident == "fmt")
         .map(|attr| {
             attr.parse_args::<LitStr>()
-                .expect("Bad encode(\"...\") attribute: should be a string literal")
+                .expect("Bad fmt(\"...\") attribute: should be a string literal")
         });
 
     let body = match input.data {
         Data::Struct(DataStruct { fields, .. }) => {
-            let fmt = global_fmt.expect("Missing required attribute encode(\"...\")");
+            let fmt = global_fmt.expect("Missing required attribute fmt(\"...\")");
             let result = match &fields {
                 Fields::Named(FieldsNamed { named, .. }) => {
                     let result = skip_phantom(named).map(|field| {
@@ -66,13 +66,13 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
             let parts = variants.into_iter().map(|variant|  {
                 let variant_ident = variant.ident;
                 let local_fmt = variant.attrs.iter()
-                    .find(|a| a.path().segments.len() == 1 && a.path().segments[0].ident == "encode")
+                    .find(|a| a.path().segments.len() == 1 && a.path().segments[0].ident == "fmt")
                     .map(|attr| {
                         attr.parse_args::<LitStr>()
-                            .expect("Bad encode(\"...\") attribute: should be a string literal")
+                            .expect("Bad fmt(\"...\") attribute: should be a string literal")
                     });
                 let fmt = local_fmt.as_ref().or(global_fmt.as_ref())
-                    .unwrap_or_else(|| panic!("Variant {} is missing required attribute encode(\"...\") (a root attribute is allowed if compatible)", variant_ident));
+                    .unwrap_or_else(|| panic!("Variant {} is missing required attribute fmt(\"...\") (a root attribute is allowed if compatible)", variant_ident));
                 match &variant.fields {
                     Fields::Named(FieldsNamed { named, .. } ) => {
                         let fields = named.iter().map(|field| {
@@ -113,7 +113,7 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
             }
         }
         _ => {
-            panic!("Encode can only be derived on structs and enums.")
+            panic!("Shorthand can only be derived on structs and enums.")
         }
     };
     quote! {

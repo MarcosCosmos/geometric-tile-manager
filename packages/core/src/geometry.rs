@@ -1,17 +1,17 @@
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
-use geotm_macros::{Encode};
+use geotm_macros::{Shorthand};
 use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::fmt::{Display, Formatter};
 use std::ops::{Index, IndexMut, Mul, Not};
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Shorthand)]
 pub enum Axis {
-    #[encode("X")]
+    #[fmt("X")]
     Horizontal,
-    #[encode("Y")]
+    #[fmt("Y")]
     Vertical,
 }
 
@@ -22,11 +22,11 @@ impl Axis {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Encode)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Shorthand)]
 pub enum Sign {
-    #[encode("-")]
+    #[fmt("-")]
     Negative,
-    #[encode("+")]
+    #[fmt("+")]
     Positive,
 }
 
@@ -45,8 +45,8 @@ impl Mul<i32> for Sign {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Encode)]
-#[encode("{negative}..{positive}")]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
+#[fmt("{negative}..{positive}")]
 pub struct AxisBounds {
     pub negative: i32,
     pub positive: i32,
@@ -178,8 +178,8 @@ impl Ord for AxisBounds {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Encode)]
-#[encode("(X: {horizontal}, Y: {vertical})")]
+#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
+#[fmt("(X: {horizontal}, Y: {vertical})")]
 pub struct AreaBounds {
     horizontal: AxisBounds,
     vertical: AxisBounds,
@@ -194,8 +194,8 @@ impl AreaBounds {
     }
 }
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize, Encode)]
-#[encode("({side_location}/{axis_bounds}).{side}")]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
+#[fmt("({side_location}/{axis_bounds}).{side}")]
 pub struct LineBounds {
     pub side: Cardinal,
     pub side_location: i32,

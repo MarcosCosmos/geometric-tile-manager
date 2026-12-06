@@ -2,13 +2,13 @@ use std::fmt::Debug;
 use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
 use snafu::ResultExt;
-use geotm_macros::Encode;
+use geotm_macros::Shorthand;
 use crate::{Graph, QueryResolver, Surface, ToQuery};
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::query::Qry;
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("DeleteSurface({target})")]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("DeleteSurface({target})")]
 pub struct DeleteSurface<T=Surface>
 {
     #[serde(bound = "T: Serialize + DeserializeOwned")]

@@ -3,31 +3,32 @@ use crate::caret::{Caret, CaretQuery};
 use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::graph::Graph;
-use crate::iter::{IterableQuery, NavIter, RangeIter};
-use crate::resolve::QueryResolver;
-use crate::node::SidedQuery;
+use crate::navigation::{IterableQuery, NavIter, Navigation, NavigationMut, RangeIter};
+use crate::query::SidedQuery;
 use crate::query::{
-    BoundedQuery, GroupInformation, GroupQuery, Navigation, NavigationMut, Qry, Query,
+    BoundedQuery, GroupInformation, GroupQuery, Qry, Query,
     StandardizableQuery, ToQuery,
 };
+use crate::resolve::QueryResolver;
 
+use crate::command::transform::area::GapBoundedQuery;
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Encode, ValidationError};
+use crate::{AxisBounds, LinksQuery};
+use geotm_macros::{Shorthand, ValidationError};
 use itertools::Itertools;
-use serde::{Deserialize, Serialize};
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
-use crate::{AxisBounds, GapBoundedQuery, LinksQuery};
 
 // As in, a line between two parallel Carets.
 // This line may or may not be fully "connected" (without cutting through the interior of any tiles)
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Encode)]
-#[encode("[{negative}..{positive}].{side}")]
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("[{negative}..{positive}].{side}")]
 pub struct Line<K = Tile>
 {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
