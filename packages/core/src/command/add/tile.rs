@@ -238,7 +238,7 @@ impl RawCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
                 Cardinal::new(!command.destination.side.axis, sign),
             );
             cross_side[!command.destination.side.sign] = command.destination[sign];
-            self.refresh_connections(cross_side);
+            self.refresh_tile_connections(cross_side);
         }
 
         self.execute(Transform::new(

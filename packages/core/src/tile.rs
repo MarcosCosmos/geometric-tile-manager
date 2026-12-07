@@ -9,7 +9,7 @@ use crate::query::TryToQuery;
 use crate::query::{Qry, StandardizableQuery, ToQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::wrap::ToEnumQuery;
-use crate::{CaretQuery, GapBoundedQuery};
+use crate::{BoundedQuery, CaretQuery, GapBoundedQuery};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -108,7 +108,7 @@ impl StandardizableQuery for Qry<'_, Tile> {
 
 impl Ord for Qry<'_, Caret<Tile>> {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.gapped_bounds().cmp(&other.gapped_bounds())
+        self.bounds().axis_bounds.cmp(&other.bounds().axis_bounds)
     }
 }
 

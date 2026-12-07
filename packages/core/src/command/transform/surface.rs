@@ -1,4 +1,4 @@
-use crate::AreaBounds;
+use crate::{AreaBounds, Cardinal, SidedQuery, Sign};
 use crate::command::RawCommandExecutor;
 use crate::command::transform::{Transform, TransformError};
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
@@ -84,8 +84,12 @@ impl RawCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
                     command.shape.gap,
                     Positive,
                 );
-                println!("{axis} intermediate: {:#?}", self);
             }
+        }
+
+        for dir in Cardinal::ALL {
+            // here we we are just fixing ordering; surfaces are allowed to connect arbitrarily, but we still want them to be well ordered.
+            self.refresh_surface_connections(*self.to(command.target).to_side(dir));
         }
 
         if gap_changed {

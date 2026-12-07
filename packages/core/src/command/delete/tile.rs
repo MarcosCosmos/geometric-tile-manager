@@ -4,8 +4,8 @@ use crate::error::{KeyedError, KeyedSnafu, QueryError};
 use crate::query::{Qry, TryToQuery};
 use crate::{
     AreaBounds, AreaQuery, AxisShape, BoundedQuery, Cardinal, Caret, CaretQuery, Graph,
-    GroupableQuery, LineQuery, SidedQuery, Sign, StandardizableQuery, Tile, ToQuery,
-    Transform, TransformQuery,
+    GroupableQuery, LineQuery, SidedQuery, Sign, StandardizableQuery, Tile, ToQuery, Transform,
+    TransformQuery,
 };
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
@@ -94,11 +94,10 @@ impl RawCommandExecutor<DeleteTile> for Graph {
     type Outcome = ();
 
     fn execute(&mut self, command: DeleteTile) -> Self::Outcome {
-
         // first remove cross-axis connections
         for dir in (!command.target.side.axis).to_cardinals() {
             let caret = self.to(command.target.node).to_side(dir);
-            let neighbours: Vec<_> = caret.to_neighbours().into_iter().map(|qry|*qry).collect();
+            let neighbours: Vec<_> = caret.to_neighbours().into_iter().map(|qry| *qry).collect();
             if neighbours.is_empty() {
                 let sentinel = *caret.to_group().to_sentinel().unwrap();
                 self.disconnect_sentinel(sentinel, command.target.node);
@@ -112,10 +111,10 @@ impl RawCommandExecutor<DeleteTile> for Graph {
             }
         }
 
-
-        if let Some(surroundings ) = self.to(command).surroundings() {
+        if let Some(surroundings) = self.to(command).surroundings() {
             let surrounding_area = surroundings.area();
-            let mut surrounding_bounds = self.to(surrounding_area).bounds()[command.target.side.axis];
+            let mut surrounding_bounds =
+                self.to(surrounding_area).bounds()[command.target.side.axis];
 
             let target = self.to(command.target).to_node();
             let surrounding_lines = Sign::ALL.map(|sign| {
@@ -136,7 +135,10 @@ impl RawCommandExecutor<DeleteTile> for Graph {
                 if let Some(adjacent) = adjacent {
                     self.change_connections(adjacent, Some(side), opp_adjacent);
                 } else {
-                    self.disconnect_sentinel(*self.to(side).to_sentinel().unwrap(), command.target.node)
+                    self.disconnect_sentinel(
+                        *self.to(side).to_sentinel().unwrap(),
+                        command.target.node,
+                    )
                 }
             }
 

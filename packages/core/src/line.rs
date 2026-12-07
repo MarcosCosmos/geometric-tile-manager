@@ -6,9 +6,7 @@ use crate::graph::Graph;
 use crate::navigation::{IterableQuery, NavIter, Navigation, NavigationMut, RangeIter};
 use crate::query::SidedQuery;
 use crate::query::TryToQuery;
-use crate::query::{
-    BoundedQuery, GroupInformation, GroupQuery, Qry, StandardizableQuery, ToQuery,
-};
+use crate::query::{BoundedQuery, GroupInformation, GroupQuery, Qry, StandardizableQuery, ToQuery};
 
 use crate::command::transform::area::GapBoundedQuery;
 use crate::surface::{InteriorQuery, Surface};
@@ -292,8 +290,6 @@ impl Ord for Qry<'_, Line> {
 }
 
 impl PartialOrd for Qry<'_, Line>
-where
-    Self: GapBoundedQuery<AxisBounds> + Eq,
 {
     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
         Some(self.cmp(other))

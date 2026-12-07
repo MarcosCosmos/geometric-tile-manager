@@ -12,7 +12,7 @@ use crate::node::{Node, NodeKey};
 use crate::query::{BoundedQuery, GroupInformation, Qry, SidedQuery, ToQuery, TryToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{GroupQuery, InteriorQuery, ToVariantsQuery};
+use crate::{CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, ToVariantsQuery};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
@@ -371,12 +371,12 @@ impl Graph {
             .collect::<Vec<_>>();
 
         for &target_caret in &targets {
-            let target_bounds = self.to(target_caret).bounds().axis_bounds;
+            let target_bounds = self.to(target_caret).gapped_bounds();
             for &remove_caret in &removes {
                 self.disconnect(target_caret, remove_caret);
             }
             for &replacement_caret in &replacements {
-                let replacement_bounds = self.to(replacement_caret).bounds().axis_bounds;
+                let replacement_bounds = self.to(replacement_caret).gapped_bounds();
                 match replacement_bounds.alignment(&target_bounds) {
                     BoundsAlignment::Before | BoundsAlignment::After => {}
                     _ => {
@@ -387,9 +387,9 @@ impl Graph {
         }
     }
 
-    /// note: the replacements are attached to the scope, since it's possible that at this stage the scope has no opposites yet
-    /// todo: this can probably be generalized to accept something that iterates over a range of carets so it also supports surfaces.
-    pub(crate) fn refresh_connections(&mut self, target: Line) {
+    /// note: this method is not as simple as re-ordering links; it revolves the situation where two lines are internally connected but the connections between the lines are arbitrarily broken (generally during a transform).
+    pub(crate) fn refresh_tile_connections(&mut self, target: Line)
+    {
         let target = self.to(target);
         let targets: Vec<_> = target.into_iter().map(|c| *c).collect();
 
@@ -403,7 +403,7 @@ impl Graph {
             let opposing_side = !target.side;
 
             for target_caret in targets {
-                let target_bounds = self.to(target_caret).bounds().axis_bounds;
+                let target_bounds = self.to(target_caret).gapped_bounds();
                 for &opposing in &opposites {
                     self.disconnect(target_caret, Caret::new(opposing, opposing_side));
                 }
@@ -427,6 +427,27 @@ impl Graph {
             }
             for target_caret in targets {
                 self.link_sentinel(sentinel, target_caret.node);
+            }
+        }
+    }
+
+    pub(crate) fn refresh_surface_connections(&mut self, target: Caret<Surface>)
+    {
+        let target = self.to(target);
+        let target_bounds = target.bounds().axis_bounds;
+
+        let opposites: Vec<_> = self.to(target).to_neighbours().into_iter().map(|query| *query)
+            .collect();
+
+        let target = *target;
+
+        if !opposites.is_empty() {
+            // sentinels are special and connect on the same side as where they are located.
+            let opposing_side = !target.side;
+            for &opposing in &opposites {
+                let opposing_caret = Caret::new(opposing, opposing_side);
+                self.disconnect(target, opposing_caret);
+                self.connect(target, opposing_caret);
             }
         }
     }
