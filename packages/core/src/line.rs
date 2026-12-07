@@ -7,7 +7,7 @@ use crate::navigation::{IterableQuery, NavIter, Navigation, NavigationMut, Range
 use crate::query::SidedQuery;
 use crate::query::TryToQuery;
 use crate::query::{
-    BoundedQuery, GroupInformation, GroupQuery, Qry, Query, StandardizableQuery, ToQuery,
+    BoundedQuery, GroupInformation, GroupQuery, Qry, StandardizableQuery, ToQuery,
 };
 
 use crate::command::transform::area::GapBoundedQuery;

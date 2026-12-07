@@ -1,6 +1,5 @@
 use eframe::emath::{Rect, Vec2};
 use eframe::epaint::{CornerRadius, Stroke};
-use egui::Role::Caret;
 use egui::epaint::RectShape;
 use egui::{Color32, Rangef, Sense, StrokeKind};
 use geotm_core::command::transform::Transform;

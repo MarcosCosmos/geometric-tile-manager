@@ -1,5 +1,5 @@
 use crate::area::Area;
-use crate::caret::{Caret, CaretQuery};
+use crate::caret::Caret;
 use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
 use crate::geometry::{EAST, WEST};
 use crate::graph::Graph;
@@ -7,7 +7,7 @@ use crate::line::Line;
 use crate::links::SentinelLinks;
 use crate::node::{Node, NodeKey, NodeNotFound};
 use crate::query::TryToQuery;
-use crate::query::{Qry, Query, SidedQuery, StandardizableQuery, ToQuery};
+use crate::query::{Qry, SidedQuery, StandardizableQuery, ToQuery};
 use crate::tile::Tile;
 use crate::{BoundedQuery, ToEnumQuery};
 use geotm_macros::Shorthand;

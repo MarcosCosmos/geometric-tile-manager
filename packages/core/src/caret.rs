@@ -6,7 +6,7 @@ use crate::node::NodeKey;
 use crate::query::TryToQuery;
 use crate::query::{BoundedQuery, Qry, SidedQuery, ToQuery};
 
-use crate::navigation::{Navigation, NavigationMut};
+use crate::navigation::Navigation;
 use crate::tile::Tile;
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;

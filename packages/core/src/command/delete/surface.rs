@@ -1,7 +1,7 @@
 use crate::command::RawCommandExecutor;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::query::{Qry, TryToQuery};
-use crate::{Cardinal, Caret, CaretQuery, Graph, SidedQuery, Surface, Tile, ToQuery};
+use crate::{Cardinal, Caret, CaretQuery, Graph, SidedQuery, Surface, ToQuery};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

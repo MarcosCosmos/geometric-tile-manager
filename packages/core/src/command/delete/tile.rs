@@ -1,11 +1,10 @@
-use crate::Sign::{Negative, Positive};
 use crate::command::RawCommandExecutor;
 use crate::command::transform::{TransformError, TransformSurroundings};
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
 use crate::query::{Qry, TryToQuery};
 use crate::{
-    Area, AreaBounds, AreaQuery, AxisShape, BoundedQuery, Cardinal, Caret, CaretQuery, Graph,
-    GroupableQuery, Line, LineQuery, SidedQuery, Sign, StandardizableQuery, Tile, ToQuery,
+    AreaBounds, AreaQuery, AxisShape, BoundedQuery, Cardinal, Caret, CaretQuery, Graph,
+    GroupableQuery, LineQuery, SidedQuery, Sign, StandardizableQuery, Tile, ToQuery,
     Transform, TransformQuery,
 };
 use geotm_macros::Shorthand;
@@ -13,7 +12,6 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::fmt::Debug;
-use std::process::Command;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("DeleteTile({target})")]
@@ -99,7 +97,7 @@ impl RawCommandExecutor<DeleteTile> for Graph {
 
         // first remove cross-axis connections
         for dir in (!command.target.side.axis).to_cardinals() {
-            let mut caret = self.to(command.target.node).to_side(dir);
+            let caret = self.to(command.target.node).to_side(dir);
             let neighbours: Vec<_> = caret.to_neighbours().into_iter().map(|qry|*qry).collect();
             if neighbours.is_empty() {
                 let sentinel = *caret.to_group().to_sentinel().unwrap();
