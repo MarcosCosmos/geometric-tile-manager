@@ -96,52 +96,62 @@ impl RawCommandExecutor<DeleteTile> for Graph {
     type Outcome = ();
 
     fn execute(&mut self, command: DeleteTile) -> Self::Outcome {
-        let surrounding_area = self.to(command).surroundings().unwrap().area();
-        let mut surrounding_bounds = self.to(surrounding_area).bounds()[command.target.side.axis];
-        let target = self.to(command.target).to_node();
-        let [(neg_line, neg_adjacent), (pos_line, pos_adjacent)] = command.target.side.axis.to_cardinals().map(|dir| {
-            let side = target.to_side(dir);
-            let mut neighbours = side.to_neighbours().into_iter();
-            let adjacent = if let Some(neg) =neighbours.next().map(|qry|*qry) {
-                Some(Line::new(
-                    neg,
-                    neighbours.next_back().map(|qry| *qry).unwrap_or(neg),
-                    !dir,
-                ))
+
+        // first remove cross-axis connections
+        for dir in (!command.target.side.axis).to_cardinals() {
+            let mut caret = self.to(command.target.node).to_side(dir);
+            let neighbours: Vec<_> = caret.to_neighbours().into_iter().map(|qry|*qry).collect();
+            if neighbours.is_empty() {
+                let sentinel = *caret.to_group().to_sentinel().unwrap();
+                self.disconnect_sentinel(sentinel, command.target.node);
             } else {
-                surrounding_bounds[dir.sign] = target.bounds()[dir.axis][dir.sign];
-                None
-            };
-            (*side.to_group(), adjacent)
-        });
-
-        if let Some(neg_adjacent) = neg_adjacent {
-            self.change_connections(
-                neg_adjacent,
-                Some(neg_line),
-                pos_adjacent,
-            );
-        } else {
-            self.disconnect_sentinel(*self.to(neg_line).to_sentinel().unwrap(), command.target.node)
-        }
-        if let Some(pos_adjacent) = neg_adjacent {
-            self.change_connections(
-                pos_adjacent,
-                Some(pos_line),
-                neg_adjacent,
-            );
-        } else {
-
-            self.disconnect_sentinel(*self.to(pos_line).to_sentinel().unwrap(), command.target.node)
+                // cross-axis connections don't need replacements - the refresh will handle that.
+                let side = *caret;
+                for neighbour in neighbours {
+                    let neighbour_caret = Caret::new(neighbour, !dir);
+                    self.disconnect(side, neighbour_caret)
+                }
+            }
         }
 
-        self.containing_surfaces.remove(command.target.node.as_ref());
-        self.tile_neighbourhoods.remove(command.target.node.as_ref());
+
+        if let Some(surroundings ) = self.to(command).surroundings() {
+            let surrounding_area = surroundings.area();
+            let mut surrounding_bounds = self.to(surrounding_area).bounds()[command.target.side.axis];
+
+            let target = self.to(command.target).to_node();
+            let surrounding_lines = Sign::ALL.map(|sign| {
+                let dir = Cardinal::new(command.target.side.axis, sign);
+                let caret = target.to_side(dir);
+                let adjacent = if let Some(segmented) = surroundings.part(sign) {
+                    Some(*self.to(segmented.area()).to_side(!dir))
+                } else {
+                    surrounding_bounds[sign] = caret.bounds().side_location;
+                    None
+                };
+                (*caret.to_group(), adjacent)
+            });
+
+            for (&(side, adjacent), &(_, opp_adjacent)) in
+                surrounding_lines.iter().zip(surrounding_lines.iter().rev())
+            {
+                if let Some(adjacent) = adjacent {
+                    self.change_connections(adjacent, Some(side), opp_adjacent);
+                } else {
+                    self.disconnect_sentinel(*self.to(side).to_sentinel().unwrap(), command.target.node)
+                }
+            }
+
+            self.execute(Transform::new(
+                surrounding_area,
+                AxisShape::new(command.target.side.axis, surrounding_bounds),
+            ));
+        }
+
+        self.containing_surfaces
+            .remove(command.target.node.as_ref());
+        self.tile_neighbourhoods
+            .remove(command.target.node.as_ref());
         self.bounds.remove(command.target.node.as_ref());
-
-        self.execute(Transform::new(
-            surrounding_area,
-            AxisShape::new(command.target.side.axis, surrounding_bounds),
-        ));
     }
 }

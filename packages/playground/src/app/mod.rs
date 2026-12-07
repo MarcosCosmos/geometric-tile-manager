@@ -1,5 +1,6 @@
 use eframe::emath::{Rect, Vec2};
 use eframe::epaint::{CornerRadius, Stroke};
+use egui::Role::Caret;
 use egui::epaint::RectShape;
 use egui::{Color32, Rangef, Sense, StrokeKind};
 use geotm_core::command::transform::Transform;
@@ -12,7 +13,7 @@ use geotm_core::graph::Graph;
 use geotm_core::query::BoundedQuery;
 use geotm_core::query::SidedQuery;
 use geotm_core::surface::SentinelQuery;
-use geotm_core::{AddSurface, AddTile, ToVariantsQuery};
+use geotm_core::{AddSurface, AddTile, DeleteTile, SOUTH, ToVariantsQuery};
 use geotm_util::focus::FocusState;
 
 pub mod test;
@@ -143,6 +144,26 @@ impl Playground {
                             *surface,
                             SurfaceShape::new(30, surface.bounds()),
                         ))
+                        .unwrap();
+                }),
+                Box::new(|state| {
+                    let surface = state
+                        .graph
+                        .iter()
+                        .find_map(|node| node.variants().surface())
+                        .unwrap();
+                    let bottom_left_tile = surface
+                        .to_side(SOUTH)
+                        .to_sentinel_links()
+                        .into_iter()
+                        .next()
+                        .unwrap();
+
+                    println!("{}", *bottom_left_tile);
+
+                    state
+                        .graph
+                        .try_execute(DeleteTile::new(*bottom_left_tile.to_side(EAST)))
                         .unwrap();
                 }),
             ],

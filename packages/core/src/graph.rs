@@ -241,7 +241,7 @@ impl Graph {
             let size = segment_bounds.extent();
             segment_bounds[Negative] = next_origin;
             segment_bounds[Positive] = next_origin + size;
-            next_origin = next_origin + size + new_gap;
+            next_origin = i32::min(new_bounds[Positive], next_origin + size + new_gap);
         }
 
         for (segment_bounds, repair) in result.iter_mut().zip(repairs.iter()) {
