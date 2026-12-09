@@ -9,7 +9,7 @@ use crate::navigation::{IterExt, MapWith};
 use crate::line::{Line, LineQuery};
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
 use crate::node::{Node, NodeKey};
-use crate::query::{BoundedQuery, GroupInformation, Qry, Query, SidedQuery, ToQuery, TryToQuery};
+use crate::query::{BoundedQuery, GroupInformation, Qry, Query, ToQuery, TryToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
 use crate::{
@@ -20,7 +20,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
-use std::ops::{Deref, Index, IndexMut};
+use std::ops::{Index, IndexMut};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

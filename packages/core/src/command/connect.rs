@@ -2,7 +2,7 @@ use crate::Sign::{Negative, Positive};
 use crate::command::RawCommandExecutor;
 use crate::error::ValidationError;
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
-use crate::query::{GroupInformation, Qry, Query, TryToQuery};
+use crate::query::{Qry, Query, TryToQuery};
 use crate::{
     Axis, Cardinal, CaretQuery, Graph, SidedQuery, Sign, StandardizableQuery, Surface, ToQuery,
 };

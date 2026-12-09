@@ -21,7 +21,7 @@ use crate::query::BoundedQuery;
 use crate::query::{GroupInformation, Qry, StandardizableQuery, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{command, CaretQuery, InteriorQuery, SentinelQuery, SidedQuery};
+use crate::{CaretQuery, InteriorQuery, SentinelQuery, SidedQuery};
 use geotm_macros::Shorthand;
 use snafu::{ResultExt, ensure};
 

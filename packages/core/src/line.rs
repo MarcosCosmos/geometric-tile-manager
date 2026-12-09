@@ -3,15 +3,14 @@ use crate::caret::{Caret, CaretQuery};
 use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::graph::Graph;
-use crate::navigation::{IterableQuery, NavIter, Navigation, NavigationMut, RangeIter};
-use crate::query::{Query, SidedQuery};
+use crate::navigation::{IterableQuery, NavIter, Navigation, RangeIter};
 use crate::query::TryToQuery;
 use crate::query::{BoundedQuery, GroupInformation, GroupQuery, Qry, StandardizableQuery, ToQuery};
+use crate::query::{Query, SidedQuery};
 
-use crate::command::transform::area::GapBoundedQuery;
+use crate::LinksQuery;
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use crate::{AxisBounds, LinksQuery};
 use geotm_macros::{Shorthand, ValidationError};
 use itertools::Itertools;
 use serde::de::DeserializeOwned;

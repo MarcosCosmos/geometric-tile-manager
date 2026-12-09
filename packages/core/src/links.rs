@@ -15,12 +15,11 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::fmt::{Debug, Display};
-use std::ops::Deref;
 use uuid::Uuid;
 
 mod private {
-    use crate::query::{Qry, Query};
-    use crate::{Cardinal, Caret, SidedQuery, Surface, Tile, ToQuery};
+    use crate::query::Qry;
+    use crate::{Cardinal, Caret};
     use uuid::Uuid;
 
     pub trait LinksImpl {

@@ -9,7 +9,7 @@ use crate::query::TryToQuery;
 use crate::query::{Qry, StandardizableQuery, Query, ToQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::wrap::ToEnumQuery;
-use crate::{BoundedQuery, CaretQuery, GapBoundedQuery};
+use crate::{BoundedQuery, CaretQuery};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
