@@ -48,7 +48,8 @@ pub struct SentinelLinks<K = Uuid>(
 pub trait LinksQuery: Query {
     type Owner: Copy;
     type Neighbour: Copy;
-    type ToIter: DoubleEndedIterator + Iterator<Item = <Self::Graph as ToQuery>::Query<Caret<Self::Neighbour>>>;
+    type ToIter: DoubleEndedIterator
+        + Iterator<Item = <Self::Graph as ToQuery>::Query<Caret<Self::Neighbour>>>;
     fn is_empty(&self) -> bool;
     fn len(&self) -> usize;
     fn to_owner(self) -> <Self::Graph as ToQuery>::Query<Caret<Self::Owner>>;
@@ -416,7 +417,10 @@ impl ToEnumQuery for Qry<'_, SentinelLinks> {
 }
 
 impl ToVariantsQuery for Qry<'_, Links> {
-    type Variants = Links<<Self::Graph as ToQuery>::Query<Neighbours<Node>>, <Self::Graph as ToQuery>::Query<SentinelLinks>>;
+    type Variants = Links<
+        <Self::Graph as ToQuery>::Query<Neighbours<Node>>,
+        <Self::Graph as ToQuery>::Query<SentinelLinks>,
+    >;
 
     fn variants(self) -> Self::Variants {
         match *self {
@@ -427,7 +431,10 @@ impl ToVariantsQuery for Qry<'_, Links> {
 }
 
 impl ToVariantsQuery for Qry<'_, Neighbours<Node>> {
-    type Variants = Node<<Self::Graph as ToQuery>::Query<Neighbours<Tile>>, <Self::Graph as ToQuery>::Query<Neighbours<Surface>>>;
+    type Variants = Node<
+        <Self::Graph as ToQuery>::Query<Neighbours<Tile>>,
+        <Self::Graph as ToQuery>::Query<Neighbours<Surface>>,
+    >;
 
     fn variants(self) -> Self::Variants {
         match self.to(self.0).variants() {

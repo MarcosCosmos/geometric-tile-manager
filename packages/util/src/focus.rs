@@ -1,14 +1,22 @@
 use crate::coord::Coord;
-use geotm_core::{Axis, Caret, Graph, Node, Surface, geometry::Cardinal, prelude::*};
+use crate::manager::TileManager;
+use geotm_core::Sign::{Negative, Positive};
+use geotm_core::command::RawCommandExecutor;
+use geotm_core::error::ValidationError;
+use geotm_core::error::{KeyedError, KeyedSnafu, QueryError};
+use geotm_core::query::Qry;
+use geotm_core::{AddSurface, Axis, Caret, Graph, Node, Surface, geometry::Cardinal, prelude::*};
+use geotm_macros::{Shorthand, ValidationError};
 use serde::{Deserialize, Serialize};
+use snafu::{ResultExt, Snafu};
 use std::collections::HashMap;
 use std::ops::Deref;
 use uuid::Uuid;
 
 #[derive(Copy, Clone, Debug, Serialize, Deserialize)]
 pub struct HistoryCursor {
-    coord: Coord,
-    axis: Axis,
+    pub coord: Coord,
+    pub axis: Axis,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -89,7 +97,7 @@ pub struct FocusNavigator<'a, 'b> {
 /// Note: the navigator is a short-lived controller that wraps an internal state and an immutable graph reference, so that said graph reference can be freely released.
 /// todo: this may potentially manage shrinking and expanding selection gutters about the focus in future
 impl<'a, 'b> FocusNavigator<'a, 'b> {
-    fn active_cursor(&self) -> &HistoryCursor {
+    pub fn active_cursor(&self) -> &HistoryCursor {
         &self.state.cursors[self.context.to(**self).to_node().as_ref()]
     }
 }
@@ -215,7 +223,13 @@ impl NavigationMut for FocusNavigator<'_, '_> {
             let surface_id = *target.to_surface();
             let axis = target.side.axis;
             let mut location = Coord::default();
-            location[axis] = bounds.axis_bounds.center();
+            location[axis] = if let Some(cursor) = self.state.cursors.get(&surface_id.0)
+                && cursor.axis == axis
+            {
+                cursor.coord[axis].clamp(bounds.axis_bounds[Negative], bounds.axis_bounds[Positive])
+            } else {
+                bounds.axis_bounds.center()
+            };
             location[!axis] = bounds.side_location;
             self.state.cursors.insert(
                 surface_id.0,
@@ -225,5 +239,33 @@ impl NavigationMut for FocusNavigator<'_, '_> {
                 },
             );
         }
+    }
+}
+
+/// Nothing is focused
+#[derive(Debug, Snafu, ValidationError)]
+pub struct NoFocusError;
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("Focus({})")]
+pub struct Focus<K>(pub K);
+
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("Current")]
+pub struct Current;
+
+impl RawCommandExecutor<Focus<Caret<Node>>> for TileManager {
+    type Outcome = ();
+
+    fn execute(&mut self, command: Focus<Caret<Node>>) -> Self::Outcome {
+        self.navigate(command.0).set_target(command.0);
+    }
+}
+
+impl RawCommandExecutor<Focus<Cardinal>> for TileManager {
+    type Outcome = Option<Caret<Node>>;
+
+    fn execute(&mut self, command: Focus<Cardinal>) -> Self::Outcome {
+        Some(**self.try_navigate()?.next(command.0)?)
     }
 }

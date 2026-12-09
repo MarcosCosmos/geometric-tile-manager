@@ -187,8 +187,19 @@ pub enum AreaError {
 
 impl AreaQuery for Qry<'_, Area> {
     type SegmentIter = Map<
-        Tuples<RangeIter<<Self::Graph as ToQuery>::Query<Line>, Sign>, (<Self::Graph as ToQuery>::Query<Line>, <Self::Graph as ToQuery>::Query<Line>)>,
-        fn((<Self::Graph as ToQuery>::Query<Line>, <Self::Graph as ToQuery>::Query<Line>)) -> <Self::Graph as ToQuery>::Query<Area>,
+        Tuples<
+            RangeIter<<Self::Graph as ToQuery>::Query<Line>, Sign>,
+            (
+                <Self::Graph as ToQuery>::Query<Line>,
+                <Self::Graph as ToQuery>::Query<Line>,
+            ),
+        >,
+        fn(
+            (
+                <Self::Graph as ToQuery>::Query<Line>,
+                <Self::Graph as ToQuery>::Query<Line>,
+            ),
+        ) -> <Self::Graph as ToQuery>::Query<Area>,
     >;
 
     fn to_corner(self, corner: Diagonal) -> <Self::Graph as ToQuery>::Query<Tile> {

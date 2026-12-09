@@ -1,14 +1,14 @@
 use crate::caret::Caret;
-use crate::error::{KeyedError, KeyedSnafu};
+use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError};
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
-use crate::query::{Query, TryToQuery};
 use crate::query::{BoundedQuery, Qry, SidedQuery, ToQuery};
+use crate::query::{Query, TryToQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
 use crate::wrap::ToEnumQuery;
-use crate::{CaretQuery, ToVariantsQuery};
+use crate::{CaretQuery, StandardizableQuery, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
@@ -20,7 +20,6 @@ pub trait NodeKey: Copy + AsRef<Uuid> + Into<Uuid> + Eq + Display + Debug + 'sta
 
 #[derive(Copy, Clone, Eq, Debug, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
 #[fmt("?{}")]
-#[non_exhaustive]
 pub enum Node<T = Tile, S = Surface> {
     Tile(T),
     Surface(S),
@@ -129,8 +128,12 @@ impl InteriorQuery for Qry<'_, Caret<Node>> {
     }
 }
 
-impl ToVariantsQuery for Qry<'_, Node> {
-    type Variants = Node<<Self::Graph as ToQuery>::Query<Tile>, <Self::Graph as ToQuery>::Query<Surface>>;
+impl<T, U> ToVariantsQuery for Qry<'_, Node<T, U>>
+where
+    T: Copy,
+    U: Copy,
+{
+    type Variants = Node<<Self::Graph as ToQuery>::Query<T>, <Self::Graph as ToQuery>::Query<U>>;
 
     fn variants(self) -> Self::Variants {
         match *self {
@@ -141,7 +144,10 @@ impl ToVariantsQuery for Qry<'_, Node> {
 }
 
 impl ToVariantsQuery for Qry<'_, Caret<Node>> {
-    type Variants = Node<<Self::Graph as ToQuery>::Query<Caret<Tile>>, <Self::Graph as ToQuery>::Query<Caret<Surface>>>;
+    type Variants = Node<
+        <Self::Graph as ToQuery>::Query<Caret<Tile>>,
+        <Self::Graph as ToQuery>::Query<Caret<Surface>>,
+    >;
 
     fn variants(self) -> Self::Variants {
         match self.node {
@@ -168,7 +174,8 @@ impl ToEnumQuery for Qry<'_, Uuid> {
 }
 
 impl ToVariantsQuery for Qry<'_, Uuid> {
-    type Variants = Node<<Self::Graph as ToQuery>::Query<Tile>, <Self::Graph as ToQuery>::Query<Surface>>;
+    type Variants =
+        Node<<Self::Graph as ToQuery>::Query<Tile>, <Self::Graph as ToQuery>::Query<Surface>>;
     fn variants(self) -> Self::Variants {
         if self.graph.containing_surfaces.contains_key(self.deref()) {
             Node::Tile(self.to(Tile(*self)))
@@ -191,5 +198,27 @@ impl TryToQuery<Uuid> for Graph {
         } else {
             Ok(self.to(key).wrap())
         }
+    }
+}
+
+impl TryToQuery<Node> for Graph {
+    type OutKey = Node;
+    type ErrorDetail = QueryError<Uuid, NodeNotFound, WrongKindError>;
+
+    fn try_to(
+        &self,
+        key: Node,
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Node, Self::ErrorDetail>> {
+        (|| {
+            if !self.bounds.contains_key(key.as_ref()) {
+                Err(NodeNotFound).with_context(|_| KeyedSnafu { key })?
+            } else {
+                Ok(match self.to(key).variants() {
+                    Node::Tile(tile) => tile.to_validated()?.wrap(),
+                    Node::Surface(surface) => surface.to_validated()?.wrap(),
+                })
+            }
+        })()
+        .with_context(|_| KeyedSnafu { key })
     }
 }

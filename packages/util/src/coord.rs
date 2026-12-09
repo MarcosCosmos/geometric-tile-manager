@@ -1,9 +1,10 @@
+use crate::manager::TileManager;
 use geotm_core::error::{KeyedError, KeyedSnafu};
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
 use geotm_core::node::{Node, NodeNotFound};
 use geotm_core::query::{BoundedQuery, Qry, Query, SidedQuery, TryToQuery};
-use geotm_core::{Graph, InteriorQuery, LineBounds, ToQuery, ToVariantsQuery};
+use geotm_core::{Graph, InteriorQuery, LineBounds, Surface, Tile, ToQuery, ToVariantsQuery};
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::cmp::Ordering;
@@ -56,7 +57,7 @@ pub trait ClosestSideExt: SidedQuery {
     fn to_closest_side(self, target: Coord) -> <Self::Graph as ToQuery>::Query<Self::Side>;
 }
 
-impl TryToQuery<Coord> for Graph {
+impl TryToQuery<Coord> for TileManager {
     type OutKey = Node;
     type ErrorDetail = NodeNotFound;
 
@@ -87,6 +88,21 @@ impl TryToQuery<Coord> for Graph {
             .map(|(node, _)| node)
             .ok_or(NodeNotFound)
             .with_context(|_| KeyedSnafu { key })
+    }
+}
+
+impl TryToQuery<Surface<Coord>> for TileManager {
+    type OutKey = Surface;
+    type ErrorDetail = KeyedError<Coord, NodeNotFound>;
+
+    /// This method finds the node nearest to the given point, if any nodes (at all) exist.
+    /// For points inside surfaces, it will prefer any tiles inside the surface over the surface itself,
+    /// but it otherwise targets the nearest node in general.
+    fn try_to(
+        &self,
+        key: Surface<Coord>,
+    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Surface<Coord>, Self::ErrorDetail>> {
+        (|| Ok(self.try_to(key.0)?.to_surface()))().with_context(|_| KeyedSnafu { key })
     }
 }
 

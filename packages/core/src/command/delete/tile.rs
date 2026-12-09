@@ -14,28 +14,25 @@ use snafu::ResultExt;
 use std::fmt::Debug;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("DeleteTile({target})")]
-pub struct DeleteTile<T = Caret<Tile>> {
-    #[serde(bound = "T: Serialize + DeserializeOwned")]
-    pub target: T,
-}
+#[fmt("DeleteTile({})")]
+pub struct DeleteTile<T = Caret<Tile>>(#[serde(bound = "T: Serialize + DeserializeOwned")] pub T);
 
 impl<T> DeleteTile<T> {
     pub fn new(origin: T) -> Self {
-        Self { target: origin }
+        Self(origin)
     }
 }
 
 impl BoundedQuery<AreaBounds> for Qry<'_, DeleteTile> {
     fn bounds(&self) -> AreaBounds {
-        self.to(self.target).to_node().bounds()
+        self.to(self.0).to_node().bounds()
     }
 }
 
 impl TransformQuery for Qry<'_, DeleteTile> {
     fn surroundings(&self) -> Option<TransformSurroundings> {
-        let axis = self.target.side.axis;
-        let tile = self.to(self.target).to_node();
+        let axis = self.0.side.axis;
+        let tile = self.to(self.0).to_node();
 
         let [maybe_neg, maybe_pos] = Sign::ALL.map(|sign| {
             tile.to_side(Cardinal { axis, sign })
@@ -53,12 +50,12 @@ impl TransformQuery for Qry<'_, DeleteTile> {
     }
 }
 
-impl StandardizableQuery for Qry<'_, DeleteTile<Caret<Tile>>> {
+impl StandardizableQuery for Qry<'_, DeleteTile> {
     type Error = TransformError;
 
     fn to_validated(self) -> Result<Self, Self::Error> {
         if self
-            .to(self.target)
+            .to(self.0)
             .to_group()
             .to_opposable()
             .and_then(LineQuery::to_opposing)
@@ -82,7 +79,7 @@ impl TryToQuery<DeleteTile> for Graph {
     ) -> Result<Qry<'_, Self::OutKey>, KeyedError<DeleteTile, Self::ErrorDetail>> {
         (|| {
             Ok(self
-                .to(DeleteTile::new(*self.try_to(key.target)?))
+                .to(DeleteTile::new(*self.try_to(key.0)?))
                 .to_normalized()
                 .to_validated()?)
         })()
@@ -95,12 +92,12 @@ impl RawCommandExecutor<DeleteTile> for Graph {
 
     fn execute(&mut self, command: DeleteTile) -> Self::Outcome {
         // first remove cross-axis connections
-        for dir in (!command.target.side.axis).to_cardinals() {
-            let caret = self.to(command.target.node).to_side(dir);
+        for dir in (!command.0.side.axis).to_cardinals() {
+            let caret = self.to(command.0.node).to_side(dir);
             let neighbours: Vec<_> = caret.to_neighbours().into_iter().map(|qry| *qry).collect();
             if neighbours.is_empty() {
                 let sentinel = *caret.to_group().to_sentinel().unwrap().to_sentinel_links();
-                self.remove_connection(sentinel, command.target);
+                self.remove_connection(sentinel, command.0);
             } else {
                 // cross-axis connections don't need replacements - the refresh will handle that.
                 let side = *caret;
@@ -112,12 +109,11 @@ impl RawCommandExecutor<DeleteTile> for Graph {
 
         if let Some(surroundings) = self.to(command).surroundings() {
             let surrounding_area = surroundings.area();
-            let mut surrounding_bounds =
-                self.to(surrounding_area).bounds()[command.target.side.axis];
+            let mut surrounding_bounds = self.to(surrounding_area).bounds()[command.0.side.axis];
 
-            let target = self.to(command.target).to_node();
+            let target = self.to(command.0).to_node();
             let surrounding_lines = Sign::ALL.map(|sign| {
-                let dir = Cardinal::new(command.target.side.axis, sign);
+                let dir = Cardinal::new(command.0.side.axis, sign);
                 let caret = target.to_side(dir);
                 let adjacent = if let Some(segmented) = surroundings.part(sign) {
                     Some(*self.to(segmented.area()).to_side(!dir))
@@ -136,21 +132,19 @@ impl RawCommandExecutor<DeleteTile> for Graph {
                 } else {
                     self.remove_connection(
                         *self.to(side).to_sentinel().unwrap().to_sentinel_links(),
-                        command.target,
+                        command.0,
                     )
                 }
             }
 
             self.execute(Transform::new(
                 surrounding_area,
-                AxisShape::new(command.target.side.axis, surrounding_bounds),
+                AxisShape::new(command.0.side.axis, surrounding_bounds),
             ));
         }
 
-        self.containing_surfaces
-            .remove(command.target.node.as_ref());
-        self.tile_neighbourhoods
-            .remove(command.target.node.as_ref());
-        self.bounds.remove(command.target.node.as_ref());
+        self.containing_surfaces.remove(command.0.node.as_ref());
+        self.tile_neighbourhoods.remove(command.0.node.as_ref());
+        self.bounds.remove(command.0.node.as_ref());
     }
 }

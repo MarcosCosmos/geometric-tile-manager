@@ -15,16 +15,8 @@ use std::fmt::Debug;
 /// It has the loosest requirements: only that there is some non-zero area in the row/column around the line.
 /// Unlike other selections, it will never expand the selection line.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("AddSurface({shape})")]
-pub struct AddSurface {
-    pub shape: SurfaceShape,
-}
-
-impl AddSurface {
-    pub fn new(shape: SurfaceShape) -> Self {
-        Self { shape }
-    }
-}
+#[fmt("AddSurface({})")]
+pub struct AddSurface(pub SurfaceShape);
 
 impl TryToQuery<AddSurface> for Graph {
     type OutKey = AddSurface;
@@ -44,8 +36,8 @@ impl RawCommandExecutor<AddSurface> for Graph {
 
     fn execute(&mut self, command: AddSurface) -> Self::Outcome {
         let id = Self::new_id();
-        self.bounds.insert(id, command.shape.bounds);
-        self.gaps.insert(id, command.shape.gap);
+        self.bounds.insert(id, command.0.bounds);
+        self.gaps.insert(id, command.0.gap);
         self.surface_neighbourhoods
             .insert(id, NeighbourhoodGroup::new());
         self.sentinel_neighbourhoods

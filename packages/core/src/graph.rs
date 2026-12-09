@@ -284,20 +284,19 @@ impl Graph {
         N: NodeKey,
         M: NodeKey,
         Self: NeighbourIndexMut<L>,
-        for<'a> Qry<'a, L>: LinksQuery<Owner=N,Neighbour=M,Graph=&'a Graph>,
-        for<'a> Qry<'a, Caret<M>>: Ord
+        for<'a> Qry<'a, L>: LinksQuery<Owner = N, Neighbour = M, Graph = &'a Graph>,
+        for<'a> Qry<'a, Caret<M>>: Ord,
     {
         let destination = self.to(destination);
         let target = self.to(target);
         if !destination.into_iter().any(|qry| qry.node == target.node) {
             let position = destination
-                    .into_iter()
-                    .position(|sib| sib > target)
-                    .unwrap_or(destination.len());
+                .into_iter()
+                .position(|sib| sib > target)
+                .unwrap_or(destination.len());
             let id = target.node.into();
             let destination = *destination;
-            self.neighbours_mut(destination)
-                .insert(position, id);
+            self.neighbours_mut(destination).insert(position, id);
         }
     }
 
@@ -315,8 +314,8 @@ impl Graph {
     where
         N: NodeKey,
         Self: NeighbourIndexMut<Neighbours<N>>,
-        for<'a> Qry<'a, Neighbours<N>>: LinksQuery<Owner=N,Neighbour=N,Graph=&'a Graph>,
-        for<'a> Qry<'a, Caret<N>>: Ord
+        for<'a> Qry<'a, Neighbours<N>>: LinksQuery<Owner = N, Neighbour = N, Graph = &'a Graph>,
+        for<'a> Qry<'a, Caret<N>>: Ord,
     {
         debug_assert_ne!(a.node, b.node);
 
@@ -379,18 +378,13 @@ impl Graph {
         debug_assert!(self.to(target).is_connected());
         let target = self.to(target);
         println!("{:?}", target.into_iter());
-        let targets: Vec<_> = target.into_iter().map(|c| {
-            *c
-        }).collect();
+        let targets: Vec<_> = target.into_iter().map(|c| *c).collect();
 
         println!("{:?}", targets);
 
-
         let opposites: Vec<_> = targets
             .iter()
-            .flat_map(|&caret| {
-                self.to(Neighbours(caret)).into_iter().map(|query| *query)
-            })
+            .flat_map(|&caret| self.to(Neighbours(caret)).into_iter().map(|query| *query))
             .collect();
 
         if !opposites.is_empty() {
@@ -460,7 +454,7 @@ impl Graph {
         }
     }
 
-    pub fn iter(&self) -> <&Self as IntoIterator>::IntoIter {
+    pub fn iter(&self) -> Iter {
         self.bounds
             .keys()
             .map_with(self, |graph, id| graph.try_to(*id).unwrap())
@@ -475,17 +469,20 @@ impl<'a> ToQuery for &'a Graph {
 
     fn to<Q>(self, key: Q) -> Qry<'a, Q>
     where
-        Q: Copy, Qry<'a, Q>: Query
+        Q: Copy,
+        Qry<'a, Q>: Query,
     {
         Qry::new(self, key)
     }
 }
 
+pub type Iter<'a> =
+    MapWith<Keys<'a, Uuid, AreaBounds>, &'a Graph, fn(&'a Graph, &Uuid) -> Qry<'a, Node>>;
 
 impl<'a> IntoIterator for &'a Graph {
     type Item = Qry<'a, Node>;
     /// Note: The type of the inner iter should not be considered stable information
-    type IntoIter = MapWith<Keys<'a, Uuid, AreaBounds>, Self, fn(Self, &Uuid) -> Self::Item>;
+    type IntoIter = Iter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
         self.iter()

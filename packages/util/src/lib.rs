@@ -2,6 +2,7 @@ pub mod auto;
 pub mod context;
 pub mod coord;
 pub mod focus;
+pub mod manager;
 pub mod relative;
 pub mod transform;
 mod transform_line;

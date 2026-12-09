@@ -272,7 +272,9 @@ impl LineQuery for Qry<'_, Line> {
 
     fn to_area<F>(self, f: F) -> Option<<Self::Graph as ToQuery>::Query<Area>>
     where
-        F: FnOnce(NavIter<<Self::Graph as ToQuery>::Query<Line>>) -> Option<<Self::Graph as ToQuery>::Query<Line>>,
+        F: FnOnce(
+            NavIter<<Self::Graph as ToQuery>::Query<Line>>,
+        ) -> Option<<Self::Graph as ToQuery>::Query<Line>>,
     {
         let opp = f(self.to_siblings(!self.side.sign))?;
         let result: Qry<Area> = self.to(Area::default());

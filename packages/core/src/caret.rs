@@ -59,7 +59,7 @@ where
 
 impl<N> CaretQuery for Qry<'_, Caret<N>>
 where
-    N: Copy
+    N: Copy,
 {
     type Node = N;
 

@@ -6,12 +6,14 @@ use crate::error::ValidationError;
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Axis, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign};
-use crate::query::BoundedQuery;
+use crate::query::{BoundedQuery, Qry};
 use geotm_macros::{Shorthand, ValidationError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::Snafu;
 use std::fmt::Debug;
+use crate::{AddTile, Caret, Graph, Line, Node, Surface, Tile, ToQuery, ToVariantsQuery};
+use crate::command::RawCommandExecutor;
 
 /// todo: transforming a surface by one axis might get weird with the gap so I'll have to redesign the params?
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
@@ -129,4 +131,33 @@ pub enum TransformError {
     IncompatibleSurroundings,
     // There is insufficient space available for the requested size
     InsufficientSpace,
+}
+
+impl <T, S> BoundedQuery<AreaBounds> for Qry<'_, Node<T, S>> where T: Copy, S: Copy, for<'a> Qry<'a, T>: TransformQuery, for<'a> Qry<'a, S>: TransformQuery {
+    fn bounds(&self) -> AreaBounds {
+        match self.variants() {
+            Node::Tile(tile) => tile.bounds(),
+            Node::Surface(surface) => surface.bounds(),
+        }
+    }
+}
+
+impl <T, S> TransformQuery for Qry<'_, Node<T, S>> where T: Copy, S: Copy, for<'a> Qry<'a, T>: TransformQuery, for<'a> Qry<'a, S>: TransformQuery {
+    fn surroundings(&self) -> Option<TransformSurroundings> {
+        match self.variants() {
+            Node::Tile(tile) => tile.surroundings(),
+            Node::Surface(_) => None,
+        }
+    }
+}
+
+impl <T, S> RawCommandExecutor<Node<T, S>> for Graph where T: Copy, S: Copy, Self: RawCommandExecutor<T> + RawCommandExecutor<S, Outcome=<Self as RawCommandExecutor<T>>::Outcome> {
+    type Outcome = <Self as RawCommandExecutor<T>>::Outcome;
+
+    fn execute(&mut self, command: Node<T, S>) -> Self::Outcome {
+        match self.to(command).variants() {
+            Node::Tile(tile) => self.execute(*tile),
+            Node::Surface(surface) => self.execute(*surface),
+        }
+    }
 }

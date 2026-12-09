@@ -1,5 +1,5 @@
-use crate::query::Query;
 use crate::ToQuery;
+use crate::query::Query;
 
 pub trait ToVariantsQuery: Query {
     type Variants;

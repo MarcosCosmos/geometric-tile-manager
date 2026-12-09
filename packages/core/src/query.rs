@@ -6,9 +6,8 @@ use crate::error::KeyedError;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut};
 
-pub trait Query: Sized + Copy
-{
-    type Graph: ToQuery + Deref<Target=Graph>;
+pub trait Query: Sized + Copy {
+    type Graph: ToQuery + Deref<Target = Graph>;
     fn graph(&self) -> Self::Graph;
     fn to<K>(self, key: K) -> <Self::Graph as ToQuery>::Query<K>
     where
@@ -17,7 +16,7 @@ pub trait Query: Sized + Copy
 
 // todo: add serialisation requirement to output the results once other testing has started.
 pub trait ToQuery {
-    type Query<K>: Query<Graph=Self> + Deref<Target=K>
+    type Query<K>: Query<Graph = Self> + Deref<Target = K>
     where
         K: Copy;
     fn to<K>(self, key: K) -> Self::Query<K>
@@ -122,7 +121,11 @@ impl<K> DerefMut for Qry<'_, K> {
     }
 }
 
-impl<'a, K> Query for Qry<'a, K> where K: Copy, &'a Graph: ToQuery<Query<K>=Self> {
+impl<'a, K> Query for Qry<'a, K>
+where
+    K: Copy,
+    &'a Graph: ToQuery<Query<K> = Self>,
+{
     type Graph = &'a Graph;
     fn graph(&self) -> Self::Graph {
         self.graph

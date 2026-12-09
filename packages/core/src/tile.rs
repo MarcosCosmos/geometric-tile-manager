@@ -6,7 +6,7 @@ use crate::line::Line;
 use crate::node::{Node, NodeKey, NodeNotFound};
 use crate::prelude::GroupableQuery;
 use crate::query::TryToQuery;
-use crate::query::{Qry, StandardizableQuery, Query, ToQuery};
+use crate::query::{Qry, Query, StandardizableQuery, ToQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::wrap::ToEnumQuery;
 use crate::{BoundedQuery, CaretQuery};
