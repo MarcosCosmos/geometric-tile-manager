@@ -10,7 +10,7 @@ use crate::geometry::{
 };
 use crate::graph::Graph;
 use crate::navigation::IterableQuery;
-use crate::query::TryToQuery;
+use crate::query::{Query, TryToQuery};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
@@ -21,7 +21,7 @@ use crate::query::BoundedQuery;
 use crate::query::{GroupInformation, Qry, StandardizableQuery, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{CaretQuery, InteriorQuery};
+use crate::{command, CaretQuery, InteriorQuery, SentinelQuery, SidedQuery};
 use geotm_macros::Shorthand;
 use snafu::{ResultExt, ensure};
 
@@ -217,7 +217,7 @@ impl RawCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
                 .flat_map(|caret| caret.to_neighbours().into_iter());
             let first = neighbours.next().unwrap();
             let last = neighbours.next_back().unwrap_or(first);
-            let neighbouring = Line::new(*first, *last, !command.destination.side);
+            let neighbouring = Line::new(first.node, last.node, !command.destination.side);
             self.change_connections(
                 neighbouring,
                 Some(command.destination),
@@ -264,7 +264,10 @@ impl RawCommandExecutor<AddTile<Caret<Surface>, AxisBounds>> for Graph {
         self.bounds.insert(id, initial_bounds);
 
         for dir in [NORTH, SOUTH, EAST, WEST] {
-            self.link_sentinel(Caret::new(command.destination.node, dir), Tile(id));
+            self.add_connection(
+                *self.to(command.destination.node).to_side(dir).to_sentinel_links(),
+                Caret::new(Tile(id), dir),
+            );
         }
 
         Tile(id)

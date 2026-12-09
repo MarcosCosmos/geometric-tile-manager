@@ -120,7 +120,7 @@ impl Navigation for FocusNavigator<'_, '_> {
                 let prelims = match current.variants() {
                     Node::Tile(current) => {
                         let tiles = current.to_neighbours();
-                        if !tiles.items().is_empty() {
+                        if !tiles.is_empty() {
                             tiles.wrap()
                         } else {
                             current
@@ -135,12 +135,12 @@ impl Navigation for FocusNavigator<'_, '_> {
                 };
                 match prelims.variants() {
                     Node::Surface(surfaces)
-                        if let Some(next_surface) = surfaces.into_iter().min_by_key(|node| {
-                            node.bounds()[axis].distance_to(historical_location)
+                        if let Some(next_surface) = surfaces.into_iter().min_by_key(|caret| {
+                            caret.bounds().axis_bounds.distance_to(historical_location)
                         }) =>
                     {
-                        let distant = next_surface.to_side(direction).to_sentinel_links();
-                        if distant.items().is_empty() {
+                        let distant = next_surface.to_sentinel_links();
+                        if distant.is_empty() {
                             prelims.wrap()
                         } else {
                             distant.wrap()
@@ -151,8 +151,8 @@ impl Navigation for FocusNavigator<'_, '_> {
             };
             candidates
                 .into_iter()
-                .min_by_key(|node| node.bounds()[axis].distance_to(historical_location))
-                .map(|node| Caret::new(*node, !direction))
+                .min_by_key(|caret| caret.bounds().axis_bounds.distance_to(historical_location))
+                .map(|qry| *qry)
         }
     }
 }

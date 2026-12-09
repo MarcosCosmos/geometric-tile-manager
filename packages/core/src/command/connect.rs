@@ -2,7 +2,7 @@ use crate::Sign::{Negative, Positive};
 use crate::command::RawCommandExecutor;
 use crate::error::ValidationError;
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
-use crate::query::{GroupInformation, Qry, TryToQuery};
+use crate::query::{GroupInformation, Qry, Query, TryToQuery};
 use crate::{
     Axis, Cardinal, CaretQuery, Graph, SidedQuery, Sign, StandardizableQuery, Surface, ToQuery,
 };
@@ -99,16 +99,6 @@ impl<T> IndexMut<Sign> for Disconnect<T> {
     }
 }
 
-impl GroupInformation for Qry<'_, Disconnect<Surface>> {
-    fn is_connected(&self) -> bool {
-        self.to(self[Negative])
-            .to_side(Cardinal::new(self.axis, Positive))
-            .to_neighbours()
-            .into_iter()
-            .any(|surface| *surface == self[Positive])
-    }
-}
-
 impl StandardizableQuery for Qry<'_, Connect<Surface>> {
     type Error = ConnectivityError;
 
@@ -118,7 +108,7 @@ impl StandardizableQuery for Qry<'_, Connect<Surface>> {
             .to_side(Cardinal::new(self.axis, Positive))
             .to_neighbours()
             .into_iter()
-            .any(|surface| *surface == self[Positive])
+            .any(|caret| caret.node == self[Positive])
         {
             Ok(self)
         } else if !self
@@ -126,7 +116,7 @@ impl StandardizableQuery for Qry<'_, Connect<Surface>> {
             .to_side(Cardinal::new(self.axis, Negative))
             .to_neighbours()
             .into_iter()
-            .any(|surface| *surface == self[Negative])
+            .any(|caret| caret.node == self[Negative])
         {
             Err(ConnectivityError::AlreadyConnectedWrongOrder)
         } else {
@@ -144,7 +134,7 @@ impl StandardizableQuery for Qry<'_, Disconnect<Surface>> {
             .to_side(Cardinal::new(self.axis, Positive))
             .to_neighbours()
             .into_iter()
-            .any(|surface| *surface == self[Positive])
+            .any(|caret| caret.node == self[Positive])
         {
             Ok(self)
         } else if self
@@ -152,7 +142,7 @@ impl StandardizableQuery for Qry<'_, Disconnect<Surface>> {
             .to_side(Cardinal::new(self.axis, Negative))
             .to_neighbours()
             .into_iter()
-            .any(|surface| *surface == self[Negative])
+            .any(|caret| caret.node == self[Negative])
         {
             Err(ConnectivityError::NotConnectedWrongOrder)
         } else {

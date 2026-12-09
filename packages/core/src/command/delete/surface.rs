@@ -39,7 +39,7 @@ impl RawCommandExecutor<DeleteSurface> for Graph {
                 .map(|qry| *qry)
                 .collect();
             for neighbour in neighbours {
-                self.disconnect(Caret::new(command.0, dir), Caret::new(neighbour, !dir))
+                self.disconnect(Caret::new(command.0, dir), neighbour)
             }
         }
         self.surface_neighbourhoods.remove(command.0.as_ref());

@@ -9,16 +9,18 @@ use crate::navigation::{IterExt, MapWith};
 use crate::line::{Line, LineQuery};
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
 use crate::node::{Node, NodeKey};
-use crate::query::{BoundedQuery, GroupInformation, Qry, SidedQuery, ToQuery, TryToQuery};
+use crate::query::{BoundedQuery, GroupInformation, Qry, Query, SidedQuery, ToQuery, TryToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, ToVariantsQuery};
+use crate::{
+    CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, SentinelQuery, ToVariantsQuery,
+};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
-use std::ops::{Index, IndexMut};
+use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -98,25 +100,6 @@ impl IndexMut<Cardinal> for NeighbourhoodGroup {
 impl NeighbourhoodGroup {
     pub fn new() -> Self {
         Self::default()
-    }
-}
-
-impl<'a> ToQuery for &'a Graph {
-    type Graph = Self;
-    type Query<K>
-        = Qry<'a, K>
-    where
-        K: Copy;
-
-    fn to<Q>(self, key: Q) -> Qry<'a, Q>
-    where
-        Q: Copy,
-    {
-        Qry::new(self, key)
-    }
-
-    fn graph(&self) -> Self::Graph {
-        self
     }
 }
 
@@ -295,46 +278,50 @@ impl Graph {
         }
     }
 
-    fn find_insertion_index<N, L>(&self, destination: L, target: Caret<N>) -> Option<usize>
+    pub(crate) fn add_connection<N, M, L>(&mut self, destination: L, target: Caret<M>)
     where
         L: Copy,
         N: NodeKey,
-        for<'a> Qry<'a, L>: LinksQuery<'a> + IntoIterator<Item = Qry<'a, N>>,
-        for<'a> Qry<'a, Caret<N>>: Ord,
+        M: NodeKey,
+        Self: NeighbourIndexMut<L>,
+        for<'a> Qry<'a, L>: LinksQuery<Owner=N,Neighbour=M,Graph=&'a Graph>,
+        for<'a> Qry<'a, Caret<M>>: Ord
     {
         let destination = self.to(destination);
         let target = self.to(target);
-        if !destination.items().contains(target.node.as_ref()) {
-            Some(
-                destination
+        if !destination.into_iter().any(|qry| qry.node == target.node) {
+            let position = destination
                     .into_iter()
-                    .map(|node| node.to_side(target.side))
                     .position(|sib| sib > target)
-                    .unwrap_or(destination.items().len()),
-            )
-        } else {
-            None
+                    .unwrap_or(destination.len());
+            let id = target.node.into();
+            let destination = *destination;
+            self.neighbours_mut(destination)
+                .insert(position, id);
         }
+    }
+
+    pub(crate) fn remove_connection<N, L>(&mut self, destination: L, target: Caret<N>)
+    where
+        L: Copy,
+        N: NodeKey,
+        Self: NeighbourIndexMut<L>,
+    {
+        self.neighbours_mut(destination)
+            .retain(|id| id != target.node.as_ref());
     }
 
     pub(crate) fn connect<N>(&mut self, a: Caret<N>, b: Caret<N>)
     where
         N: NodeKey,
         Self: NeighbourIndexMut<Neighbours<N>>,
-        for<'a> Qry<'a, Neighbours<N>>: LinksQuery<'a> + IntoIterator<Item = Qry<'a, N>>,
-        for<'a> Qry<'a, Caret<N>>: Ord,
+        for<'a> Qry<'a, Neighbours<N>>: LinksQuery<Owner=N,Neighbour=N,Graph=&'a Graph>,
+        for<'a> Qry<'a, Caret<N>>: Ord
     {
         debug_assert_ne!(a.node, b.node);
 
-        if let Some(index) = self.find_insertion_index(Neighbours(a), b) {
-            self.neighbours_mut(Neighbours(a))
-                .insert(index, b.node.into());
-        }
-
-        if let Some(index) = self.find_insertion_index(Neighbours(b), a) {
-            self.neighbours_mut(Neighbours(b))
-                .insert(index, a.node.into());
-        }
+        self.add_connection(Neighbours(a), b);
+        self.add_connection(Neighbours(b), a);
     }
 
     pub(crate) fn disconnect<N>(&mut self, a: Caret<N>, b: Caret<N>)
@@ -342,11 +329,9 @@ impl Graph {
         N: NodeKey,
         Self: NeighbourIndexMut<Neighbours<N>>,
     {
-        debug_assert_ne!(a.node.as_ref(), b.node.as_ref());
-        self.neighbours_mut(Neighbours(a))
-            .retain(|id| id != b.node.as_ref());
-        self.neighbours_mut(Neighbours(b))
-            .retain(|id| id != a.node.as_ref());
+        debug_assert_ne!(a.node, b.node);
+        self.remove_connection(Neighbours(a), b);
+        self.remove_connection(Neighbours(b), a);
     }
 
     pub(crate) fn change_connections(
@@ -373,6 +358,7 @@ impl Graph {
         for &target_caret in &targets {
             let target_bounds = self.to(target_caret).gapped_bounds();
             for &remove_caret in &removes {
+                debug_assert_ne!(target_caret.side, remove_caret.side);
                 self.disconnect(target_caret, remove_caret);
             }
             for &replacement_caret in &replacements {
@@ -380,6 +366,7 @@ impl Graph {
                 match replacement_bounds.alignment(&target_bounds) {
                     BoundsAlignment::Before | BoundsAlignment::After => {}
                     _ => {
+                        debug_assert_ne!(target_caret.side, replacement_caret.side);
                         self.connect(target_caret, replacement_caret);
                     }
                 }
@@ -388,31 +375,35 @@ impl Graph {
     }
 
     /// note: this method is not as simple as re-ordering links; it revolves the situation where two lines are internally connected but the connections between the lines are arbitrarily broken (generally during a transform).
-    pub(crate) fn refresh_tile_connections(&mut self, target: Line)
-    {
+    pub(crate) fn refresh_tile_connections(&mut self, target: Line) {
+        debug_assert!(self.to(target).is_connected());
         let target = self.to(target);
-        let targets: Vec<_> = target.into_iter().map(|c| *c).collect();
+        println!("{:?}", target.into_iter());
+        let targets: Vec<_> = target.into_iter().map(|c| {
+            *c
+        }).collect();
+
+        println!("{:?}", targets);
+
 
         let opposites: Vec<_> = targets
             .iter()
-            .flat_map(|&caret| self.to(Neighbours(caret)).into_iter().map(|query| *query))
+            .flat_map(|&caret| {
+                self.to(Neighbours(caret)).into_iter().map(|query| *query)
+            })
             .collect();
 
         if !opposites.is_empty() {
-            // sentinels are special and connect on the same side as where they are located.
-            let opposing_side = !target.side;
-
             for target_caret in targets {
                 let target_bounds = self.to(target_caret).gapped_bounds();
-                for &opposing in &opposites {
-                    self.disconnect(target_caret, Caret::new(opposing, opposing_side));
-                }
 
-                for &opposing in &opposites {
-                    let opposing_caret = Caret::new(opposing, opposing_side);
+                for &opposing_caret in &opposites {
+                    debug_assert_ne!(target_caret.side, opposing_caret.side);
                     let opposing_bounds = self.to(opposing_caret).bounds().axis_bounds;
                     match target_bounds.alignment(&opposing_bounds) {
-                        BoundsAlignment::Before | BoundsAlignment::After => {}
+                        BoundsAlignment::Before | BoundsAlignment::After => {
+                            self.disconnect(target_caret, opposing_caret);
+                        }
                         _ => {
                             self.connect(target_caret, opposing_caret);
                         }
@@ -420,49 +411,33 @@ impl Graph {
                 }
             }
         } else if let Some(sentinel) = target.to_sentinel() {
-            let sentinel = *sentinel;
-
-            for target_caret in &targets {
-                self.disconnect_sentinel(sentinel, target_caret.node);
-            }
+            let sentinel = *sentinel.to_sentinel_links();
             for target_caret in targets {
-                self.link_sentinel(sentinel, target_caret.node);
+                debug_assert_eq!(target_caret.side, sentinel.0.side);
+                self.add_connection(sentinel, target_caret);
             }
         }
     }
 
-    pub(crate) fn refresh_surface_connections(&mut self, target: Caret<Surface>)
-    {
+    pub(crate) fn refresh_surface_connections(&mut self, target: Caret<Surface>) {
         let target = self.to(target);
-        let target_bounds = target.bounds().axis_bounds;
 
-        let opposites: Vec<_> = self.to(target).to_neighbours().into_iter().map(|query| *query)
+        let opposites: Vec<_> = self
+            .to(target)
+            .to_neighbours()
+            .into_iter()
+            .map(|query| *query)
             .collect();
 
         let target = *target;
 
         if !opposites.is_empty() {
-            // sentinels are special and connect on the same side as where they are located.
-            let opposing_side = !target.side;
             for &opposing in &opposites {
-                let opposing_caret = Caret::new(opposing, opposing_side);
-                self.disconnect(target, opposing_caret);
-                self.connect(target, opposing_caret);
+                debug_assert_ne!(target.side, opposing.side);
+                self.disconnect(target, opposing);
+                self.connect(target, opposing);
             }
         }
-    }
-
-    pub(crate) fn link_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
-        let key = SentinelLinks(sentinel);
-        let target = Caret::new(target, sentinel.side);
-        if let Some(index) = self.find_insertion_index(key, target) {
-            self.neighbours_mut(key).insert(index, target.node.into());
-        }
-    }
-
-    pub(crate) fn disconnect_sentinel(&mut self, sentinel: Caret<Surface>, target: Tile) {
-        self.neighbours_mut(SentinelLinks(sentinel))
-            .retain(|id| id != target.as_ref());
     }
 
     pub(crate) fn replace_sentinels(
@@ -471,30 +446,41 @@ impl Graph {
         remove: Line,
         replacement: Line,
     ) {
+        let sentinel = SentinelLinks(sentinel);
         let originals: HashSet<_> = self.to(remove).into_iter().map(|c| c.node.0).collect();
         let replacements: Vec<_> = self
             .to(replacement)
             .into_iter()
             .map(|caret| *caret)
             .collect();
-        let key = SentinelLinks(sentinel);
-        self.neighbours_mut(key)
+        self.neighbours_mut(sentinel)
             .retain(|id| !originals.contains(id));
-        for caret in replacements {
-            if let Some(index) = self.find_insertion_index(key, caret) {
-                self.neighbours_mut(key).insert(index, caret.node.into());
-            }
+        for replacement_caret in replacements {
+            self.add_connection(sentinel, replacement_caret);
         }
     }
 
-    pub fn iter<'a>(
-        &'a self,
-    ) -> MapWith<Keys<'a, Uuid, AreaBounds>, &'a Self, fn(&'a Self, &Uuid) -> Qry<'a, Node>> {
+    pub fn iter(&self) -> <&Self as IntoIterator>::IntoIter {
         self.bounds
             .keys()
             .map_with(self, |graph, id| graph.try_to(*id).unwrap())
     }
 }
+
+impl<'a> ToQuery for &'a Graph {
+    type Query<K>
+        = Qry<'a, K>
+    where
+        K: Copy;
+
+    fn to<Q>(self, key: Q) -> Qry<'a, Q>
+    where
+        Q: Copy, Qry<'a, Q>: Query
+    {
+        Qry::new(self, key)
+    }
+}
+
 
 impl<'a> IntoIterator for &'a Graph {
     type Item = Qry<'a, Node>;

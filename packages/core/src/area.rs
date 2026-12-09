@@ -6,7 +6,7 @@ use crate::geometry::{
 };
 use crate::graph::Graph;
 use crate::navigation::RangeIter;
-use crate::query::TryToQuery;
+use crate::query::{Query, TryToQuery};
 
 use crate::line::Line;
 use crate::node::NodeKey;
@@ -116,9 +116,9 @@ where
     }
 }
 
-pub trait AreaQuery: ToQuery {
-    type SegmentIter: Iterator<Item = Self::Query<Area>>;
-    fn to_corner(self, corner: Diagonal) -> Self::Query<Tile>;
+pub trait AreaQuery: Query {
+    type SegmentIter: Iterator<Item = <Self::Graph as ToQuery>::Query<Area>>;
+    fn to_corner(self, corner: Diagonal) -> <Self::Graph as ToQuery>::Query<Tile>;
 
     fn to_segmented(self, axis: Axis) -> SegmentedArea;
 
@@ -127,13 +127,13 @@ pub trait AreaQuery: ToQuery {
     /// Useful for constraining selection areas e.g. delete selections cannot include the deleted tile, and generally need to start from a given line.
     /// Note: the resulting area may become invalid. If not pre-asserted, check with into_validated!
     fn with_side(self, constraint: Line) -> Self;
-    fn to_lines(self, axis: Axis) -> RangeIter<Self::Query<Line>, Sign>;
+    fn to_lines(self, axis: Axis) -> RangeIter<<Self::Graph as ToQuery>::Query<Line>, Sign>;
 }
 
 impl SidedQuery for Qry<'_, Area> {
     type Side = Line;
 
-    fn to_side(self, side: Cardinal) -> Self::Query<Self::Side> {
+    fn to_side(self, side: Cardinal) -> <Self::Graph as ToQuery>::Query<Self::Side> {
         let [neg, pos] = side.to_diagonals();
         self.to(Line::new(self[neg], self[pos], side))
     }
@@ -165,7 +165,7 @@ impl GroupInformation for Qry<'_, Area> {
 impl GroupQuery for Qry<'_, Area> {
     type Component = Tile;
 
-    fn to_singular(self) -> Option<Self::Query<Self::Component>> {
+    fn to_singular(self) -> Option<<Self::Graph as ToQuery>::Query<Self::Component>> {
         let mut deduped = Diagonal::ALL.into_iter().map(|dir| self[dir]).dedup();
         if let Some(first) = deduped.next()
             && deduped.next().is_none()
@@ -187,11 +187,11 @@ pub enum AreaError {
 
 impl AreaQuery for Qry<'_, Area> {
     type SegmentIter = Map<
-        Tuples<RangeIter<Self::Query<Line>, Sign>, (Self::Query<Line>, Self::Query<Line>)>,
-        fn((Self::Query<Line>, Self::Query<Line>)) -> Self::Query<Area>,
+        Tuples<RangeIter<<Self::Graph as ToQuery>::Query<Line>, Sign>, (<Self::Graph as ToQuery>::Query<Line>, <Self::Graph as ToQuery>::Query<Line>)>,
+        fn((<Self::Graph as ToQuery>::Query<Line>, <Self::Graph as ToQuery>::Query<Line>)) -> <Self::Graph as ToQuery>::Query<Area>,
     >;
 
-    fn to_corner(self, corner: Diagonal) -> Self::Query<Tile> {
+    fn to_corner(self, corner: Diagonal) -> <Self::Graph as ToQuery>::Query<Tile> {
         self.to(self[corner])
     }
 
@@ -216,14 +216,14 @@ impl AreaQuery for Qry<'_, Area> {
         self
     }
 
-    fn to_lines(self, axis: Axis) -> RangeIter<Self::Query<Line>, Sign> {
+    fn to_lines(self, axis: Axis) -> RangeIter<<Self::Graph as ToQuery>::Query<Line>, Sign> {
         let [start, end] = axis.to_cardinals().map(|direction| self.to_side(direction));
         RangeIter::new(start, end, Positive)
     }
 }
 
 impl InteriorQuery for Qry<'_, Area> {
-    fn to_surface(self) -> Self::Query<Surface> {
+    fn to_surface(self) -> <Self::Graph as ToQuery>::Query<Surface> {
         self.to_corner(NORTH_WEST).to_surface()
     }
 }

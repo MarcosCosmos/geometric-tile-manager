@@ -4,7 +4,7 @@ use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::graph::Graph;
 use crate::navigation::{IterableQuery, NavIter, Navigation, NavigationMut, RangeIter};
-use crate::query::SidedQuery;
+use crate::query::{Query, SidedQuery};
 use crate::query::TryToQuery;
 use crate::query::{BoundedQuery, GroupInformation, GroupQuery, Qry, StandardizableQuery, ToQuery};
 
@@ -73,8 +73,8 @@ where
     }
 }
 
-pub trait LineQuery: ToQuery + Sized + IterableQuery {
-    fn to_end(self, sign: Sign) -> Self::Query<Caret<Tile>>;
+pub trait LineQuery: Query + Sized + IterableQuery {
+    fn to_end(self, sign: Sign) -> <Self::Graph as ToQuery>::Query<Caret<Tile>>;
 
     /// Opposable as in is facing towards an opposing line.
     /// That is, a line with the same axis-bounds, on the inverse side of the opposing tile(s).
@@ -83,13 +83,13 @@ pub trait LineQuery: ToQuery + Sized + IterableQuery {
     fn to_opposing(self) -> Option<Self>;
 
     /// a special case of to opposing that obtains the sentinel side of the containing surface is this line is touching it.
-    fn to_sentinel(self) -> Option<Self::Query<Caret<Surface>>>;
+    fn to_sentinel(self) -> Option<<Self::Graph as ToQuery>::Query<Caret<Surface>>>;
 
     /// This method finds the line that includes at least one of the existing ends but where both ends have the same `bounds().side_location`, if any exists.
     /// It will use given sign to choose which direction to scan towards.
     fn to_straightened(self, direction: Sign) -> Option<Self>;
 
-    fn to_area<F>(self, f: F) -> Option<Self::Query<Area>>
+    fn to_area<F>(self, f: F) -> Option<<Self::Graph as ToQuery>::Query<Area>>
     where
         F: FnOnce(NavIter<Self>) -> Option<Self>;
 }
@@ -126,7 +126,7 @@ impl GroupInformation for Qry<'_, Line> {
 impl GroupQuery for Qry<'_, Line> {
     type Component = Tile;
 
-    fn to_singular(self) -> Option<Self::Query<Self::Component>> {
+    fn to_singular(self) -> Option<<Self::Graph as ToQuery>::Query<Self::Component>> {
         let mut deduped = Sign::ALL.into_iter().map(|dir| self[dir]).dedup();
         if let Some(first) = deduped.next()
             && deduped.next().is_none()
@@ -139,7 +139,7 @@ impl GroupQuery for Qry<'_, Line> {
 }
 
 impl InteriorQuery for Qry<'_, Line> {
-    fn to_surface(self) -> Self::Query<Surface> {
+    fn to_surface(self) -> <Self::Graph as ToQuery>::Query<Surface> {
         self.to_end(Negative).to_surface()
     }
 }
@@ -185,7 +185,7 @@ impl StandardizableQuery for Qry<'_, Line> {
 }
 
 impl LineQuery for Qry<'_, Line> {
-    fn to_end(self, sign: Sign) -> Self::Query<Caret<Tile>> {
+    fn to_end(self, sign: Sign) -> <Self::Graph as ToQuery>::Query<Caret<Tile>> {
         self.to(Caret::new(self[sign], self.side))
     }
 
@@ -231,10 +231,10 @@ impl LineQuery for Qry<'_, Line> {
         )
     }
 
-    fn to_sentinel(self) -> Option<Self::Query<Caret<Surface>>> {
+    fn to_sentinel(self) -> Option<<Self::Graph as ToQuery>::Query<Caret<Surface>>> {
         let surface = self.to_end(Negative).to_node();
         let sentinel = surface.to_side(self.side);
-        if sentinel.to_neighbours().items().is_empty() {
+        if sentinel.to_neighbours().is_empty() {
             Some(sentinel.to_surface().to_side(self.side))
         } else {
             None
@@ -271,9 +271,9 @@ impl LineQuery for Qry<'_, Line> {
         }
     }
 
-    fn to_area<F>(self, f: F) -> Option<Self::Query<Area>>
+    fn to_area<F>(self, f: F) -> Option<<Self::Graph as ToQuery>::Query<Area>>
     where
-        F: FnOnce(NavIter<Self::Query<Line>>) -> Option<Self::Query<Line>>,
+        F: FnOnce(NavIter<<Self::Graph as ToQuery>::Query<Line>>) -> Option<<Self::Graph as ToQuery>::Query<Line>>,
     {
         let opp = f(self.to_siblings(!self.side.sign))?;
         let result: Qry<Area> = self.to(Area::default());
@@ -281,20 +281,19 @@ impl LineQuery for Qry<'_, Line> {
     }
 }
 
-impl Ord for Qry<'_, Line> {
-    fn cmp(&self, other: &Self) -> Ordering {
-        self.bounds()
-            .side_location
-            .cmp(&other.bounds().side_location)
-    }
-}
-
-impl PartialOrd for Qry<'_, Line>
-{
-    fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
-        Some(self.cmp(other))
-    }
-}
+// impl Ord for Qry<'_, Line> {
+//     fn cmp(&self, other: &Self) -> Ordering {
+//         self.bounds()
+//             .side_location
+//             .cmp(&other.bounds().side_location)
+//     }
+// }
+//
+// impl PartialOrd for Qry<'_, Line> {
+//     fn partial_cmp(&self, other: &Self) -> Option<Ordering> {
+//         Some(self.cmp(other))
+//     }
+// }
 
 /// For `Line` queries, navigation is among 'siblings' occupying the same row/column area:
 /// - A group of 'sibling' lines must all be parallel, with the same axis bounds, and there must be perpendiclar lines at those bounds consisting entirely of collinear carets.

@@ -4,18 +4,35 @@ use crate::geometry::Cardinal;
 use crate::graph::Graph;
 use crate::navigation::{IterExt, MapWith};
 use crate::node::{Node, NodeKey};
-use crate::query::TryToQuery;
 use crate::query::{Qry, ToQuery};
+use crate::query::{Query, TryToQuery};
 use crate::surface::Surface;
 use crate::tile::Tile;
 use crate::wrap::ToEnumQuery;
-use crate::{CaretQuery, ToVariantsQuery};
+use crate::{CaretQuery, SidedQuery, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::fmt::{Debug, Display};
+use std::ops::Deref;
 use uuid::Uuid;
+
+mod private {
+    use crate::query::{Qry, Query};
+    use crate::{Cardinal, Caret, SidedQuery, Surface, Tile, ToQuery};
+    use uuid::Uuid;
+
+    pub trait LinksImpl {
+        type Neighbour;
+        type Items;
+        fn items(&self) -> Self::Items;
+
+        fn to_item<'a>(context: Qry<'a, Cardinal>, id: &Uuid) -> Qry<'a, Caret<Self::Neighbour>>;
+    }
+}
+
+use private::LinksImpl;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("[{}]")]
@@ -29,11 +46,14 @@ pub struct SentinelLinks<K = Uuid>(
     #[serde(bound = "K: Serialize + DeserializeOwned")] pub Caret<Surface<K>>,
 );
 
-pub trait LinksQuery<'a>: ToQuery {
+pub trait LinksQuery: Query {
     type Owner: Copy;
-    type Node: Copy;
-    fn items(&self) -> &'a [Uuid];
-    fn to_owner(self) -> Self::Query<Self::Owner>;
+    type Neighbour: Copy;
+    type ToIter: DoubleEndedIterator + Iterator<Item = <Self::Graph as ToQuery>::Query<Caret<Self::Neighbour>>>;
+    fn is_empty(&self) -> bool;
+    fn len(&self) -> usize;
+    fn to_owner(self) -> <Self::Graph as ToQuery>::Query<Caret<Self::Owner>>;
+    fn to_iter(self) -> Self::ToIter;
 }
 
 impl<K> Neighbours<K> {
@@ -161,9 +181,9 @@ impl From<SentinelLinks> for Links {
     }
 }
 
-impl<'a> LinksQuery<'a> for Qry<'a, Neighbours<Tile>> {
-    type Owner = Caret<Tile>;
-    type Node = Tile;
+impl<'a> LinksImpl for Qry<'a, Neighbours<Tile>> {
+    type Neighbour = Tile;
+    type Items = &'a [Uuid];
     fn items(&self) -> &'a [Uuid] {
         self.graph
             .tile_neighbourhoods
@@ -172,14 +192,14 @@ impl<'a> LinksQuery<'a> for Qry<'a, Neighbours<Tile>> {
             .unwrap_or_default()
     }
 
-    fn to_owner(self) -> Self::Query<Self::Owner> {
-        self.to(self.0)
+    fn to_item<'b>(context: Qry<'b, Cardinal>, id: &Uuid) -> Qry<'b, Caret<Tile>> {
+        context.to(Tile(*id)).to_side(!*context)
     }
 }
 
-impl<'a> LinksQuery<'a> for Qry<'a, Neighbours<Surface>> {
-    type Owner = Caret<Surface>;
-    type Node = Surface;
+impl<'a> LinksImpl for Qry<'a, Neighbours<Surface>> {
+    type Neighbour = Surface;
+    type Items = &'a [Uuid];
     fn items(&self) -> &'a [Uuid] {
         self.graph
             .surface_neighbourhoods
@@ -187,28 +207,15 @@ impl<'a> LinksQuery<'a> for Qry<'a, Neighbours<Surface>> {
             .map(|group| group[self.0.side].as_slice())
             .unwrap_or_default()
     }
-    fn to_owner(self) -> Self::Query<Self::Owner> {
-        self.to(self.0)
+
+    fn to_item<'b>(context: Qry<'b, Cardinal>, id: &Uuid) -> Qry<'b, Caret<Surface>> {
+        context.to(Surface(*id)).to_side(!*context)
     }
 }
 
-impl<'a> LinksQuery<'a> for Qry<'a, Neighbours<Node>> {
-    type Owner = Caret<Node>;
-    type Node = Node;
-    fn items(&self) -> &'a [Uuid] {
-        match self.variants() {
-            Node::Tile(tile) => tile.items(),
-            Node::Surface(surface) => surface.items(),
-        }
-    }
-    fn to_owner(self) -> Self::Query<Self::Owner> {
-        self.to(self.0)
-    }
-}
-
-impl<'a> LinksQuery<'a> for Qry<'a, SentinelLinks> {
-    type Owner = Caret<Surface>;
-    type Node = Tile;
+impl<'a> LinksImpl for Qry<'a, SentinelLinks> {
+    type Neighbour = Tile;
+    type Items = &'a [Uuid];
     fn items(&self) -> &'a [Uuid] {
         self.graph
             .sentinel_neighbourhoods
@@ -216,106 +223,171 @@ impl<'a> LinksQuery<'a> for Qry<'a, SentinelLinks> {
             .map(|group| group[self.0.side].as_slice())
             .unwrap_or_default()
     }
-    fn to_owner(self) -> Self::Query<Self::Owner> {
-        self.to(self.0)
+
+    fn to_item<'b>(context: Qry<'b, Cardinal>, id: &Uuid) -> Qry<'b, Caret<Tile>> {
+        context.to(Tile(*id)).to_side(*context)
     }
 }
 
-impl<'a> LinksQuery<'a> for Qry<'a, Links> {
-    type Owner = Caret<Node>;
-    type Node = Node;
+impl<'a, N> LinksQuery for Qry<'a, Neighbours<N>>
+where
+    N: NodeKey,
+    Self: LinksImpl<Items = &'a [Uuid], Neighbour = N>,
+{
+    type Owner = N;
+    type Neighbour = N;
+    type ToIter = MapWith<
+        std::slice::Iter<'a, Uuid>,
+        Qry<'a, Cardinal>,
+        fn(Qry<'a, Cardinal>, &Uuid) -> <Self::Graph as ToQuery>::Query<Caret<N>>,
+    >;
 
-    fn items(&self) -> &'a [Uuid] {
+    fn is_empty(&self) -> bool {
+        self.items().is_empty()
+    }
+
+    fn len(&self) -> usize {
+        self.items().len()
+    }
+
+    fn to_owner(self) -> Qry<'a, Caret<N>> {
+        self.to(self.0)
+    }
+
+    fn to_iter(self) -> Self::ToIter {
+        self.items()
+            .iter()
+            .map_with(self.to(self.to_owner().side), Self::to_item)
+    }
+}
+
+impl<'a> LinksQuery for Qry<'a, Neighbours<Node>> {
+    type Owner = Node;
+    type Neighbour = Node;
+    type ToIter = MapWith<
+        std::slice::Iter<'a, Uuid>,
+        Qry<'a, Cardinal>,
+        fn(Qry<'a, Cardinal>, &Uuid) -> <Self::Graph as ToQuery>::Query<Caret<Node>>,
+    >;
+
+    fn is_empty(&self) -> bool {
         match self.variants() {
-            Links::Neighbours(neighbours) => neighbours.items(),
-            Links::Sentinel(sentinel) => sentinel.items(),
+            Node::Tile(neighbours) => neighbours.is_empty(),
+            Node::Surface(neighbours) => neighbours.is_empty(),
         }
     }
 
-    fn to_owner(self) -> Self::Query<Self::Owner> {
+    fn len(&self) -> usize {
+        match self.variants() {
+            Node::Tile(neighbours) => neighbours.len(),
+            Node::Surface(neighbours) => neighbours.len(),
+        }
+    }
+
+    fn to_owner(self) -> Qry<'a, Caret<Node>> {
+        self.to(self.0)
+    }
+
+    fn to_iter(self) -> Self::ToIter {
+        let context = self.to(self.to_owner().side);
+        match self.variants() {
+            Node::Tile(neighbours) => neighbours.items().iter().map_with(context, |ctx, id| {
+                Qry::<'a, Neighbours<Tile>>::to_item(ctx, id).wrap()
+            }),
+            Node::Surface(neighbours) => neighbours.items().iter().map_with(context, |ctx, id| {
+                Qry::<'a, Neighbours<Surface>>::to_item(ctx, id).wrap()
+            }),
+        }
+    }
+}
+
+impl<'a> LinksQuery for Qry<'a, SentinelLinks> {
+    type Owner = Surface;
+    type Neighbour = Tile;
+    type ToIter = MapWith<
+        std::slice::Iter<'a, Uuid>,
+        Qry<'a, Cardinal>,
+        fn(Qry<'a, Cardinal>, &Uuid) -> <Self::Graph as ToQuery>::Query<Caret<Tile>>,
+    >;
+
+    fn is_empty(&self) -> bool {
+        self.items().is_empty()
+    }
+
+    fn len(&self) -> usize {
+        self.items().len()
+    }
+
+    fn to_owner(self) -> Qry<'a, Caret<Surface>> {
+        self.to(self.0)
+    }
+
+    fn to_iter(self) -> Self::ToIter {
+        self.items()
+            .iter()
+            .map_with(self.to(self.to_owner().side), Self::to_item)
+    }
+}
+
+impl<'a> LinksQuery for Qry<'a, Links> {
+    type Owner = Node;
+    type Neighbour = Node;
+    type ToIter = MapWith<
+        std::slice::Iter<'a, Uuid>,
+        Qry<'a, Cardinal>,
+        fn(Qry<'a, Cardinal>, &Uuid) -> <Self::Graph as ToQuery>::Query<Caret<Node>>,
+    >;
+
+    fn is_empty(&self) -> bool {
+        match self.variants() {
+            Links::Neighbours(neighbours) => neighbours.is_empty(),
+            Links::Sentinel(sentinel) => sentinel.is_empty(),
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self.variants() {
+            Links::Neighbours(neighbours) => neighbours.len(),
+            Links::Sentinel(sentinel) => sentinel.len(),
+        }
+    }
+
+    fn to_owner(self) -> Qry<'a, Caret<Node>> {
         match self.variants() {
             Links::Neighbours(neighbours) => neighbours.to_owner(),
             Links::Sentinel(sentinel) => sentinel.to_owner().wrap(),
         }
     }
-}
 
-impl<'a> IntoIterator for Qry<'a, Neighbours<Tile>> {
-    type Item = Qry<'a, Tile>;
-    type IntoIter =
-        MapWith<std::slice::Iter<'a, Uuid>, &'a Graph, fn(&'a Graph, &Uuid) -> Self::Item>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.items()
-            .iter()
-            .map_with(self.graph, |graph, id| graph.to(Tile(*id)))
-    }
-}
-
-impl<'a> IntoIterator for Qry<'a, Neighbours<Surface>> {
-    type Item = Qry<'a, Surface>;
-    type IntoIter =
-        MapWith<std::slice::Iter<'a, Uuid>, &'a Graph, fn(&'a Graph, &Uuid) -> Self::Item>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.items()
-            .iter()
-            .map_with(self.graph, |graph, id| graph.to(Surface(*id)))
-    }
-}
-
-impl<'a> IntoIterator for Qry<'a, Neighbours<Node>> {
-    type Item = Qry<'a, Node>;
-    type IntoIter =
-        MapWith<std::slice::Iter<'a, Uuid>, &'a Graph, fn(&'a Graph, &Uuid) -> Self::Item>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        match self.variants() {
-            Node::Tile(neighbours) => neighbours
-                .items()
-                .iter()
-                .map_with(self.graph, |graph, id| graph.to(Tile(*id)).wrap()),
-            Node::Surface(neighbours) => neighbours
-                .items()
-                .iter()
-                .map_with(self.graph, |graph, id| graph.to(Surface(*id)).wrap()),
-        }
-    }
-}
-
-impl<'a> IntoIterator for Qry<'a, SentinelLinks> {
-    type Item = Qry<'a, Tile>;
-    type IntoIter =
-        MapWith<std::slice::Iter<'a, Uuid>, &'a Graph, fn(&'a Graph, &Uuid) -> Self::Item>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        let graph = self.graph;
-        self.items()
-            .iter()
-            .map_with(graph, |graph, id| graph.to(Tile(*id)))
-    }
-}
-
-impl<'a> IntoIterator for Qry<'a, Links> {
-    type Item = Qry<'a, Node>;
-    type IntoIter =
-        MapWith<std::slice::Iter<'a, Uuid>, &'a Graph, fn(&'a Graph, &Uuid) -> Self::Item>;
-
-    fn into_iter(self) -> Self::IntoIter {
+    fn to_iter(self) -> Self::ToIter {
         match self.variants() {
             Links::Neighbours(neighbours) => neighbours.into_iter(),
             Links::Sentinel(sentinel) => sentinel
                 .items()
                 .iter()
-                .map_with(self.graph, |graph, id| graph.to(Tile(*id)).wrap()),
+                .map_with(self.to(self.to_owner().side), |ctx, id| {
+                    Qry::<'a, SentinelLinks>::to_item(ctx, id).wrap()
+                }),
         }
+    }
+}
+
+impl<'a, L> IntoIterator for Qry<'a, L>
+where
+    Self: LinksQuery,
+{
+    type Item = <<Self as LinksQuery>::ToIter as Iterator>::Item;
+    type IntoIter = <Self as LinksQuery>::ToIter;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.to_iter()
     }
 }
 
 impl ToEnumQuery for Qry<'_, Neighbours<Tile>> {
     type Enum = Neighbours<Node>;
 
-    fn wrap(self) -> Self::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Graph as ToQuery>::Query<Self::Enum> {
         self.to((*self).into())
     }
 }
@@ -323,7 +395,7 @@ impl ToEnumQuery for Qry<'_, Neighbours<Tile>> {
 impl ToEnumQuery for Qry<'_, Neighbours<Surface>> {
     type Enum = Neighbours<Node>;
 
-    fn wrap(self) -> Self::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Graph as ToQuery>::Query<Self::Enum> {
         self.to((*self).into())
     }
 }
@@ -331,7 +403,7 @@ impl ToEnumQuery for Qry<'_, Neighbours<Surface>> {
 impl ToEnumQuery for Qry<'_, Neighbours<Node>> {
     type Enum = Links;
 
-    fn wrap(self) -> Self::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Graph as ToQuery>::Query<Self::Enum> {
         self.to((*self).into())
     }
 }
@@ -339,13 +411,13 @@ impl ToEnumQuery for Qry<'_, Neighbours<Node>> {
 impl ToEnumQuery for Qry<'_, SentinelLinks> {
     type Enum = Links;
 
-    fn wrap(self) -> Self::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Graph as ToQuery>::Query<Self::Enum> {
         self.to((*self).into())
     }
 }
 
 impl ToVariantsQuery for Qry<'_, Links> {
-    type Variants = Links<Self::Query<Neighbours<Node>>, Self::Query<SentinelLinks>>;
+    type Variants = Links<<Self::Graph as ToQuery>::Query<Neighbours<Node>>, <Self::Graph as ToQuery>::Query<SentinelLinks>>;
 
     fn variants(self) -> Self::Variants {
         match *self {
@@ -356,7 +428,7 @@ impl ToVariantsQuery for Qry<'_, Links> {
 }
 
 impl ToVariantsQuery for Qry<'_, Neighbours<Node>> {
-    type Variants = Node<Self::Query<Neighbours<Tile>>, Self::Query<Neighbours<Surface>>>;
+    type Variants = Node<<Self::Graph as ToQuery>::Query<Neighbours<Tile>>, <Self::Graph as ToQuery>::Query<Neighbours<Surface>>>;
 
     fn variants(self) -> Self::Variants {
         match self.to(self.0).variants() {

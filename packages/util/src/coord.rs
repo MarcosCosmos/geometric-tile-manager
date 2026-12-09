@@ -2,7 +2,7 @@ use geotm_core::error::{KeyedError, KeyedSnafu};
 use geotm_core::geometry::Axis::{Horizontal, Vertical};
 use geotm_core::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
 use geotm_core::node::{Node, NodeNotFound};
-use geotm_core::query::{BoundedQuery, Qry, SidedQuery, TryToQuery};
+use geotm_core::query::{BoundedQuery, Qry, Query, SidedQuery, TryToQuery};
 use geotm_core::{Graph, InteriorQuery, LineBounds, ToQuery, ToVariantsQuery};
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
@@ -48,12 +48,12 @@ pub fn distance(coord: Coord, bounds: AreaBounds) -> f32 {
     f32::sqrt(((x * x) + (y * y)) as f32)
 }
 
-pub trait CoordQuery: ToQuery {
-    fn to_node(self) -> Option<Self::Query<Node>>;
+pub trait CoordQuery: Query {
+    fn to_node(self) -> Option<<Self::Graph as ToQuery>::Query<Node>>;
 }
 
 pub trait ClosestSideExt: SidedQuery {
-    fn to_closest_side(self, target: Coord) -> Self::Query<Self::Side>;
+    fn to_closest_side(self, target: Coord) -> <Self::Graph as ToQuery>::Query<Self::Side>;
 }
 
 impl TryToQuery<Coord> for Graph {
@@ -93,9 +93,9 @@ impl TryToQuery<Coord> for Graph {
 impl<K> ClosestSideExt for Qry<'_, K>
 where
     Self: SidedQuery + Copy,
-    Self::Query<Self::Side>: BoundedQuery<LineBounds>,
+    <Self::Graph as ToQuery>::Query<Self::Side>: BoundedQuery<LineBounds>,
 {
-    fn to_closest_side(self, target: Coord) -> Self::Query<Self::Side> {
+    fn to_closest_side(self, target: Coord) -> <Self::Graph as ToQuery>::Query<Self::Side> {
         let (caret, _) = [NORTH, SOUTH, EAST, WEST]
             .iter()
             .map(|&dir| {

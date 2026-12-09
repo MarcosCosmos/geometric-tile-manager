@@ -1,11 +1,11 @@
 use crate::command::RawCommandExecutor;
 use crate::command::transform::{TransformError, TransformSurroundings};
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
-use crate::query::{Qry, TryToQuery};
+use crate::query::{Qry, Query, TryToQuery};
 use crate::{
     AreaBounds, AreaQuery, AxisShape, BoundedQuery, Cardinal, Caret, CaretQuery, Graph,
-    GroupableQuery, LineQuery, SidedQuery, Sign, StandardizableQuery, Tile, ToQuery, Transform,
-    TransformQuery,
+    GroupableQuery, LineQuery, SentinelQuery, SidedQuery, Sign, StandardizableQuery, Tile, ToQuery,
+    Transform, TransformQuery,
 };
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
@@ -99,14 +99,13 @@ impl RawCommandExecutor<DeleteTile> for Graph {
             let caret = self.to(command.target.node).to_side(dir);
             let neighbours: Vec<_> = caret.to_neighbours().into_iter().map(|qry| *qry).collect();
             if neighbours.is_empty() {
-                let sentinel = *caret.to_group().to_sentinel().unwrap();
-                self.disconnect_sentinel(sentinel, command.target.node);
+                let sentinel = *caret.to_group().to_sentinel().unwrap().to_sentinel_links();
+                self.remove_connection(sentinel, command.target);
             } else {
                 // cross-axis connections don't need replacements - the refresh will handle that.
                 let side = *caret;
                 for neighbour in neighbours {
-                    let neighbour_caret = Caret::new(neighbour, !dir);
-                    self.disconnect(side, neighbour_caret)
+                    self.disconnect(side, neighbour)
                 }
             }
         }
@@ -135,9 +134,9 @@ impl RawCommandExecutor<DeleteTile> for Graph {
                 if let Some(adjacent) = adjacent {
                     self.change_connections(adjacent, Some(side), opp_adjacent);
                 } else {
-                    self.disconnect_sentinel(
-                        *self.to(side).to_sentinel().unwrap(),
-                        command.target.node,
+                    self.remove_connection(
+                        *self.to(side).to_sentinel().unwrap().to_sentinel_links(),
+                        command.target,
                     )
                 }
             }

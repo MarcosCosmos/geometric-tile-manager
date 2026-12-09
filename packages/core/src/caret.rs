@@ -3,8 +3,8 @@ use crate::geometry::{Cardinal, LineBounds, Sign};
 use crate::graph::Graph;
 use crate::links::Neighbours;
 use crate::node::NodeKey;
-use crate::query::TryToQuery;
 use crate::query::{BoundedQuery, Qry, SidedQuery, ToQuery};
+use crate::query::{Query, TryToQuery};
 
 use crate::navigation::Navigation;
 use crate::tile::Tile;
@@ -13,6 +13,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::cmp::Ordering;
+use std::ops::Deref;
 
 /// A caret is a position on the side of a node.
 /// they provide the step function for navigating along the gutter of carets parallel to them.
@@ -30,12 +31,11 @@ impl<K> Caret<K> {
     }
 }
 
-pub trait CaretQuery: ToQuery {
+pub trait CaretQuery: Query {
     type Node: Copy;
-    type Neighbours: Copy;
-    fn to_node(self) -> Self::Query<Self::Node>;
+    fn to_node(self) -> <Self::Graph as ToQuery>::Query<Self::Node>;
 
-    fn to_neighbours(self) -> Self::Query<Self::Neighbours>;
+    fn to_neighbours(self) -> <Self::Graph as ToQuery>::Query<Neighbours<Self::Node>>;
 }
 
 pub trait CaretNavigationMut<N> {
@@ -60,17 +60,15 @@ where
 
 impl<N> CaretQuery for Qry<'_, Caret<N>>
 where
-    N: Copy,
-    Self: ToQuery,
+    N: Copy
 {
     type Node = N;
-    type Neighbours = Neighbours<N>;
 
-    fn to_node(self) -> Self::Query<Self::Node> {
+    fn to_node(self) -> <Self::Graph as ToQuery>::Query<Self::Node> {
         self.to(self.node)
     }
 
-    fn to_neighbours(self) -> Self::Query<Self::Neighbours> {
+    fn to_neighbours(self) -> <Self::Graph as ToQuery>::Query<Neighbours<Self::Node>> {
         self.to(Neighbours(*self))
     }
 }
@@ -96,7 +94,7 @@ impl Navigation for Qry<'_, Caret<Tile>> {
         };
         self.to(Neighbours::new(self.node, search_direction))
             .into_iter()
-            .map(|node| node.to_side(self.side))
+            .map(|node| node.to_node().to_side(self.side))
             .find(|c| c.bounds().side_location == location)
             .map(|c| *c)
     }

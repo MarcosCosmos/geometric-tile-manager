@@ -3,7 +3,7 @@ use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
-use crate::query::TryToQuery;
+use crate::query::{Query, TryToQuery};
 use crate::query::{BoundedQuery, Qry, SidedQuery, ToQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
@@ -109,13 +109,13 @@ where
 {
     type Side = Caret<N>;
 
-    fn to_side(self, side: Cardinal) -> Self::Query<Self::Side> {
+    fn to_side(self, side: Cardinal) -> <Self::Graph as ToQuery>::Query<Self::Side> {
         self.to(Caret::new(*self, side))
     }
 }
 
 impl InteriorQuery for Qry<'_, Node> {
-    fn to_surface(self) -> Self::Query<Surface> {
+    fn to_surface(self) -> <Self::Graph as ToQuery>::Query<Surface> {
         match *self {
             Node::Tile(tile) => self.to(tile).to_surface(),
             Node::Surface(surface) => self.to(surface),
@@ -124,13 +124,13 @@ impl InteriorQuery for Qry<'_, Node> {
 }
 
 impl InteriorQuery for Qry<'_, Caret<Node>> {
-    fn to_surface(self) -> Self::Query<Surface> {
+    fn to_surface(self) -> <Self::Graph as ToQuery>::Query<Surface> {
         self.to_node().to_surface()
     }
 }
 
 impl ToVariantsQuery for Qry<'_, Node> {
-    type Variants = Node<Self::Query<Tile>, Self::Query<Surface>>;
+    type Variants = Node<<Self::Graph as ToQuery>::Query<Tile>, <Self::Graph as ToQuery>::Query<Surface>>;
 
     fn variants(self) -> Self::Variants {
         match *self {
@@ -141,7 +141,7 @@ impl ToVariantsQuery for Qry<'_, Node> {
 }
 
 impl ToVariantsQuery for Qry<'_, Caret<Node>> {
-    type Variants = Node<Self::Query<Caret<Tile>>, Self::Query<Caret<Surface>>>;
+    type Variants = Node<<Self::Graph as ToQuery>::Query<Caret<Tile>>, <Self::Graph as ToQuery>::Query<Caret<Surface>>>;
 
     fn variants(self) -> Self::Variants {
         match self.node {
@@ -159,7 +159,7 @@ pub struct NodeNotFound;
 
 impl ToEnumQuery for Qry<'_, Uuid> {
     type Enum = Node;
-    fn wrap(self) -> Self::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Graph as ToQuery>::Query<Self::Enum> {
         match self.variants() {
             Node::Tile(tile) => self.to((*tile).into()),
             Node::Surface(surface) => self.to((*surface).into()),
@@ -168,7 +168,7 @@ impl ToEnumQuery for Qry<'_, Uuid> {
 }
 
 impl ToVariantsQuery for Qry<'_, Uuid> {
-    type Variants = Node<Self::Query<Tile>, Self::Query<Surface>>;
+    type Variants = Node<<Self::Graph as ToQuery>::Query<Tile>, <Self::Graph as ToQuery>::Query<Surface>>;
     fn variants(self) -> Self::Variants {
         if self.graph.containing_surfaces.contains_key(self.deref()) {
             Node::Tile(self.to(Tile(*self)))

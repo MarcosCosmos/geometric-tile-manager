@@ -6,7 +6,7 @@ use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Cardinal, Sign};
 use crate::graph::Graph;
 use crate::navigation::IterableQuery;
-use crate::query::TryToQuery;
+use crate::query::{Query, TryToQuery};
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 
@@ -35,7 +35,7 @@ pub trait GapBoundedQuery<B> {
 
 impl<'a, K> GapBoundedQuery<AxisBounds> for Qry<'a, K>
 where
-    Self: Copy + BoundedQuery<LineBounds> + ToQuery<Graph = &'a Graph> + InteriorQuery,
+    Self: Copy + BoundedQuery<LineBounds> + InteriorQuery,
 {
     fn gapped_bounds(&self) -> AxisBounds {
         let mut result = self.bounds().axis_bounds;

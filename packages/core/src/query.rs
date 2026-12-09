@@ -6,22 +6,23 @@ use crate::error::KeyedError;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut};
 
-pub trait Query<K>: Deref<Target = K> + Sized + Copy
-where
-    K: Copy,
+pub trait Query: Sized + Copy
 {
+    type Graph: ToQuery + Deref<Target=Graph>;
+    fn graph(&self) -> Self::Graph;
+    fn to<K>(self, key: K) -> <Self::Graph as ToQuery>::Query<K>
+    where
+        K: Copy;
 }
 
 // todo: add serialisation requirement to output the results once other testing has started.
 pub trait ToQuery {
-    type Graph;
-    type Query<K>: Query<K>
+    type Query<K>: Query<Graph=Self> + Deref<Target=K>
     where
         K: Copy;
     fn to<K>(self, key: K) -> Self::Query<K>
     where
         K: Copy;
-    fn graph(&self) -> Self::Graph;
 }
 
 // todo: consider moving to_normalized entirely into utils e.g. as the replacement for desugaring.
@@ -40,9 +41,9 @@ pub trait StandardizableQuery: Sized {
     }
 }
 
-pub trait SidedQuery: ToQuery {
+pub trait SidedQuery: Query {
     type Side: Copy;
-    fn to_side(self, side: Cardinal) -> Self::Query<Self::Side>;
+    fn to_side(self, side: Cardinal) -> <Self::Graph as ToQuery>::Query<Self::Side>;
 }
 
 pub trait BoundedQuery<B> {
@@ -53,16 +54,16 @@ pub trait GroupInformation {
     fn is_connected(&self) -> bool;
 }
 
-pub trait GroupQuery: ToQuery {
+pub trait GroupQuery: Query {
     type Component: Copy;
     /// Some group queries (i.e. area, line) are re-representations of a singular, but not always.
     /// This returns false if self is not actually singular, rather than an error.
-    fn to_singular(self) -> Option<Self::Query<Self::Component>>;
+    fn to_singular(self) -> Option<<Self::Graph as ToQuery>::Query<Self::Component>>;
 }
 
-pub trait GroupableQuery: ToQuery {
+pub trait GroupableQuery: Query {
     type Group: Copy;
-    fn to_group(self) -> Self::Query<Self::Group>;
+    fn to_group(self) -> <Self::Graph as ToQuery>::Query<Self::Group>;
 }
 
 /// A transparent wrapper struct containing a key and a context that facilitates a (pure) functional query language for describing the graph.
@@ -121,22 +122,17 @@ impl<K> DerefMut for Qry<'_, K> {
     }
 }
 
-impl<'a, K> ToQuery for Qry<'a, K> {
+impl<'a, K> Query for Qry<'a, K> where K: Copy, &'a Graph: ToQuery<Query<K>=Self> {
     type Graph = &'a Graph;
-    type Query<Q>
-        = Qry<'a, Q>
-    where
-        Q: Copy;
+    fn graph(&self) -> Self::Graph {
+        self.graph
+    }
 
-    fn to<Q>(self, key: Q) -> Qry<'a, Q>
+    fn to<Q>(self, key: Q) -> <Self::Graph as ToQuery>::Query<Q>
     where
         Q: Copy,
     {
         self.graph.to(key)
-    }
-
-    fn graph(&self) -> Self::Graph {
-        self.graph
     }
 }
 
@@ -148,8 +144,6 @@ where
         Debug::fmt(self, f)
     }
 }
-
-impl<'a, K> Query<K> for Qry<'a, K> where K: Copy {}
 
 impl<K> PartialEq<Self> for Qry<'_, K>
 where

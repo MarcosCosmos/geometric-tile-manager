@@ -12,7 +12,7 @@ use geotm_core::graph::Graph;
 use geotm_core::query::BoundedQuery;
 use geotm_core::query::SidedQuery;
 use geotm_core::surface::SentinelQuery;
-use geotm_core::{AddSurface, AddTile, DeleteTile, SOUTH, ToVariantsQuery};
+use geotm_core::{AddSurface, AddTile, CaretQuery, DeleteTile, SOUTH, ToVariantsQuery};
 use geotm_util::focus::FocusState;
 
 pub mod test;
@@ -156,7 +156,8 @@ impl Playground {
                         .to_sentinel_links()
                         .into_iter()
                         .next()
-                        .unwrap();
+                        .unwrap()
+                        .to_node();
 
                     println!("{}", *bottom_left_tile);
 

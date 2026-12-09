@@ -6,7 +6,7 @@ use crate::line::Line;
 use crate::node::{Node, NodeKey, NodeNotFound};
 use crate::prelude::GroupableQuery;
 use crate::query::TryToQuery;
-use crate::query::{Qry, StandardizableQuery, ToQuery};
+use crate::query::{Qry, StandardizableQuery, Query, ToQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::wrap::ToEnumQuery;
 use crate::{BoundedQuery, CaretQuery, GapBoundedQuery};
@@ -52,7 +52,7 @@ impl From<Caret<Tile>> for Caret<Node> {
 impl ToEnumQuery for Qry<'_, Surface> {
     type Enum = Node;
 
-    fn wrap(self) -> Self::Query<Node> {
+    fn wrap(self) -> <Self::Graph as ToQuery>::Query<Node> {
         self.to((*self).into())
     }
 }
@@ -60,33 +60,33 @@ impl ToEnumQuery for Qry<'_, Surface> {
 impl ToEnumQuery for Qry<'_, Caret<Tile>> {
     type Enum = Caret<Node>;
 
-    fn wrap(self) -> Self::Query<Caret<Node>> {
+    fn wrap(self) -> <Self::Graph as ToQuery>::Query<Caret<Node>> {
         self.to(Caret::new(self.node.into(), self.side))
     }
 }
 
 impl InteriorQuery for Qry<'_, Tile> {
-    fn to_surface(self) -> Self::Query<Surface> {
+    fn to_surface(self) -> <Self::Graph as ToQuery>::Query<Surface> {
         self.to(Surface(self.0)).to_normalized()
     }
 }
 
 impl InteriorQuery for Qry<'_, Caret<Tile>> {
-    fn to_surface(self) -> Self::Query<Surface> {
+    fn to_surface(self) -> <Self::Graph as ToQuery>::Query<Surface> {
         self.to_node().to_surface()
     }
 }
 
 impl GroupableQuery for Qry<'_, Tile> {
     type Group = Area;
-    fn to_group(self) -> <Self as ToQuery>::Query<<Self as GroupableQuery>::Group> {
+    fn to_group(self) -> <Self::Graph as ToQuery>::Query<<Self as GroupableQuery>::Group> {
         self.to(Area::new(*self, *self, *self, *self))
     }
 }
 
 impl GroupableQuery for Qry<'_, Caret<Tile>> {
     type Group = Line;
-    fn to_group(self) -> Self::Query<Self::Group> {
+    fn to_group(self) -> <Self::Graph as ToQuery>::Query<Self::Group> {
         self.to(Line::new(self.node, self.node, self.side))
     }
 }
