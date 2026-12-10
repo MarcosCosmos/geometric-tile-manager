@@ -2,18 +2,24 @@ pub mod area;
 pub mod surface;
 
 use crate::area::Area;
-use crate::error::ValidationError;
+use crate::command::RawCommandExecutor;
+use crate::error::{
+    KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationError, ValidationSnafu,
+};
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Axis, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign};
-use crate::query::{BoundedQuery, Qry};
+use crate::query::{BoundedQuery, Qry, Query};
+use crate::{
+    AddTile, AxisShape, Caret, Graph, Line, Node, StandardizableQuery, Surface, SurfaceShape, Tile,
+    ToQuery, ToVariantsQuery, TryToQuery,
+};
 use geotm_macros::{Shorthand, ValidationError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use snafu::Snafu;
-use std::fmt::Debug;
-use crate::{AddTile, Caret, Graph, Line, Node, Surface, Tile, ToQuery, ToVariantsQuery};
-use crate::command::RawCommandExecutor;
+use snafu::{ResultExt, Snafu};
+use std::error::Error;
+use std::fmt::{Debug, Display};
 
 /// todo: transforming a surface by one axis might get weird with the gap so I'll have to redesign the params?
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
@@ -133,7 +139,13 @@ pub enum TransformError {
     InsufficientSpace,
 }
 
-impl <T, S> BoundedQuery<AreaBounds> for Qry<'_, Node<T, S>> where T: Copy, S: Copy, for<'a> Qry<'a, T>: TransformQuery, for<'a> Qry<'a, S>: TransformQuery {
+impl<T, S> BoundedQuery<AreaBounds> for Qry<'_, Node<T, S>>
+where
+    T: Copy,
+    S: Copy,
+    for<'a> Qry<'a, T>: TransformQuery,
+    for<'a> Qry<'a, S>: TransformQuery,
+{
     fn bounds(&self) -> AreaBounds {
         match self.variants() {
             Node::Tile(tile) => tile.bounds(),
@@ -142,7 +154,42 @@ impl <T, S> BoundedQuery<AreaBounds> for Qry<'_, Node<T, S>> where T: Copy, S: C
     }
 }
 
-impl <T, S> TransformQuery for Qry<'_, Node<T, S>> where T: Copy, S: Copy, for<'a> Qry<'a, T>: TransformQuery, for<'a> Qry<'a, S>: TransformQuery {
+impl<'a, T, S> StandardizableQuery for Qry<'a, Node<T, S>>
+where
+    T: Copy,
+    S: Copy,
+    Qry<'a, T>: StandardizableQuery,
+    Qry<'a, S>: StandardizableQuery,
+{
+    type Error = Node<<Qry<'a, T> as StandardizableQuery>::Error,<Qry<'a, S> as StandardizableQuery>::Error>;
+
+    fn to_normalized(self) -> Self {
+        self.to(match self.variants() {
+            Node::Tile(tile) => Node::Tile(*tile.to_normalized()),
+            Node::Surface(surface) => Node::Surface(*surface.to_normalized()),
+        })
+    }
+
+    fn to_validated(self) -> Result<Self, Self::Error> {
+        match self.variants() {
+            Node::Tile(tile) => {
+                tile.to_validated().map_err(Node::Tile)?;
+            },
+            Node::Surface(surface) => {
+                surface.to_validated().map_err(Node::Surface)?;
+            },
+        }
+        Ok(self)
+    }
+}
+
+impl<T, S> TransformQuery for Qry<'_, Node<T, S>>
+where
+    T: Copy,
+    S: Copy,
+    for<'a> Qry<'a, T>: TransformQuery,
+    for<'a> Qry<'a, S>: TransformQuery,
+{
     fn surroundings(&self) -> Option<TransformSurroundings> {
         match self.variants() {
             Node::Tile(tile) => tile.surroundings(),
@@ -151,7 +198,13 @@ impl <T, S> TransformQuery for Qry<'_, Node<T, S>> where T: Copy, S: Copy, for<'
     }
 }
 
-impl <T, S> RawCommandExecutor<Node<T, S>> for Graph where T: Copy, S: Copy, Self: RawCommandExecutor<T> + RawCommandExecutor<S, Outcome=<Self as RawCommandExecutor<T>>::Outcome> {
+impl<T, S> RawCommandExecutor<Node<T, S>> for Graph
+where
+    T: Copy,
+    S: Copy,
+    Self: RawCommandExecutor<T>
+        + RawCommandExecutor<S, Outcome = <Self as RawCommandExecutor<T>>::Outcome>,
+{
     type Outcome = <Self as RawCommandExecutor<T>>::Outcome;
 
     fn execute(&mut self, command: Node<T, S>) -> Self::Outcome {
@@ -159,5 +212,29 @@ impl <T, S> RawCommandExecutor<Node<T, S>> for Graph where T: Copy, S: Copy, Sel
             Node::Tile(tile) => self.execute(*tile),
             Node::Surface(surface) => self.execute(*surface),
         }
+    }
+}
+impl<T, S, E> TryToQuery<Transform<T, S>> for Graph
+where
+    T: Copy + Display + Debug + 'static,
+    S: Copy + Debug + 'static,
+    E: Error + 'static,
+    Self: TryToQuery<T, OutKey = T>,
+    Transform<T, S>: Copy + Display,
+    for<'a> Qry<'a, Transform<T, S>>: StandardizableQuery<Error = E>,
+{
+    type OutKey = Transform<T, S>;
+
+    type Error = KeyedError<Transform<T, S>, QueryError<<Self as TryToQuery<T>>::Error, E>>;
+
+    fn try_to(&self, key: Transform<T, S>) -> Result<Qry<Self::OutKey>, Self::Error> {
+        (|| {
+            (|| Ok(self.to(Transform::new(*self.try_to(key.target)?, key.shape))))()
+                .context(LookupSnafu)?
+                .to_normalized()
+                .to_validated()
+                .context(ValidationSnafu)
+        })()
+        .with_context(|_| KeyedSnafu { key })
     }
 }

@@ -1,10 +1,11 @@
 use crate::Sign::{Negative, Positive};
 use crate::command::RawCommandExecutor;
-use crate::error::ValidationError;
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
+use crate::error::{LookupSnafu, ValidationError, ValidationSnafu};
 use crate::query::{Qry, Query, TryToQuery};
 use crate::{
-    Axis, Cardinal, CaretQuery, Graph, SidedQuery, Sign, StandardizableQuery, Surface, ToQuery,
+    Axis, Cardinal, CaretQuery, Graph, SidedQuery, Sign, StandardizableQuery, Surface,
+    SurfaceShape, ToQuery,
 };
 use geotm_macros::{Shorthand, ValidationError};
 use serde::{Deserialize, Serialize};
@@ -100,100 +101,106 @@ impl<T> IndexMut<Sign> for Disconnect<T> {
 }
 
 impl StandardizableQuery for Qry<'_, Connect<Surface>> {
-    type Error = ConnectivityError;
+    type Error = KeyedError<Connect<Surface>, ConnectivityError>;
 
     fn to_validated(self) -> Result<Self, Self::Error> {
-        if !self
-            .to(self[Negative])
-            .to_side(Cardinal::new(self.axis, Positive))
-            .to_neighbours()
-            .into_iter()
-            .any(|caret| caret.node == self[Positive])
-        {
-            Ok(self)
-        } else if !self
-            .to(self[Positive])
-            .to_side(Cardinal::new(self.axis, Negative))
-            .to_neighbours()
-            .into_iter()
-            .any(|caret| caret.node == self[Negative])
-        {
-            Err(ConnectivityError::AlreadyConnectedWrongOrder)
-        } else {
-            Err(ConnectivityError::AlreadyConnected)
-        }
+        (|| {
+            if !self
+                .to(self[Negative])
+                .to_side(Cardinal::new(self.axis, Positive))
+                .to_neighbours()
+                .into_iter()
+                .any(|caret| caret.node == self[Positive])
+            {
+                Ok(self)
+            } else if !self
+                .to(self[Positive])
+                .to_side(Cardinal::new(self.axis, Negative))
+                .to_neighbours()
+                .into_iter()
+                .any(|caret| caret.node == self[Negative])
+            {
+                AlreadyConnectedWrongOrderSnafu.fail()
+            } else {
+                AlreadyConnectedSnafu.fail()
+            }
+        })()
+        .with_context(|_| KeyedSnafu { key: *self })
     }
 }
 
 impl StandardizableQuery for Qry<'_, Disconnect<Surface>> {
-    type Error = ConnectivityError;
+    type Error = KeyedError<Disconnect<Surface>, ConnectivityError>;
 
     fn to_validated(self) -> Result<Self, Self::Error> {
-        if self
-            .to(self[Negative])
-            .to_side(Cardinal::new(self.axis, Positive))
-            .to_neighbours()
-            .into_iter()
-            .any(|caret| caret.node == self[Positive])
-        {
-            Ok(self)
-        } else if self
-            .to(self[Positive])
-            .to_side(Cardinal::new(self.axis, Negative))
-            .to_neighbours()
-            .into_iter()
-            .any(|caret| caret.node == self[Negative])
-        {
-            Err(ConnectivityError::NotConnectedWrongOrder)
-        } else {
-            Err(ConnectivityError::NotConnected)
-        }
+        (|| {
+            if self
+                .to(self[Negative])
+                .to_side(Cardinal::new(self.axis, Positive))
+                .to_neighbours()
+                .into_iter()
+                .any(|caret| caret.node == self[Positive])
+            {
+                Ok(self)
+            } else if self
+                .to(self[Positive])
+                .to_side(Cardinal::new(self.axis, Negative))
+                .to_neighbours()
+                .into_iter()
+                .any(|caret| caret.node == self[Negative])
+            {
+                NotConnectedWrongOrderSnafu.fail()
+            } else {
+                NotConnectedSnafu.fail()
+            }
+        })()
+        .with_context(|_| KeyedSnafu { key: *self })
     }
 }
 
 impl TryToQuery<Connect<Surface>> for Graph {
     type OutKey = Connect<Surface>;
-    type ErrorDetail =
-        QueryError<Surface, <Self as TryToQuery<Surface>>::ErrorDetail, ConnectivityError>;
+    type Error = QueryError<
+        KeyedError<Connect<Surface>, <Self as TryToQuery<Surface>>::Error>,
+        <Qry<'static, Connect<Surface>> as StandardizableQuery>::Error,
+    >;
 
-    fn try_to(
-        &self,
-        key: Connect<Surface>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Connect<Surface>, Self::ErrorDetail>> {
+    fn try_to(&self, key: Connect<Surface>) -> Result<Qry<Self::OutKey>, Self::Error> {
         (|| {
-            Ok(self
-                .to(Connect::new(
-                    *self.try_to(key.negative)?,
-                    *self.try_to(key.positive)?,
-                    key.axis,
-                ))
-                .to_normalized()
-                .to_validated()?)
+            Ok(self.to(Connect::new(
+                *self.try_to(key.negative)?,
+                *self.try_to(key.positive)?,
+                key.axis,
+            )))
         })()
         .with_context(|_| KeyedSnafu { key })
+        .context(LookupSnafu)?
+        .to_normalized()
+        .to_validated()
+        .context(ValidationSnafu)
     }
 }
 
 impl TryToQuery<Disconnect<Surface>> for Graph {
     type OutKey = Disconnect<Surface>;
-    type ErrorDetail =
-        QueryError<Surface, <Self as TryToQuery<Surface>>::ErrorDetail, ConnectivityError>;
+    type Error = QueryError<
+        KeyedError<Disconnect<Surface>, <Self as TryToQuery<Surface>>::Error>,
+        <Qry<'static, Disconnect<Surface>> as StandardizableQuery>::Error,
+    >;
 
-    fn try_to(
-        &self,
-        key: Disconnect<Surface>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Disconnect<Surface>, Self::ErrorDetail>> {
+    fn try_to(&self, key: Disconnect<Surface>) -> Result<Qry<Self::OutKey>, Self::Error> {
         (|| {
-            Ok(self
-                .to(Disconnect::new(
-                    *self.try_to(key[Negative])?,
-                    *self.try_to(key[Positive])?,
-                    key.axis,
-                ))
-                .to_normalized()
-                .to_validated()?)
+            Ok(self.to(Disconnect::new(
+                *self.try_to(key.negative)?,
+                *self.try_to(key.positive)?,
+                key.axis,
+            )))
         })()
         .with_context(|_| KeyedSnafu { key })
+        .context(LookupSnafu)?
+        .to_normalized()
+        .to_validated()
+        .context(ValidationSnafu)
     }
 }
 

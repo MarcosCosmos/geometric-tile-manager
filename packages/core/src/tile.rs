@@ -1,6 +1,9 @@
 use crate::area::Area;
 use crate::caret::Caret;
-use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
+use crate::error::{
+    KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu, WrongKindError,
+    WrongKindSnafu,
+};
 use crate::graph::Graph;
 use crate::line::Line;
 use crate::node::{Node, NodeKey, NodeNotFound};
@@ -92,17 +95,20 @@ impl GroupableQuery for Qry<'_, Caret<Tile>> {
 }
 
 impl StandardizableQuery for Qry<'_, Tile> {
-    type Error = WrongKindError;
+    type Error = KeyedError<Tile, WrongKindError>;
 
     fn to_validated(self) -> Result<Self, Self::Error> {
-        ensure!(
-            self.graph.containing_surfaces.contains_key(self.as_ref()),
-            WrongKindSnafu {
-                expected: TypeId::of::<Tile>(),
-                found: TypeId::of::<Surface>(),
-            }
-        );
-        Ok(self)
+        (|| {
+            ensure!(
+                self.graph.containing_surfaces.contains_key(self.as_ref()),
+                WrongKindSnafu {
+                    expected: TypeId::of::<Tile>(),
+                    found: TypeId::of::<Surface>(),
+                }
+            );
+            Ok(self)
+        })()
+        .with_context(|_| KeyedSnafu { key: *self })
     }
 }
 
@@ -114,19 +120,18 @@ impl Ord for Qry<'_, Caret<Tile>> {
 
 impl TryToQuery<Tile> for Graph {
     type OutKey = Tile;
-    type ErrorDetail = QueryError<Uuid, NodeNotFound, WrongKindError>;
+    type Error = QueryError<
+        KeyedError<Tile, NodeNotFound>,
+        <Qry<'static, Tile> as StandardizableQuery>::Error,
+    >;
 
-    fn try_to(
-        &self,
-        key: Tile,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Tile, Self::ErrorDetail>> {
-        (|| {
-            if !self.bounds.contains_key(key.as_ref()) {
-                Err(NodeNotFound).with_context(|_| KeyedSnafu { key })?
-            } else {
-                Ok(self.to(key).to_validated()?)
-            }
-        })()
-        .with_context(|_| KeyedSnafu { key })
+    fn try_to(&self, key: Tile) -> Result<Qry<Self::OutKey>, Self::Error> {
+        if !self.bounds.contains_key(key.as_ref()) {
+            Err(NodeNotFound)
+                .with_context(|_| KeyedSnafu { key: key })
+                .context(LookupSnafu)
+        } else {
+            Ok(self.to(key).to_validated().context(ValidationSnafu)?)
+        }
     }
 }

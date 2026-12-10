@@ -59,15 +59,12 @@ pub trait ClosestSideExt: SidedQuery {
 
 impl TryToQuery<Coord> for TileManager {
     type OutKey = Node;
-    type ErrorDetail = NodeNotFound;
+    type Error = KeyedError<Coord, NodeNotFound>;
 
     /// This method finds the node nearest to the given point, if any nodes (at all) exist.
     /// For points inside surfaces, it will prefer any tiles inside the surface over the surface itself,
     /// but it otherwise targets the nearest node in general.
-    fn try_to(
-        &self,
-        key: Coord,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Coord, Self::ErrorDetail>> {
+    fn try_to(&self, key: Coord) -> Result<Qry<Self::OutKey>, Self::Error> {
         self.iter()
             .map(|node| (node, distance(key, node.bounds())))
             .min_by(|(a, dist_a), (b, dist_b)| {
@@ -93,7 +90,7 @@ impl TryToQuery<Coord> for TileManager {
 
 impl TryToQuery<Surface<Coord>> for TileManager {
     type OutKey = Surface;
-    type ErrorDetail = KeyedError<Coord, NodeNotFound>;
+    type Error = KeyedError<Surface<Coord>, <Self as TryToQuery<Coord>>::Error>;
 
     /// This method finds the node nearest to the given point, if any nodes (at all) exist.
     /// For points inside surfaces, it will prefer any tiles inside the surface over the surface itself,
@@ -101,8 +98,8 @@ impl TryToQuery<Surface<Coord>> for TileManager {
     fn try_to(
         &self,
         key: Surface<Coord>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Surface<Coord>, Self::ErrorDetail>> {
-        (|| Ok(self.try_to(key.0)?.to_surface()))().with_context(|_| KeyedSnafu { key })
+    ) -> Result<Qry<Self::OutKey>, Self::Error> {
+        Ok(self.try_to(key.0).with_context(|_| KeyedSnafu { key })?.to_surface())
     }
 }
 

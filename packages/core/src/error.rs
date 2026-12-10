@@ -23,16 +23,19 @@ where
 
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub))]
-pub enum QueryError<K, T, V>
+pub enum QueryError<T, U>
 where
-    K: Debug + Display + 'static,
     T: Error + 'static,
-    V: ValidationError + 'static,
+    U: Error + 'static,
 {
-    #[snafu(transparent)]
-    Transitive { source: KeyedError<K, T> },
-    #[snafu(transparent)]
-    Invalid { source: V },
+    Lookup {
+        #[snafu(source(from(exact)))]
+        source: T,
+    },
+    Validation {
+        #[snafu(source(from(exact)))]
+        source: U,
+    },
 }
 
 #[derive(Debug, Snafu, ValidationError)]

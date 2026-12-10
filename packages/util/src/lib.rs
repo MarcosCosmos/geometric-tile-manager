@@ -1,4 +1,4 @@
-pub mod auto;
+pub mod hint;
 pub mod context;
 pub mod coord;
 pub mod focus;

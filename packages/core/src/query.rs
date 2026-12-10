@@ -5,6 +5,15 @@ use crate::Cardinal;
 use crate::error::KeyedError;
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut};
+use serde::{Deserialize, Serialize};
+use geotm_macros::Shorthand;
+
+/// Some part of a command that should be automatically inferred
+/// The main example of this in core is the shape for [`AddTile<Caret<Surface>, Auto>`](crate::AddTile),
+/// where the shape has to be exactly that of containing surface.
+#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("*")]
+pub struct Auto;
 
 pub trait Query: Sized + Copy {
     type Graph: ToQuery + Deref<Target = Graph>;
@@ -30,7 +39,7 @@ pub trait ToQuery {
 /// In general, this trait only normalizes or validates the key against requirements specific to the outermost type.
 /// [`TryToQuery::try_to`]s are the correct way to process untrusted keys, as they responsible for composing whole key standardization.
 pub trait StandardizableQuery: Sized {
-    type Error;
+    type Error: Error;
     fn to_normalized(self) -> Self {
         self
     }
@@ -164,7 +173,7 @@ where
     K: Display + Debug,
 {
     type OutKey: Copy;
-    type ErrorDetail: Error + 'static;
+    type Error: Error + 'static;
 
     /// A safe method for creating a Query: unlike direct instantiation this method validates that the key is correct and resolves it into some potentially more primitive/canonical Query.
     /// In general, this method should be preferred for all user inputs, and direct instantiation should only be used with data that has already been through validation.
@@ -174,5 +183,5 @@ where
     /// Examples of how this can be used include:
     /// - e.g. assigning tags/names to node ids (without storing that in the core graph)
     /// - grid snapping, by creating a command/key that resolves to look internally for a nearby line and outputs that instead.
-    fn try_to(&self, key: K) -> Result<Qry<'_, Self::OutKey>, KeyedError<K, Self::ErrorDetail>>;
+    fn try_to(&self, key: K) -> Result<Qry<Self::OutKey>, Self::Error>;
 }

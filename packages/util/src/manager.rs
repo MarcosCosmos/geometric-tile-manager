@@ -1,16 +1,19 @@
 use crate::coord::{ClosestSideExt, Coord};
-use crate::focus::{Current, Focus, FocusNavigator, FocusState, NoFocusError};
+use crate::focus::{Current, Focus, FocusNavigator, FocusState, NoFocusError, NoFocusSnafu};
 use geotm_core::Sign::{Negative, Positive};
 use geotm_core::command::transform::TransformError;
 use geotm_core::command::{RawCommandExecutor, Response};
-use geotm_core::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError};
+use geotm_core::error::{
+    KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu, WrongKindError,
+};
 use geotm_core::prelude::*;
-use geotm_core::query::{Qry, Query};
-use geotm_core::{AddSurface, AddTile, Area, AxisShape, Cardinal, Caret, DeleteSurface, DeleteTile, Graph, Line, Node, Surface, SurfaceShape, Tile, Transform, EAST, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, WEST};
+use geotm_core::query::{Auto, Qry, Query};
+use geotm_core::{AddSurface, AddTile, Area, AxisBounds, AxisShape, Cardinal, Caret, DeleteSurface, DeleteTile, Graph, Line, Node, Sign, Surface, SurfaceShape, Tile, Transform, EAST, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, WEST, graph};
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
+use crate::hint::Hint;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TileManager {
@@ -33,264 +36,283 @@ impl TileManager {
     }
 }
 
-impl TryToQuery<Uuid> for TileManager {
-    type OutKey = Node;
+// impl TryToQuery<Uuid> for TileManager {
+//     type OutKey = Node;
+//
+//     type Error = <Graph as TryToQuery<Uuid>>::Error;
+//
+//     fn try_to(&self, key: Uuid) -> Result<Qry<Self::OutKey>, Self::Error> {
+//         self.graph.try_to(key)
+//     }
+// }
+//
+// impl TryToQuery<Caret<Uuid>> for TileManager {
+//     type OutKey = Caret<Node>;
+//
+//     type Error = KeyedError<Caret<Uuid>, <Self as TryToQuery<Uuid>>::Error>;
+//
+//     fn try_to(&self, key: Caret<Uuid>) -> Result<Qry<Self::OutKey>, Self::Error> {
+//         (|| {
+//             Ok(self
+//                 .graph
+//                 .to(Caret::new(*self.graph.try_to(key.node)?, key.side)))
+//         })()
+//         .with_context(|_| KeyedSnafu { key })
+//     }
+// }
+//
+// impl TryToQuery<Line<Uuid>> for TileManager {
+//     type OutKey = Line;
+//
+//     type Error = KeyedError<Line<Uuid>, <Graph as TryToQuery<Line>>::Error>;
+//
+//     fn try_to(&self, key: Line<Uuid>) -> Result<Qry<Self::OutKey>, Self::Error> {
+//         self.graph
+//             .try_to(Line::new(
+//                 Tile(key[Negative]),
+//                 Tile(key[Positive]),
+//                 key.side,
+//             ))
+//             .with_context(|_| KeyedSnafu { key })
+//     }
+// }
+//
+// impl TryToQuery<Area<Uuid>> for TileManager {
+//     type OutKey = Area;
+//
+//     type Error = KeyedError<Area<Uuid>, <Graph as TryToQuery<Area>>::Error>;
+//
+//     fn try_to(&self, key: Area<Uuid>) -> Result<Qry<Self::OutKey>, Self::Error> {
+//         self.graph
+//             .try_to(Area::new(
+//                 Tile(key[NORTH_WEST]),
+//                 Tile(key[NORTH_EAST]),
+//                 Tile(key[SOUTH_EAST]),
+//                 Tile(key[SOUTH_WEST]),
+//             ))
+//             .with_context(|_| KeyedSnafu { key })
+//     }
+// }
+//
+// impl TryToQuery<Focus<Caret<Uuid>>> for TileManager {
+//     type OutKey = Focus<Caret<Node>>;
+//
+//     type Error = KeyedError<Focus<Caret<Uuid>>, <Self as TryToQuery<Caret<Uuid>>>::Error>;
+//
+//     fn try_to(&self, key: Focus<Caret<Uuid>>) -> Result<Qry<Self::OutKey>, Self::Error> {
+//         Ok(self.graph.to(Focus(
+//             *self.try_to(key.0).with_context(|_| KeyedSnafu { key })?,
+//         )))
+//     }
+// }
 
-    type ErrorDetail = <Graph as TryToQuery<Uuid>>::ErrorDetail;
 
-    fn try_to(
-        &self,
-        key: Uuid,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Uuid, Self::ErrorDetail>> {
-        self.graph.try_to(key)
-    }
-}
+// impl TryToQuery<AddTile<Caret<Uuid>, Hint<AxisBounds>>> for TileManager {
+//     type OutKey = Node<AddTile<Line, AxisBounds>, AddTile<Caret<Surface>, Auto>>;
+//     type Error = QueryError<Caret<Uuid>, <Self as TryToQuery<Caret<Uuid>>>::Error, TransformError>;
+//
+//     fn try_to(
+//         &self,
+//         key: AddTile<Caret<Uuid>>,
+//     ) -> Result<Qry<Self::OutKey>, KeyedError<AddTile<Caret<Uuid>>, Self::Error>> {
+//         (|| {
+//             Ok(self.graph.to(rewrap_addtile(
+//                 &self.graph,
+//                 AddTile::new(*self.try_to(key.destination)?, key.shape),
+//             )?))
+//         })()
+//         .with_context(|_| KeyedSnafu { key })
+//     }
+// }
+//
+// impl TryToQuery<AddTile<Line<Uuid>>> for TileManager {
+//     type OutKey = AddTile<Line, AxisBounds>;
+//     type Error = QueryError<Line<Uuid>, <Self as TryToQuery<Line<Uuid>>>::Error, TransformError>;
+//
+//     fn try_to(
+//         &self,
+//         key: AddTile<Line<Uuid>>,
+//     ) -> Result<Qry<Self::OutKey>, KeyedError<AddTile<Line<Uuid>>, Self::Error>> {
+//         (|| {
+//             Ok(self
+//                 .graph
+//                 .to(AddTile::new(*self.try_to(key.destination)?, key.shape))
+//                 .to_normalized()
+//                 .to_validated()?)
+//         })()
+//         .with_context(|_| KeyedSnafu { key })
+//     }
+// }
+//
+// impl TryToQuery<DeleteTile<Caret<Uuid>>> for TileManager {
+//     type OutKey = DeleteTile;
+//     type Error = QueryError<Caret<Uuid>, <Self as TryToQuery<Caret<Uuid>>>::Error, WrongKindError>;
+//
+//     fn try_to(
+//         &self,
+//         key: DeleteTile<Caret<Uuid>>,
+//     ) -> Result<Qry<Self::OutKey>, KeyedError<DeleteTile<Caret<Uuid>>, Self::Error>> {
+//         (|| {
+//             Ok(self.graph.to(DeleteTile(Caret::new(
+//                 *self
+//                     .graph
+//                     .to(Tile((*self.try_to(key.0)?).node.into()))
+//                     .to_validated()?,
+//                 key.0.side,
+//             ))))
+//         })()
+//         .with_context(|_| KeyedSnafu { key })
+//     }
+// }
 
-impl TryToQuery<Caret<Uuid>> for TileManager {
-    type OutKey = Caret<Node>;
-
-    type ErrorDetail = KeyedError<Uuid, <Self as TryToQuery<Uuid>>::ErrorDetail>;
-
-    fn try_to(
-        &self,
-        key: Caret<Uuid>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Caret<Uuid>, Self::ErrorDetail>> {
-        (|| {
-            Ok(self
-                .graph
-                .to(Caret::new(*self.graph.try_to(key.node)?, key.side)))
-        })()
-        .with_context(|_| KeyedSnafu { key })
-    }
-}
-
-impl TryToQuery<Line<Uuid>> for TileManager {
-    type OutKey = Line;
-
-    type ErrorDetail = KeyedError<Line, <Graph as TryToQuery<Line>>::ErrorDetail>;
-
-    fn try_to(
-        &self,
-        key: Line<Uuid>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Line<Uuid>, Self::ErrorDetail>> {
-        self.graph
-            .try_to(Line::new(
-                Tile(key[Negative]),
-                Tile(key[Positive]),
-                key.side,
-            ))
-            .with_context(|_| KeyedSnafu { key })
-    }
-}
-
-impl TryToQuery<Area<Uuid>> for TileManager {
-    type OutKey = Area;
-
-    type ErrorDetail = KeyedError<Area, <Graph as TryToQuery<Area>>::ErrorDetail>;
-
-    fn try_to(
-        &self,
-        key: Area<Uuid>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Area<Uuid>, Self::ErrorDetail>> {
-        self.graph
-            .try_to(Area::new(
-                Tile(key[NORTH_WEST]),
-                Tile(key[NORTH_EAST]),
-                Tile(key[SOUTH_EAST]),
-                Tile(key[SOUTH_WEST]),
-            ))
-            .with_context(|_| KeyedSnafu { key })
-    }
-}
-
-impl TryToQuery<Focus<Caret<Uuid>>> for TileManager {
-    type OutKey = Focus<Caret<Node>>;
-
-    type ErrorDetail = KeyedError<Caret<Uuid>, <Self as TryToQuery<Caret<Uuid>>>::ErrorDetail>;
-
-    fn try_to(
-        &self,
-        key: Focus<Caret<Uuid>>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Focus<Caret<Uuid>>, Self::ErrorDetail>> {
-        (|| Ok(self.graph.to(Focus(*self.try_to(key.0)?))))().with_context(|_| KeyedSnafu { key })
-    }
-}
+// impl TryToQuery<DeleteTile<Uuid>> for TileManager {
+//     type OutKey = DeleteTile;
+//     type Error = KeyedError<QueryError<<Graph as TryToQuery<Tile>>::Error, WrongKindError>;
+//
+//     fn try_to(
+//         &self,
+//         key: DeleteTile<Uuid>,
+//     ) -> Result<Qry<Self::OutKey>, KeyedError<DeleteTile<Uuid>, Self::Error>> {
+//         (|| Ok(smart_delete(self.graph.try_to(Tile(key.0))?)))()
+//             .with_context(|_| KeyedSnafu { key })
+//     }
+// }
 
 impl TryToQuery<Focus<Coord>> for TileManager {
     type OutKey = Focus<Caret<Node>>;
 
-    type ErrorDetail = KeyedError<Coord, <Self as TryToQuery<Coord>>::ErrorDetail>;
+    type Error = KeyedError<Focus<Coord>, <Self as TryToQuery<Coord>>::Error>;
 
-    fn try_to(
-        &self,
-        key: Focus<Coord>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Focus<Coord>, Self::ErrorDetail>> {
-        (|| {
-            Ok(self
-                .graph
-                .to(Focus(*self.try_to(key.0)?.to_closest_side(key.0))))
-        })()
-        .with_context(|_| KeyedSnafu { key })
+    fn try_to(&self, key: Focus<Coord>) -> Result<Qry<Self::OutKey>, Self::Error> {
+        Ok(self.graph.to(Focus(
+            *self
+                .try_to(key.0)
+                .with_context(|_| KeyedSnafu { key })?
+                .to_closest_side(key.0),
+        )))
     }
 }
 
 impl TryToQuery<Focus<Cardinal>> for TileManager {
     type OutKey = Focus<Cardinal>;
 
-    type ErrorDetail = !;
+    type Error = !;
 
-    fn try_to(
-        &self,
-        key: Focus<Cardinal>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Focus<Cardinal>, !>> {
+    fn try_to(&self, key: Focus<Cardinal>) -> Result<Qry<Self::OutKey>, Self::Error> {
         Ok(self.graph.to(key))
     }
 }
 
 impl TryToQuery<Current> for TileManager {
     type OutKey = Caret<Node>;
-    type ErrorDetail =
-        QueryError<Caret<Node>, <Graph as TryToQuery<Caret<Node>>>::ErrorDetail, NoFocusError>;
+    type Error = KeyedError<Current, NoFocusError>;
 
-    fn try_to(
-        &self,
-        key: Current,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Current, Self::ErrorDetail>> {
-        (|| {
-            if let Some(result) = self.focus_state.current() {
-                Ok(self.graph.try_to(result)?)
-            } else {
-                Err(NoFocusError)?
-            }
-        })()
-        .with_context(|_| KeyedSnafu { key })
+    fn try_to(&self, key: Current) -> Result<Qry<Self::OutKey>, Self::Error> {
+        if let Some(result) = self.focus_state.current() {
+            Ok(self.graph.to(result))
+        } else {
+            NoFocusSnafu.fail().with_context(|_| KeyedSnafu { key })
+        }
     }
 }
 
-fn rewrap_addtile(
+
+// todo: later we may expose some of these rewraps as try_to to cover more input variation, since e.g. we don't currently support many of the direct key signatures the underling graph does
+// we may also move some of the signatures into core, but not yet.
+fn rewrap_addtile_by_line(
+    command: Qry<AddTile<Line, Hint<AxisBounds>>>
+) -> Result<Qry<AddTile<Line, AxisBounds>>, <Qry<AddTile<Line, AxisBounds>> as StandardizableQuery>::Error> {
+    let mut line = command.to(command.destination);
+    line = line.to_opposable().unwrap_or(line);
+    let shape = match command.shape {
+        Hint::Maybe(shape) => shape,
+        Hint::Auto => {
+            let surroundings = command.to(AddTile::new(*line, ())).surroundings().unwrap();
+            let (size, count): (i32, i32) = Sign::ALL.into_iter()
+                .filter_map(|sign| surroundings.part(sign))
+                .map(|segmented| (
+                    segmented.segments.iter()
+                        .map(|area| command.to(*area).bounds()[command.destination.side.axis].extent())
+                        .sum(),
+                    segmented.segments.len() as i32
+                )).reduce(|(size_acc, count_acc), (size, count)|(size_acc + size, count_acc + count)).unwrap();
+            let extent = size / (count + 1);
+            let small_half = extent / 2;
+            let large_half = extent - small_half;
+            let location = line.bounds().side_location;
+            let mut shape = AxisBounds::new(location, location);
+            shape[line.side.sign] = large_half;
+            shape[!line.side.sign] = small_half;
+            shape
+        }
+    };
+    command.to(AddTile::new(*line, shape))
+        .to_normalized()
+        .to_validated()
+}
+
+fn rewrap_addtile_by_caret(
     graph: &Graph,
-    key: AddTile<Caret<Node>>,
-) -> Result<Node<AddTile<Line>, AddTile<Caret<Surface>>>, TransformError> {
-    let destination = graph.to(key.destination).variants();
-    let result = match destination {
-        Node::Tile(tile_caret) => Node::Tile(
-            *graph
-                .to(AddTile::new(*tile_caret.to_group(), key.shape))
-                .to_normalized()
-                .to_validated()?,
-        ),
+    key: AddTile<Caret<Node>, Hint<AxisBounds>>,
+) -> Result<Qry<Node<AddTile<Line, AxisBounds>, AddTile<Caret<Surface>, Auto>>>, <Qry<Node<AddTile<Line, AxisBounds>, AddTile<Caret<Surface>, Auto>>> as StandardizableQuery>::Error>{
+    let destination = graph.to(key.destination);
+    let target = match destination.variants() {
+        Node::Tile(tile_caret) => Node::Tile(tile_caret.to_group()),
         Node::Surface(surface_caret) => {
             if let Some(interior) = graph.to(surface_caret).to_interior() {
-                Node::Tile(AddTile::new(*interior, key.shape))
+                Node::Tile(interior)
             } else {
                 Node::Surface(
-                    *graph
-                        .to(AddTile::new(*surface_caret, key.shape))
-                        .to_normalized()
-                        .to_validated()?,
+                    surface_caret
                 )
             }
         }
     };
-    Ok(result)
+    match target {
+        Node::Tile(line) => match rewrap_addtile_by_line(graph.to(AddTile::new(*line, key.shape))) {
+            Ok(qry) => Ok(graph.to(Node::Tile(*qry))),
+            Err(err) => Err(Node::Tile(err)),
+        },
+        Node::Surface(surface_caret) => match graph.to(AddTile::new(*surface_caret, Auto)).to_normalized().to_validated() {
+            Ok(qry) => Ok(graph.to(Node::Surface(*qry))),
+            Err(err) => Err(Node::Surface(err)),
+        }
+    }
 }
 
-impl TryToQuery<AddTile<Current>> for TileManager {
-    type OutKey = Node<AddTile<Line>, AddTile<Caret<Surface>>>;
-    type ErrorDetail =
-        QueryError<Current, <Self as TryToQuery<Current>>::ErrorDetail, TransformError>;
+impl TryToQuery<AddTile<Current, Hint<AxisBounds>>> for TileManager {
+    type OutKey = Node<AddTile<Line, AxisBounds>, AddTile<Caret<Surface>, Auto>>;
+    type Error = KeyedError<
+        AddTile<Current, Hint<AxisBounds>>,
+        QueryError<<Self as TryToQuery<Current>>::Error, <Qry<'static, Node<AddTile<Line, AxisBounds>, AddTile<Caret<Surface>, Auto>>> as StandardizableQuery>::Error>
+    >;
 
     fn try_to(
         &self,
-        key: AddTile<Current>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<AddTile<Current>, Self::ErrorDetail>> {
+        key: AddTile<Current, Hint<AxisBounds>>,
+    ) -> Result<Qry<Self::OutKey>, Self::Error> {
         (|| {
-            Ok(self.graph.to(rewrap_addtile(
+            rewrap_addtile_by_caret(
                 &self.graph,
-                AddTile::new(*self.try_to(key.destination)?, key.shape),
-            )?))
+                AddTile::new(*self.try_to(key.destination).context(LookupSnafu)?, key.shape),
+            ).context(ValidationSnafu)
         })()
         .with_context(|_| KeyedSnafu { key })
     }
 }
 
-impl TryToQuery<AddTile<Caret<Uuid>>> for TileManager {
-    type OutKey = Node<AddTile<Line>, AddTile<Caret<Surface>>>;
-    type ErrorDetail =
-        QueryError<Caret<Uuid>, <Self as TryToQuery<Caret<Uuid>>>::ErrorDetail, TransformError>;
-
-    fn try_to(
-        &self,
-        key: AddTile<Caret<Uuid>>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<AddTile<Caret<Uuid>>, Self::ErrorDetail>> {
-        (|| {
-            Ok(self.graph.to(rewrap_addtile(
-                &self.graph,
-                AddTile::new(*self.try_to(key.destination)?, key.shape),
-            )?))
-        })()
-        .with_context(|_| KeyedSnafu { key })
-    }
-}
-
-impl TryToQuery<AddTile<Line<Uuid>>> for TileManager {
-    type OutKey = AddTile<Line>;
-    type ErrorDetail =
-        QueryError<Line<Uuid>, <Self as TryToQuery<Line<Uuid>>>::ErrorDetail, TransformError>;
-
-    fn try_to(
-        &self,
-        key: AddTile<Line<Uuid>>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<AddTile<Line<Uuid>>, Self::ErrorDetail>> {
-        (|| {
-            Ok(self
-                .graph
-                .to(AddTile::new(*self.try_to(key.destination)?, key.shape))
-                .to_normalized()
-                .to_validated()?)
-        })()
-        .with_context(|_| KeyedSnafu { key })
-    }
-}
-
-impl TryToQuery<DeleteTile<Caret<Uuid>>> for TileManager {
-    type OutKey = DeleteTile;
-    type ErrorDetail =
-        QueryError<Caret<Uuid>, <Self as TryToQuery<Caret<Uuid>>>::ErrorDetail, WrongKindError>;
-
-    fn try_to(
-        &self,
-        key: DeleteTile<Caret<Uuid>>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<DeleteTile<Caret<Uuid>>, Self::ErrorDetail>> {
-        (|| {
-            Ok(self.graph.to(DeleteTile(Caret::new(
-                *self
-                    .graph
-                    .to(Tile((*self.try_to(key.0)?).node.into()))
-                    .to_validated()?,
-                key.0.side,
-            ))))
-        })()
-        .with_context(|_| KeyedSnafu { key })
-    }
-}
-
-fn smart_delete(
-    tile: Qry<'_, Tile>
-) -> Qry<DeleteTile> {
+fn smart_delete(tile: Qry<'_, Tile>) -> Qry<DeleteTile> {
     for dir in Cardinal::ALL {
         let side = tile.to_side(dir);
         if side.to_group().to_opposable().is_some() {
-            return tile.to(DeleteTile(*side))
+            return tile.to(DeleteTile(*side));
         }
     }
 
     tile.to(DeleteTile(*tile.to_side(EAST)))
 }
 
-fn smart_delete_with_hint(
-    caret: Qry<'_, Caret<Tile>>
-) -> Qry<DeleteTile> {
+fn smart_delete_with_hint(caret: Qry<'_, Caret<Tile>>) -> Qry<DeleteTile> {
     if caret.to_group().to_opposable().is_some() {
         return caret.to(DeleteTile(*caret));
     } else {
@@ -304,7 +326,7 @@ fn smart_delete_with_hint(
         for dir in (!caret.side.axis).to_cardinals() {
             let side = node.to_side(dir);
             if side.to_group().to_opposable().is_some() {
-                return caret.to(DeleteTile(*side))
+                return caret.to(DeleteTile(*side));
             }
         }
     }
@@ -312,36 +334,22 @@ fn smart_delete_with_hint(
     caret.to(DeleteTile(*caret))
 }
 
-impl TryToQuery<DeleteTile<Uuid>> for TileManager {
-    type OutKey = DeleteTile;
-    type ErrorDetail =
-    QueryError<Tile, <Graph as TryToQuery<Tile>>::ErrorDetail, WrongKindError>;
-
-    fn try_to(
-        &self,
-        key: DeleteTile<Uuid>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<DeleteTile<Uuid>, Self::ErrorDetail>> {
-        (|| {
-            Ok(smart_delete(self.graph.try_to(Tile(key.0))?))
-        })()
-            .with_context(|_| KeyedSnafu { key })
-    }
-}
-
 impl TryToQuery<DeleteTile<Current>> for TileManager {
     type OutKey = DeleteTile;
-    type ErrorDetail =
-    QueryError<Current, <Self as TryToQuery<Current>>::ErrorDetail, WrongKindError>;
+    type Error = KeyedError<DeleteTile<Current>, <Self as TryToQuery<Current>>::Error>;
 
     fn try_to(
         &self,
         key: DeleteTile<Current>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<DeleteTile<Current>, Self::ErrorDetail>> {
+    ) -> Result<Qry<Self::OutKey>, Self::Error> {
         (|| {
             let current = self.try_to(key.0)?;
-            Ok(smart_delete_with_hint(self.graph.to(Tile(current.node.into())).to_validated()?.to_side(current.side)))
+            Ok(smart_delete_with_hint(
+                self.graph
+                    .to(Caret::new(Tile(current.node.into()), current.side))
+            ))
         })()
-            .with_context(|_| KeyedSnafu { key })
+        .with_context(|_| KeyedSnafu { key })
     }
 }
 
@@ -353,12 +361,9 @@ where
     Self: TryToQuery<C, OutKey = R> + RawCommandExecutor<R, Outcome = O>,
 {
     type Response = Response<R, O>;
-    type ErrorDetail = <Self as TryToQuery<C>>::ErrorDetail;
+    type Error = <Self as TryToQuery<C>>::Error;
 
-    fn try_execute(
-        &mut self,
-        command: C,
-    ) -> Result<Self::Response, KeyedError<C, Self::ErrorDetail>> {
+    fn try_execute(&mut self, command: C) -> Result<Self::Response, Self::Error> {
         let resolved = *(*self).try_to(command)?;
         Ok(Response::new(resolved, self.execute(resolved)))
     }
@@ -373,9 +378,9 @@ impl RawCommandExecutor<AddSurface> for TileManager {
     }
 }
 
-impl RawCommandExecutor<AddTile<Caret<Surface>>> for TileManager {
-    type Outcome = <Graph as RawCommandExecutor<AddTile<Caret<Surface>>>>::Outcome;
-    fn execute(&mut self, command: AddTile<Caret<Surface>>) -> Self::Outcome {
+impl RawCommandExecutor<AddTile<Caret<Surface>, Auto>> for TileManager {
+    type Outcome = <Graph as RawCommandExecutor<AddTile<Caret<Surface>, Auto>>>::Outcome;
+    fn execute(&mut self, command: AddTile<Caret<Surface>, Auto>) -> Self::Outcome {
         let outcome = self.graph.execute(command);
         let destination = *self
             .graph
@@ -386,9 +391,9 @@ impl RawCommandExecutor<AddTile<Caret<Surface>>> for TileManager {
     }
 }
 
-impl RawCommandExecutor<AddTile<Line>> for TileManager {
-    type Outcome = <Graph as RawCommandExecutor<AddTile<Line>>>::Outcome;
-    fn execute(&mut self, command: AddTile<Line>) -> Self::Outcome {
+impl RawCommandExecutor<AddTile<Line, AxisBounds>> for TileManager {
+    type Outcome = <Graph as RawCommandExecutor<AddTile<Line, AxisBounds>>>::Outcome;
+    fn execute(&mut self, command: AddTile<Line, AxisBounds>) -> Self::Outcome {
         let outcome = self.graph.execute(command);
         let destination = *self
             .graph
@@ -399,10 +404,15 @@ impl RawCommandExecutor<AddTile<Line>> for TileManager {
     }
 }
 
-impl RawCommandExecutor<Node<AddTile<Line>, AddTile<Caret<Surface>>>> for TileManager {
+impl RawCommandExecutor<Node<AddTile<Line, AxisBounds>, AddTile<Caret<Surface>, Auto>>>
+    for TileManager
+{
     type Outcome = Tile;
 
-    fn execute(&mut self, command: Node<AddTile<Line>, AddTile<Caret<Surface>>>) -> Self::Outcome {
+    fn execute(
+        &mut self,
+        command: Node<AddTile<Line, AxisBounds>, AddTile<Caret<Surface>, Auto>>,
+    ) -> Self::Outcome {
         self.graph.execute(command)
     }
 }
@@ -424,6 +434,7 @@ impl RawCommandExecutor<DeleteTile> for TileManager {
             None
         };
         let outcome = self.graph.execute(command);
+        self.focus_state.prune(&self.graph);
         if let Some(coord) = coord
             && let Ok(nearest) = self.try_to(coord)
         {
@@ -444,6 +455,7 @@ impl RawCommandExecutor<DeleteSurface> for TileManager {
             None
         };
         let outcome = self.graph.execute(command);
+        self.focus_state.prune(&self.graph);
         if let Some(coord) = coord
             && let Ok(nearest) = self.try_to(coord)
         {

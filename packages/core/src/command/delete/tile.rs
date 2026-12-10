@@ -1,11 +1,11 @@
 use crate::command::RawCommandExecutor;
 use crate::command::transform::{TransformError, TransformSurroundings};
-use crate::error::{KeyedError, KeyedSnafu, QueryError};
+use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
 use crate::query::{Qry, Query, TryToQuery};
 use crate::{
-    AreaBounds, AreaQuery, AxisShape, BoundedQuery, Cardinal, Caret, CaretQuery, Graph,
-    GroupableQuery, LineQuery, SentinelQuery, SidedQuery, Sign, StandardizableQuery, Tile, ToQuery,
-    Transform, TransformQuery,
+    AreaBounds, AreaQuery, AxisShape, BoundedQuery, Cardinal, Caret, CaretQuery, DeleteSurface,
+    Graph, GroupableQuery, LineQuery, SentinelQuery, SidedQuery, Sign, StandardizableQuery,
+    Surface, SurfaceShape, Tile, ToQuery, Transform, TransformQuery,
 };
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
@@ -70,20 +70,22 @@ impl StandardizableQuery for Qry<'_, DeleteTile> {
 
 impl TryToQuery<DeleteTile> for Graph {
     type OutKey = DeleteTile;
-    type ErrorDetail =
-        QueryError<Caret<Tile>, <Self as TryToQuery<Caret<Tile>>>::ErrorDetail, TransformError>;
+    type Error = QueryError<
+        KeyedError<DeleteTile, <Self as TryToQuery<Caret<Tile>>>::Error>,
+        <Qry<'static, DeleteTile> as StandardizableQuery>::Error,
+    >;
 
-    fn try_to(
-        &self,
-        key: DeleteTile,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<DeleteTile, Self::ErrorDetail>> {
-        (|| {
-            Ok(self
-                .to(DeleteTile::new(*self.try_to(key.0)?))
-                .to_normalized()
-                .to_validated()?)
-        })()
-        .with_context(|_| KeyedSnafu { key })
+    fn try_to(&self, key: DeleteTile) -> Result<Qry<Self::OutKey>, Self::Error> {
+        Ok(self
+            .to(DeleteTile::new(
+                *self
+                    .try_to(key.0)
+                    .with_context(|_| KeyedSnafu { key })
+                    .context(LookupSnafu)?,
+            ))
+            .to_normalized()
+            .to_validated()
+            .context(ValidationSnafu)?)
     }
 }
 

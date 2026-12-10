@@ -1,6 +1,9 @@
 use crate::area::Area;
 use crate::caret::Caret;
-use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError, WrongKindSnafu};
+use crate::error::{
+    KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu, WrongKindError,
+    WrongKindSnafu,
+};
 use crate::geometry::{EAST, WEST};
 use crate::graph::Graph;
 use crate::line::Line;
@@ -131,7 +134,7 @@ impl SurfaceQuery for Qry<'_, Surface> {
 }
 
 impl StandardizableQuery for Qry<'_, Surface> {
-    type Error = WrongKindError;
+    type Error = KeyedError<Surface, WrongKindError>;
 
     fn to_normalized(mut self) -> Self {
         self.0 = self
@@ -144,14 +147,17 @@ impl StandardizableQuery for Qry<'_, Surface> {
     }
 
     fn to_validated(self) -> Result<Self, Self::Error> {
-        ensure!(
-            !self.graph.containing_surfaces.contains_key(self.as_ref()),
-            WrongKindSnafu {
-                expected: TypeId::of::<Surface>(),
-                found: TypeId::of::<Tile>(),
-            }
-        );
-        Ok(self)
+        (|| {
+            ensure!(
+                !self.graph.containing_surfaces.contains_key(self.as_ref()),
+                WrongKindSnafu {
+                    expected: TypeId::of::<Surface>(),
+                    found: TypeId::of::<Tile>(),
+                }
+            );
+            Ok(self)
+        })()
+        .with_context(|_| KeyedSnafu { key: *self })
     }
 }
 
@@ -163,17 +169,21 @@ impl Ord for Qry<'_, Caret<Surface>> {
 
 impl TryToQuery<Surface> for Graph {
     type OutKey = Surface;
-    type ErrorDetail = QueryError<Uuid, NodeNotFound, WrongKindError>;
+    type Error = KeyedError<
+        Surface,
+        QueryError<NodeNotFound, <Qry<'static, Surface> as StandardizableQuery>::Error>,
+    >;
 
-    fn try_to(
-        &self,
-        key: Surface,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Surface, Self::ErrorDetail>> {
+    fn try_to(&self, key: Surface) -> Result<Qry<Self::OutKey>, Self::Error> {
         (|| {
             if !self.bounds.contains_key(key.as_ref()) {
-                Err(NodeNotFound).with_context(|_| KeyedSnafu { key })?
+                Err(NodeNotFound).context(LookupSnafu)
             } else {
-                Ok(self.to(key).to_validated()?)
+                Ok(self
+                    .to(key)
+                    .to_normalized()
+                    .to_validated()
+                    .context(ValidationSnafu)?)
             }
         })()
         .with_context(|_| KeyedSnafu { key })

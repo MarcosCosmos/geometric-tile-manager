@@ -1,6 +1,8 @@
 use crate::area::{Area, AreaQuery};
 use crate::caret::{Caret, CaretQuery};
-use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
+use crate::error::{
+    KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationError, ValidationSnafu,
+};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::graph::Graph;
 use crate::navigation::{IterableQuery, NavIter, Navigation, RangeIter};
@@ -15,7 +17,7 @@ use geotm_macros::{Shorthand, ValidationError};
 use itertools::Itertools;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use snafu::{ResultExt, Snafu};
+use snafu::{ResultExt, Snafu, ensure};
 use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::ops::{Deref, Index, IndexMut};
@@ -153,7 +155,7 @@ pub enum LineError {
 }
 
 impl StandardizableQuery for Qry<'_, Line> {
-    type Error = LineError;
+    type Error = KeyedError<Line, LineError>;
 
     fn to_normalized(mut self) -> Self {
         if self.to_end(Negative).bounds().side_location
@@ -168,18 +170,22 @@ impl StandardizableQuery for Qry<'_, Line> {
 
     /// checks and gaurantees that the ends of the line are arranged in normalised (Negative < Positive) order along the axis between them.
     /// note that this can result in them being converted into a line over a single caret if one subsumes the other
-    fn to_validated(self) -> Result<Self, LineError> {
-        let neg = self.to_end(Negative).to_node();
-        let pos = self.to_end(Positive).to_node();
-        if neg.to_surface().deref() != pos.to_surface().deref() {
-            Err(LineError::MultipleSurfaces)
-        } else if self.to_end(Negative).bounds().side_location
-            > self.to_end(Positive).bounds().side_location
-        {
-            Err(LineError::WrongOrder)
-        } else {
+    fn to_validated(self) -> Result<Self, Self::Error> {
+        (|| {
+            let neg = self.to_end(Negative).to_node();
+            let pos = self.to_end(Positive).to_node();
+            ensure!(
+                neg.to_surface().deref() != pos.to_surface().deref(),
+                MultipleSurfacesSnafu
+            );
+            ensure!(
+                self.to_end(Negative).bounds().side_location
+                    > self.to_end(Positive).bounds().side_location,
+                WrongOrderSnafu
+            );
             Ok(self)
-        }
+        })()
+        .with_context(|_| KeyedSnafu { key: *self })
     }
 }
 
@@ -381,21 +387,27 @@ impl<'a> IntoIterator for Qry<'a, Line> {
 impl TryToQuery<Line> for Graph {
     type OutKey = Line<<Self as TryToQuery<Tile>>::OutKey>;
 
-    type ErrorDetail = QueryError<Tile, <Self as TryToQuery<Tile>>::ErrorDetail, LineError>;
+    type Error = KeyedError<
+        Line,
+        QueryError<
+            <Self as TryToQuery<Tile>>::Error,
+            <Qry<'static, Line> as StandardizableQuery>::Error,
+        >,
+    >;
 
-    fn try_to(
-        &self,
-        key: Line,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Line, Self::ErrorDetail>> {
+    fn try_to(&self, key: Line) -> Result<Qry<Self::OutKey>, Self::Error> {
         (|| {
-            Ok(self
-                .to(Line::new(
+            (|| {
+                Ok(self.to(Line::new(
                     *self.try_to(key[Negative])?,
                     *self.try_to(key[Positive])?,
                     key.side,
-                ))
-                .to_normalized()
-                .to_validated()?)
+                )))
+            })()
+            .context(LookupSnafu)?
+            .to_normalized()
+            .to_validated()
+            .context(ValidationSnafu)
         })()
         .with_context(|_| KeyedSnafu { key })
     }

@@ -1,13 +1,13 @@
 use crate::command::RawCommandExecutor;
-use crate::command::transform::{Transform, TransformError};
-use crate::error::{KeyedError, KeyedSnafu, QueryError};
+use crate::command::transform::{InvertedBoundsSnafu, Transform, TransformError};
+use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
 use crate::geometry::Axis;
 use crate::geometry::Sign::{Negative, Positive};
 use crate::graph::Graph;
-use crate::query::TryToQuery;
 use crate::query::{Qry, StandardizableQuery, ToQuery};
+use crate::query::{Query, TryToQuery};
 use crate::surface::Surface;
-use crate::{AreaBounds, Cardinal, SidedQuery};
+use crate::{AddSurface, AreaBounds, Cardinal, SidedQuery};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
@@ -26,17 +26,19 @@ impl SurfaceShape {
     }
 }
 
-impl StandardizableQuery for Qry<'_, Transform<Surface, SurfaceShape>> {
-    type Error = TransformError;
+impl StandardizableQuery for Qry<'_, SurfaceShape> {
+    type Error = KeyedError<SurfaceShape, TransformError>;
 
     fn to_normalized(self) -> Self {
         self
     }
 
-    fn to_validated(self) -> Result<Self, TransformError> {
+    fn to_validated(self) -> Result<Self, Self::Error> {
         for axis in Axis::ALL {
-            if self.shape.bounds[axis][Negative] > self.shape.bounds[axis][Positive] {
-                Err(TransformError::InvertedBounds)?
+            if self.bounds[axis][Negative] > self.bounds[axis][Positive] {
+                InvertedBoundsSnafu
+                    .fail()
+                    .with_context(|_| KeyedSnafu { key: *self })?
             }
         }
 
@@ -44,26 +46,22 @@ impl StandardizableQuery for Qry<'_, Transform<Surface, SurfaceShape>> {
     }
 }
 
-impl TryToQuery<Transform<Surface, SurfaceShape>> for Graph {
-    type OutKey = Transform<Surface, SurfaceShape>;
+impl<'a> StandardizableQuery for Qry<'a, Transform<Surface, SurfaceShape>> {
+    type Error = KeyedError<
+        Transform<Surface, SurfaceShape>,
+        <Qry<'a, SurfaceShape> as StandardizableQuery>::Error,
+    >;
 
-    type ErrorDetail =
-        QueryError<Surface, <Self as TryToQuery<Surface>>::ErrorDetail, TransformError>;
+    fn to_normalized(mut self) -> Self {
+        self.shape = *self.to(self.shape).to_normalized();
+        self
+    }
 
-    fn try_to(
-        &self,
-        key: Transform<Surface, SurfaceShape>,
-    ) -> Result<
-        Qry<'_, Self::OutKey>,
-        KeyedError<Transform<Surface, SurfaceShape>, Self::ErrorDetail>,
-    > {
-        (|| {
-            Ok(self
-                .to(Transform::new(*self.try_to(key.target)?, key.shape))
-                .to_normalized()
-                .to_validated()?)
-        })()
-        .with_context(|_| KeyedSnafu { key })
+    fn to_validated(self) -> Result<Self, Self::Error> {
+        self.to(self.shape)
+            .to_validated()
+            .with_context(|_| KeyedSnafu { key: *self })?;
+        Ok(self)
     }
 }
 

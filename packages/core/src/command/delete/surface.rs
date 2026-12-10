@@ -14,12 +14,9 @@ pub struct DeleteSurface<T = Surface>(#[serde(bound = "T: Serialize + Deserializ
 
 impl TryToQuery<DeleteSurface> for Graph {
     type OutKey = DeleteSurface;
-    type ErrorDetail = KeyedError<Surface, <Self as TryToQuery<Surface>>::ErrorDetail>;
+    type Error = KeyedError<DeleteSurface, <Self as TryToQuery<Surface>>::Error>;
 
-    fn try_to(
-        &self,
-        key: DeleteSurface,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<DeleteSurface, Self::ErrorDetail>> {
+    fn try_to(&self, key: DeleteSurface) -> Result<Qry<Self::OutKey>, Self::Error> {
         Ok(self.to(DeleteSurface(
             *self.try_to(key.0).with_context(|_| KeyedSnafu { key })?,
         )))

@@ -1,5 +1,5 @@
 use crate::caret::Caret;
-use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError};
+use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
 use crate::navigation::{IterExt, MapWith};
@@ -63,7 +63,7 @@ impl<K> Neighbours<K> {
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("?{}")]
+#[fmt("{}")]
 pub enum Links<N = Neighbours<Node>, S = SentinelLinks>
 where
     N: Display + Debug,
@@ -446,20 +446,29 @@ impl ToVariantsQuery for Qry<'_, Neighbours<Node>> {
 
 impl<K> TryToQuery<Neighbours<K>> for Graph
 where
-    Self: TryToQuery<K, OutKey: NodeKey>,
     K: NodeKey + 'static,
+    Self: TryToQuery<K, OutKey = K>,
 {
-    type OutKey = Neighbours<<Self as TryToQuery<K>>::OutKey>;
-    type ErrorDetail = QueryError<K, <Self as TryToQuery<K>>::ErrorDetail, WrongKindError>;
+    type OutKey = Neighbours<K>;
+    type Error = KeyedError<Neighbours<K>, <Self as TryToQuery<K>>::Error>;
 
-    fn try_to(
-        &self,
-        key: Neighbours<K>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Neighbours<K>, Self::ErrorDetail>> {
-        (|| {
-            let caret: Caret<K> = key.0;
-            Ok(self.to(Neighbours::new(*self.try_to(caret.node)?, caret.side)))
-        })()
-        .with_context(|_| KeyedSnafu { key })
+    fn try_to(&self, key: Neighbours<K>) -> Result<Qry<Self::OutKey>, Self::Error> {
+        Ok(self.to(Neighbours::new(
+            *self
+                .try_to(key.0.node)
+                .with_context(|_| KeyedSnafu { key })?,
+            key.0.side,
+        )))
+    }
+}
+
+impl TryToQuery<SentinelLinks> for Graph {
+    type OutKey = SentinelLinks;
+    type Error = KeyedError<SentinelLinks, <Self as TryToQuery<Caret<Surface>>>::Error>;
+
+    fn try_to(&self, key: SentinelLinks) -> Result<Qry<Self::OutKey>, Self::Error> {
+        Ok(self.to(SentinelLinks(
+            *self.try_to(key.0).with_context(|_| KeyedSnafu { key })?,
+        )))
     }
 }

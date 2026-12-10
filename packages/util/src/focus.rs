@@ -37,8 +37,9 @@ impl FocusState {
         self.target
     }
 
-    /// checks if the current Elm<Caret<Tile>, Caret<Surface>> still exists in the graph, and sets it to none if so
-    fn prune(&mut self, graph: &Graph) {
+    /// Checks if the current Elm<Caret<Tile>, Caret<Surface>> still exists in the graph, and sets it to none if not.
+    /// Currently, this needs to be manually run after any nodes are removed, to prevent invalid and potentially panicked navigation.
+    pub fn prune(&mut self, graph: &Graph) {
         self.target
             .take_if(|c| graph.try_to(*c.node.as_ref()).is_err());
         self.cursors
@@ -47,7 +48,6 @@ impl FocusState {
 
     /// returns none if there is no current focus
     pub fn try_navigate<'b>(&mut self, graph: &'b Graph) -> Option<FocusNavigator<'_, 'b>> {
-        self.prune(graph);
         if self.target.is_some() {
             Some(FocusNavigator {
                 state: self,
@@ -63,7 +63,6 @@ impl FocusState {
         graph: &'b Graph,
         default: Caret<Node>,
     ) -> FocusNavigator<'_, 'b> {
-        self.prune(graph);
         let was_none = self.target.is_none();
         let mut nav = FocusNavigator {
             state: self,
@@ -244,6 +243,7 @@ impl NavigationMut for FocusNavigator<'_, '_> {
 
 /// Nothing is focused
 #[derive(Debug, Snafu, ValidationError)]
+#[snafu(visibility(pub(crate)))]
 pub struct NoFocusError;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]

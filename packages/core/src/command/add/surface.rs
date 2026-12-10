@@ -1,12 +1,14 @@
 use crate::command::RawCommandExecutor;
 use crate::command::transform::surface::SurfaceShape;
-use crate::error::{KeyedError, QueryError};
+use crate::error::{KeyedError, KeyedSnafu, QueryError};
 use crate::graph::{Graph, NeighbourhoodGroup};
-use crate::query::TryToQuery;
 use crate::query::{Qry, ToQuery};
+use crate::query::{Query, TryToQuery};
 use crate::surface::Surface;
+use crate::{StandardizableQuery, Tile};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
+use snafu::ResultExt;
 use std::fmt::Debug;
 
 // todo: expand the concept of the guide to include both a line and an axis bounds?
@@ -18,16 +20,29 @@ use std::fmt::Debug;
 #[fmt("AddSurface({})")]
 pub struct AddSurface(pub SurfaceShape);
 
+impl<'a> StandardizableQuery for Qry<'a, AddSurface> {
+    type Error = KeyedError<AddSurface, <Qry<'a, SurfaceShape> as StandardizableQuery>::Error>;
+
+    fn to_normalized(mut self) -> Self {
+        self.0 = *self.to(self.0).to_normalized();
+        self
+    }
+
+    fn to_validated(self) -> Result<Self, Self::Error> {
+        self.to(self.0)
+            .to_validated()
+            .with_context(|_| KeyedSnafu { key: *self })?;
+        Ok(self)
+    }
+}
+
 impl TryToQuery<AddSurface> for Graph {
     type OutKey = AddSurface;
 
-    type ErrorDetail = QueryError<AddSurface, !, !>;
+    type Error = <Qry<'static, AddSurface> as StandardizableQuery>::Error;
 
-    fn try_to(
-        &self,
-        key: AddSurface,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<AddSurface, Self::ErrorDetail>> {
-        Ok(self.to(key))
+    fn try_to(&self, key: AddSurface) -> Result<Qry<Self::OutKey>, Self::Error> {
+        Ok(self.to(key).to_normalized().to_validated()?)
     }
 }
 

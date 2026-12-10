@@ -48,11 +48,8 @@ where
     C: Display + Debug,
 {
     type Response: Serialize;
-    type ErrorDetail: Error + 'static;
-    fn try_execute(
-        &mut self,
-        command: C,
-    ) -> Result<Self::Response, KeyedError<C, Self::ErrorDetail>>;
+    type Error: Error + 'static;
+    fn try_execute(&mut self, command: C) -> Result<Self::Response, Self::Error>;
 }
 
 impl<C, R, O> CommandExecutor<C> for Graph
@@ -63,13 +60,10 @@ where
     Self: TryToQuery<C, OutKey = R> + RawCommandExecutor<R, Outcome = O>,
 {
     type Response = Response<R, O>;
-    type ErrorDetail = <Self as TryToQuery<C>>::ErrorDetail;
+    type Error = <Self as TryToQuery<C>>::Error;
 
-    fn try_execute(
-        &mut self,
-        command: C,
-    ) -> Result<Self::Response, KeyedError<C, Self::ErrorDetail>> {
-        let resolved = *(*self).try_to(command)?;
+    fn try_execute(&mut self, command: C) -> Result<Self::Response, Self::Error> {
+        let resolved = *self.try_to(command)?;
         Ok(Response::new(resolved, self.execute(resolved)))
     }
 }

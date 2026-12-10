@@ -31,7 +31,7 @@ pub enum Sign {
 }
 
 impl Sign {
-    pub(crate) const ALL: [Sign; 2] = [Negative, Positive];
+    pub const ALL: [Sign; 2] = [Negative, Positive];
 }
 
 impl Mul<i32> for Sign {

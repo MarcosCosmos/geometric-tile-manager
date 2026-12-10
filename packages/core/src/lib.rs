@@ -29,3 +29,4 @@ pub use node::Node;
 pub use prelude::*;
 pub use surface::Surface;
 pub use tile::Tile;
+pub use query::Auto;

@@ -1,7 +1,7 @@
 use crate::area::{Area, AreaQuery};
 use crate::command::RawCommandExecutor;
 use crate::command::transform::{Transform, TransformError, TransformQuery, TransformSurroundings};
-use crate::error::{KeyedError, KeyedSnafu, QueryError};
+use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Cardinal, Sign};
 use crate::graph::Graph;
@@ -12,7 +12,7 @@ use std::fmt::Debug;
 
 use crate::line::LineQuery;
 use crate::query::{BoundedQuery, GroupInformation, Qry, SidedQuery, StandardizableQuery, ToQuery};
-use crate::{Axis, AxisBounds, InteriorQuery, LineBounds};
+use crate::{Axis, AxisBounds, InteriorQuery, LineBounds, Surface, SurfaceShape};
 use geotm_macros::Shorthand;
 use snafu::ResultExt;
 
@@ -133,26 +133,6 @@ impl StandardizableQuery for Qry<'_, Transform<Area, AxisShape>> {
         }
 
         Ok(self)
-    }
-}
-
-impl TryToQuery<Transform<Area, AxisShape>> for Graph {
-    type OutKey = Transform<Area, AxisShape>;
-
-    type ErrorDetail = QueryError<Area, <Self as TryToQuery<Area>>::ErrorDetail, TransformError>;
-
-    fn try_to(
-        &self,
-        key: Transform<Area, AxisShape>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Transform<Area, AxisShape>, Self::ErrorDetail>>
-    {
-        (|| {
-            Ok(self
-                .to(Transform::new(*self.try_to(key.target)?, key.shape))
-                .to_normalized()
-                .to_validated()?)
-        })()
-        .with_context(|_| KeyedSnafu { key })
     }
 }
 

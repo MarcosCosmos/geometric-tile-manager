@@ -1,5 +1,7 @@
 use crate::command::transform::SegmentedArea;
-use crate::error::{KeyedError, KeyedSnafu, QueryError, ValidationError};
+use crate::error::{
+    KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationError, ValidationSnafu,
+};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_WEST, SOUTH, Sign, WEST,
@@ -240,46 +242,58 @@ impl InteriorQuery for Qry<'_, Area> {
 }
 
 impl StandardizableQuery for Qry<'_, Area> {
-    type Error = AreaError;
+    type Error = KeyedError<Area, AreaError>;
 
-    fn to_validated(self) -> Result<Self, AreaError> {
-        if Diagonal::ALL
-            .map(|diagonal| self.to_corner(diagonal).to_surface().0)
-            .iter()
-            .dedup()
-            .count()
-            != 1
-        {
-            Err(AreaError::MultipleSurfaces)
-        } else {
-            let bad_sides: Vec<Cardinal> = Cardinal::ALL
-                .into_iter()
-                .filter(|&side| self.to_side(side).to_validated().is_err())
-                .collect();
-            if !bad_sides.is_empty() {
-                Err(AreaError::WrongOrder { bad_sides })
+    fn to_validated(self) -> Result<Self, Self::Error> {
+        (|| {
+            if Diagonal::ALL
+                .map(|diagonal| self.to_corner(diagonal).to_surface().0)
+                .iter()
+                .dedup()
+                .count()
+                != 1
+            {
+                MultipleSurfacesSnafu.fail()?
             } else {
-                Ok(self)
+                let bad_sides: Vec<Cardinal> = Cardinal::ALL
+                    .into_iter()
+                    .filter(|&side| self.to_side(side).to_validated().is_err())
+                    .collect();
+                if !bad_sides.is_empty() {
+                    WrongOrderSnafu { bad_sides }.fail()
+                } else {
+                    Ok(self)
+                }
             }
-        }
+        })()
+        .with_context(|_| KeyedSnafu { key: *self })
     }
 }
 
 impl TryToQuery<Area> for Graph {
     type OutKey = Area;
 
-    type ErrorDetail = QueryError<Tile, <Self as TryToQuery<Tile>>::ErrorDetail, AreaError>;
+    type Error = KeyedError<
+        Area,
+        QueryError<
+            <Self as TryToQuery<Tile>>::Error,
+            <Qry<'static, Area> as StandardizableQuery>::Error,
+        >,
+    >;
 
-    fn try_to(
-        &self,
-        key: Area,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Area, Self::ErrorDetail>> {
+    fn try_to(&self, key: Area) -> Result<Qry<Self::OutKey>, Self::Error> {
         (|| {
-            let mut result = self.to(Area::default());
-            for dir in Diagonal::ALL {
-                result[dir] = *self.try_to(key[dir])?
-            }
-            Ok(result.to_validated()?)
+            (|| {
+                let mut result = Area::default();
+                for dir in Diagonal::ALL {
+                    result[dir] = *self.try_to(key[dir])?
+                }
+                Ok(self.to(result))
+            })()
+            .context(LookupSnafu)?
+            .to_normalized()
+            .to_validated()
+            .context(ValidationSnafu)
         })()
         .with_context(|_| KeyedSnafu { key })
     }

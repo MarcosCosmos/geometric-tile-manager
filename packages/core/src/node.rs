@@ -1,5 +1,8 @@
 use crate::caret::Caret;
-use crate::error::{KeyedError, KeyedSnafu, QueryError, WrongKindError};
+use crate::error::{
+    KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu, WrongKindError,
+    WrongKindSnafu,
+};
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
@@ -11,7 +14,9 @@ use crate::wrap::ToEnumQuery;
 use crate::{CaretQuery, StandardizableQuery, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
-use snafu::{ResultExt, Snafu};
+use snafu::{IntoError, ResultExt, Snafu};
+use std::any::TypeId;
+use std::error::Error;
 use std::fmt::{Debug, Display};
 use std::ops::Deref;
 use uuid::Uuid;
@@ -19,10 +24,13 @@ use uuid::Uuid;
 pub trait NodeKey: Copy + AsRef<Uuid> + Into<Uuid> + Eq + Display + Debug + 'static {}
 
 #[derive(Copy, Clone, Eq, Debug, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
-#[fmt("?{}")]
+#[fmt("{}")]
 pub enum Node<T = Tile, S = Surface> {
     Tile(T),
     Surface(S),
+}
+
+impl <T, S> Error for Node<T, S> where T: Error, S: Error {
 }
 
 impl NodeKey for Node {}
@@ -187,12 +195,9 @@ impl ToVariantsQuery for Qry<'_, Uuid> {
 
 impl TryToQuery<Uuid> for Graph {
     type OutKey = Node;
-    type ErrorDetail = NodeNotFound;
+    type Error = KeyedError<Uuid, NodeNotFound>;
 
-    fn try_to(
-        &self,
-        key: Uuid,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Uuid, Self::ErrorDetail>> {
+    fn try_to(&self, key: Uuid) -> Result<Qry<Self::OutKey>, Self::Error> {
         if !self.bounds.contains_key(&key) {
             Err(NodeNotFound).with_context(|_| KeyedSnafu { key })?
         } else {
@@ -203,22 +208,30 @@ impl TryToQuery<Uuid> for Graph {
 
 impl TryToQuery<Node> for Graph {
     type OutKey = Node;
-    type ErrorDetail = QueryError<Uuid, NodeNotFound, WrongKindError>;
+    type Error = QueryError<KeyedError<Node, NodeNotFound>, KeyedError<Node, WrongKindError>>;
 
-    fn try_to(
-        &self,
-        key: Node,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Node, Self::ErrorDetail>> {
-        (|| {
-            if !self.bounds.contains_key(key.as_ref()) {
-                Err(NodeNotFound).with_context(|_| KeyedSnafu { key })?
-            } else {
-                Ok(match self.to(key).variants() {
-                    Node::Tile(tile) => tile.to_validated()?.wrap(),
-                    Node::Surface(surface) => surface.to_validated()?.wrap(),
-                })
+    fn try_to(&self, key: Node) -> Result<Qry<Self::OutKey>, Self::Error> {
+        if !self.bounds.contains_key(key.as_ref()) {
+            Err(NodeNotFound)
+                .with_context(|_| KeyedSnafu { key })
+                .context(LookupSnafu)
+        } else {
+            let result = self.to(key);
+            match (key, *result) {
+                (Node::Tile(_), Node::Tile(_)) | (Node::Surface(_), Node::Surface(_)) => Ok(result),
+                (Node::Tile(_), Node::Surface(_)) => WrongKindSnafu {
+                    expected: TypeId::of::<Tile>(),
+                    found: TypeId::of::<Surface>(),
+                }
+                .fail(),
+                (Node::Surface(_), Node::Tile(_)) => WrongKindSnafu {
+                    expected: TypeId::of::<Tile>(),
+                    found: TypeId::of::<Surface>(),
+                }
+                .fail(),
             }
-        })()
-        .with_context(|_| KeyedSnafu { key })
+            .with_context(|_| KeyedSnafu { key })
+            .context(ValidationSnafu)
+        }
     }
 }

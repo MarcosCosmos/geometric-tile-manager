@@ -101,16 +101,13 @@ impl Navigation for Qry<'_, Caret<Tile>> {
 
 impl<N> TryToQuery<Caret<N>> for Graph
 where
-    Self: TryToQuery<N, OutKey = N>,
+    Self: TryToQuery<N>,
     N: NodeKey,
 {
-    type OutKey = Caret<N>;
-    type ErrorDetail = KeyedError<N, <Self as TryToQuery<N>>::ErrorDetail>;
+    type OutKey = Caret<<Self as TryToQuery<N>>::OutKey>;
+    type Error = KeyedError<Caret<N>, <Self as TryToQuery<N>>::Error>;
 
-    fn try_to(
-        &self,
-        key: Caret<N>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<Caret<N>, Self::ErrorDetail>> {
+    fn try_to(&self, key: Caret<N>) -> Result<Qry<Self::OutKey>, Self::Error> {
         Ok(self.to(Caret::new(
             *self.try_to(key.node).with_context(|_| KeyedSnafu { key })?,
             key.side,

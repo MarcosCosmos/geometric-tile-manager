@@ -1,19 +1,23 @@
 use crate::area::{Area, AreaQuery};
 use crate::caret::Caret;
 use crate::command::RawCommandExecutor;
-use crate::command::transform::{Transform, TransformQuery, TransformSurroundings};
+use crate::command::transform::{
+    IncompatibleSurroundingsSnafu, InsufficientSpaceSnafu, InvertedBoundsSnafu, NotConnectedSnafu,
+    Transform, TransformQuery, TransformSurroundings,
+};
 use crate::command::transform::{TransformError, UnnecessarySentinelSnafu};
-use crate::error::{KeyedError, KeyedSnafu, QueryError};
+use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, AxisBounds, Cardinal, EAST, LineBounds, NORTH, SOUTH, Sign, WEST,
 };
 use crate::graph::Graph;
 use crate::navigation::IterableQuery;
-use crate::query::{Query, TryToQuery};
+use crate::query::{Auto, Query, TryToQuery};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::fmt::Debug;
+use std::error::Error;
+use std::fmt::{Debug, Display, Formatter};
 
 use crate::command::transform::area::AxisShape;
 use crate::line::{Line, LineQuery};
@@ -21,7 +25,9 @@ use crate::query::BoundedQuery;
 use crate::query::{GroupInformation, Qry, StandardizableQuery, ToQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{CaretQuery, InteriorQuery, Node, SentinelQuery, SidedQuery, ToVariantsQuery};
+use crate::{
+    CaretQuery, InteriorQuery, Node, SentinelQuery, SidedQuery, SurfaceShape, ToVariantsQuery,
+};
 use geotm_macros::Shorthand;
 use snafu::{ResultExt, ensure};
 
@@ -32,7 +38,7 @@ use snafu::{ResultExt, ensure};
 /// Unlike other selections, it will never expand the selection line.
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("AddTile({destination}, {shape})")]
-pub struct AddTile<D, S = AxisBounds> {
+pub struct AddTile<D, S> {
     #[serde(bound = "D: Serialize + DeserializeOwned")]
     pub destination: D,
 
@@ -56,7 +62,10 @@ where
         self.to(self.destination).bounds().into()
     }
 }
-impl TransformQuery for Qry<'_, AddTile<Line>> {
+impl <S> TransformQuery for Qry<'_, AddTile<Line, S>>
+    where S: Copy,
+    Self: BoundedQuery<AreaBounds>
+{
     fn surroundings(&self) -> Option<TransformSurroundings> {
         let destination = self.to(self.destination);
         let mut maybe_neg = destination
@@ -77,8 +86,14 @@ impl TransformQuery for Qry<'_, AddTile<Line>> {
     }
 }
 
-impl StandardizableQuery for Qry<'_, AddTile<Line>> {
-    type Error = TransformError;
+impl TransformQuery for Qry<'_, AddTile<Caret<Surface>, Auto>> {
+    fn surroundings(&self) -> Option<TransformSurroundings> {
+        None
+    }
+}
+
+impl StandardizableQuery for Qry<'_, AddTile<Line, AxisBounds>> {
+    type Error = KeyedError<AddTile<Line, AxisBounds>, TransformError>;
     fn to_normalized(mut self) -> Self {
         let destination = self.to(self.destination);
         if let Some(opposable) = destination.to_opposable() {
@@ -88,107 +103,94 @@ impl StandardizableQuery for Qry<'_, AddTile<Line>> {
         self
     }
 
-    fn to_validated(self) -> Result<Self, TransformError> {
-        if self.shape[Negative] > self.shape[Positive] {
-            Err(TransformError::InvertedBounds)?
-        }
+    fn to_validated(self) -> Result<Self, Self::Error> {
+        (|| {
+            if self.shape[Negative] > self.shape[Positive] {
+                InvertedBoundsSnafu.fail()?
+            }
 
-        let destination = self.to(self.destination);
-        if !destination.is_connected() {
-            Err(TransformError::NotConnected)?
-        }
+            let destination = self.to(self.destination);
+            if !destination.is_connected() {
+                NotConnectedSnafu.fail()?
+            }
 
-        for sign in Sign::ALL {
-            if let Some(sentinel) = destination.to_sentinel() {
-                if self.shape[destination.side.sign] != sentinel.bounds().side_location {
-                    Err(TransformError::IncompatibleSurroundings)?
-                }
-            } else {
-                let start = if sign != destination.side.sign {
-                    Some(destination)
+            for sign in Sign::ALL {
+                if let Some(sentinel) = destination.to_sentinel() {
+                    if self.shape[destination.side.sign] != sentinel.bounds().side_location {
+                        IncompatibleSurroundingsSnafu.fail()?
+                    }
                 } else {
-                    destination.to_opposing()
-                };
-                if let Some(start) = start {
-                    if let Some(end) = start.to_siblings(!sign).inclusive().last() {
-                        let end_location = end.bounds().side_location;
-                        match sign {
-                            Negative if self.shape[sign] <= end_location => {}
-                            Positive if self.shape[sign] >= end_location => {}
-                            _ => Err(TransformError::InsufficientSpace)?,
-                        }
+                    let start = if sign != destination.side.sign {
+                        Some(destination)
                     } else {
-                        Err(TransformError::IncompatibleSurroundings)?
+                        destination.to_opposing()
+                    };
+                    if let Some(start) = start {
+                        if let Some(end) = start.to_siblings(!sign).inclusive().last() {
+                            let end_location = end.bounds().side_location;
+                            match sign {
+                                Negative if self.shape[sign] <= end_location => {}
+                                Positive if self.shape[sign] >= end_location => {}
+                                _ => InsufficientSpaceSnafu.fail()?,
+                            }
+                        } else {
+                            IncompatibleSurroundingsSnafu.fail()?
+                        }
                     }
                 }
             }
-        }
-
-        Ok(self)
+            Ok(self)
+        })()
+        .with_context(|_| KeyedSnafu { key: *self })
     }
 }
 
-impl StandardizableQuery for Qry<'_, AddTile<Caret<Surface>>> {
-    type Error = TransformError;
+impl StandardizableQuery for Qry<'_, AddTile<Caret<Surface>, Auto>> {
+    type Error = KeyedError<AddTile<Caret<Surface>, Auto>, TransformError>;
     fn to_normalized(self) -> Self {
         self
     }
 
-    fn to_validated(self) -> Result<Self, TransformError> {
-        ensure!(
-            self.to(self.destination.node).to_interior().is_none(),
+    fn to_validated(self) -> Result<Self, Self::Error> {
+        if self.to(self.destination.node).to_interior().is_some() {
             UnnecessarySentinelSnafu
-        );
-        Ok(self)
+                .fail()
+                .with_context(|_| KeyedSnafu { key: *self })
+        } else {
+            Ok(self)
+        }
     }
 }
 
-impl TryToQuery<AddTile<Line>> for Graph {
-    type OutKey = AddTile<Line>;
+impl<D, S, E> TryToQuery<AddTile<D, S>> for Graph
+where
+    D: Copy + Display + Debug + 'static,
+    S: Copy + Debug + 'static,
+    E: Error + 'static,
+    Self: TryToQuery<D, OutKey = D>,
+    AddTile<D, S>: Copy + Display,
+    for<'a> Qry<'a, AddTile<D, S>>: StandardizableQuery<Error = E>,
+{
+    type OutKey = AddTile<D, S>;
 
-    type ErrorDetail = QueryError<Line, <Self as TryToQuery<Line>>::ErrorDetail, TransformError>;
+    type Error = KeyedError<AddTile<D, S>, QueryError<<Self as TryToQuery<D>>::Error, E>>;
 
-    fn try_to(
-        &self,
-        key: AddTile<Line>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<AddTile<Line>, Self::ErrorDetail>> {
+    fn try_to(&self, key: AddTile<D, S>) -> Result<Qry<Self::OutKey>, Self::Error> {
         (|| {
-            Ok(self
-                .to(AddTile::new(*self.try_to(key.destination)?, key.shape))
+            (|| Ok(self.to(AddTile::new(*self.try_to(key.destination)?, key.shape))))()
+                .context(LookupSnafu)?
                 .to_normalized()
-                .to_validated()?)
+                .to_validated()
+                .context(ValidationSnafu)
         })()
         .with_context(|_| KeyedSnafu { key })
     }
 }
 
-impl TryToQuery<AddTile<Caret<Surface>>> for Graph {
-    type OutKey = AddTile<Caret<Surface>>;
-
-    type ErrorDetail = QueryError<
-        Caret<Surface>,
-        <Self as TryToQuery<Caret<Surface>>>::ErrorDetail,
-        TransformError,
-    >;
-
-    fn try_to(
-        &self,
-        key: AddTile<Caret<Surface>>,
-    ) -> Result<Qry<'_, Self::OutKey>, KeyedError<AddTile<Caret<Surface>>, Self::ErrorDetail>> {
-        (|| {
-            Ok(self
-                .to(AddTile::new(*self.try_to(key.destination)?, key.shape))
-                .to_normalized()
-                .to_validated()?)
-        })()
-        .with_context(|_| KeyedSnafu { key })
-    }
-}
-
-impl RawCommandExecutor<AddTile<Line>> for Graph {
+impl RawCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
     type Outcome = Tile;
 
-    fn execute(&mut self, command: AddTile<Line>) -> Self::Outcome {
+    fn execute(&mut self, command: AddTile<Line, AxisBounds>) -> Self::Outcome {
         let id = Self::new_id();
         let surface = self.to(command.destination).to_surface();
         let initial_bounds = self.to(command.destination).bounds().into();
@@ -246,10 +248,10 @@ impl RawCommandExecutor<AddTile<Line>> for Graph {
     }
 }
 
-impl RawCommandExecutor<AddTile<Caret<Surface>>> for Graph {
+impl RawCommandExecutor<AddTile<Caret<Surface>, Auto>> for Graph {
     type Outcome = Tile;
 
-    fn execute(&mut self, command: AddTile<Caret<Surface>>) -> Self::Outcome {
+    fn execute(&mut self, command: AddTile<Caret<Surface>, Auto>) -> Self::Outcome {
         let id = Self::new_id();
         let destination = self.to(command.destination);
         let initial_bounds = self.to(command.destination.node).bounds();
