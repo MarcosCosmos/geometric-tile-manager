@@ -11,7 +11,6 @@ use std::fmt::Debug;
 use crate::line::LineQuery;
 use crate::query::{BoundedQuery, GroupInformation, Qry, Query, SidedQuery, StandardizableQuery, UncheckedQueryFactory};
 use crate::{Axis, AxisBounds, InteriorQuery, LineBounds};
-use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]

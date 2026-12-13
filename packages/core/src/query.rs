@@ -189,7 +189,7 @@ pub trait QueryFactory<K> {
     type Resolved: Copy;
     type Error: Error + 'static;
 
-    fn try_to(&self, key: K) -> Result<Qry<Self::Resolved>, Self::Error>
+    fn try_to(&self, key: K) -> Result<Qry<'_, Self::Resolved>, Self::Error>
     where
         K: Copy;
 }
@@ -199,7 +199,7 @@ impl <K> QueryFactory<K> for Graph where K: Copy + Display + Debug, Self: KeyRes
     type Resolved = <Self as KeyResolver<K>>::Resolved;
     type Error = <Self as KeyResolver<K>>::Error;
 
-    fn try_to(&self, key: K) -> Result<Qry<Self::Resolved>, Self::Error>
+    fn try_to(&self, key: K) -> Result<Qry<'_, Self::Resolved>, Self::Error>
     where
         K: Copy
     {

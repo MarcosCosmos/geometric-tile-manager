@@ -7,7 +7,6 @@ use crate::graph::Graph;
 use crate::query::{Qry, Query, StandardizableQuery, UncheckedQueryFactory};
 use crate::surface::Surface;
 use crate::{AreaBounds, Cardinal, SidedQuery};
-use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;

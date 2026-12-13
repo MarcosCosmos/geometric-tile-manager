@@ -128,7 +128,7 @@ impl KeyResolver<Tile> for Graph {
     fn resolve(&self, key: Tile) -> Result<Self::Resolved, Self::Error> {
         if !self.bounds.contains_key(key.as_ref()) {
             Err(NodeNotFound)
-                .with_context(|_| KeyedSnafu { key: key })
+                .with_context(|_| KeyedSnafu { key })
                 .context(LookupSnafu)
         } else {
             Ok(*self.to(key).to_validated().context(ValidationSnafu)?)

@@ -13,7 +13,6 @@ use crate::query::{BoundedQuery, GroupInformation, Qry, Query, UncheckedQueryFac
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
 use crate::{CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, SentinelQuery, ToEnumQuery, ToVariantsQuery};
-use crate::query::KeyResolver;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
@@ -453,7 +452,7 @@ impl Graph {
         }
     }
 
-    pub fn iter(&self) -> Iter {
+    pub fn iter(&self) -> Iter<'_> {
         self.bounds
             .keys()
             .map_with(self, |graph, id| graph.to(*id).wrap())

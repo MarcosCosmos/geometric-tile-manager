@@ -3,7 +3,7 @@ use crate::util::focus::{Current, Focus, FocusNavigator, FocusState, NoFocusErro
 use crate::command::transform::hint::Hint;
 use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
 use crate::prelude::*;
-use crate::{AddSurface, AddTile, Area, Auto, AxisBounds, AxisShape, Cardinal, Caret, DeleteSurface, DeleteTile, Graph, Line, Node, Qry, Response, SentinelLinks, Surface, SurfaceShape, Tile, Transform, UncheckedCommandExecutor, EAST, WEST, Neighbours, Connect, Disconnect};
+use crate::{AddSurface, AddTile, Area, Auto, AxisBounds, AxisShape, Cardinal, Caret, DeleteSurface, DeleteTile, Graph, Line, Node, Qry, Response, Surface, SurfaceShape, Tile, Transform, UncheckedCommandExecutor, EAST, WEST};
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::fmt::{Debug, Display};
@@ -24,11 +24,11 @@ impl TileManager {
         &self.graph
     }
 
-    pub fn navigate_or_set(&mut self, default: Caret<Node>) -> FocusNavigator {
+    pub fn navigate_or_set(&mut self, default: Caret<Node>) -> FocusNavigator<'_, '_> {
         self.focus_state.navigate_or_set(&self.graph, default)
     }
 
-    pub fn navigate_or_set_with<F>(&mut self, f: F) -> FocusNavigator
+    pub fn navigate_or_set_with<F>(&mut self, f: F) -> FocusNavigator<'_, '_>
     where
         F: FnOnce(&Self) -> Caret<Node>,
     {
@@ -39,7 +39,7 @@ impl TileManager {
         }
     }
 
-    pub fn iter(&self) -> crate::graph::Iter {
+    pub fn iter(&self) -> crate::graph::Iter<'_> {
         self.graph.iter()
     }
 }
@@ -52,7 +52,7 @@ where
     type Resolved = <Self as KeyResolver<K>>::Resolved;
     type Error = <Self as KeyResolver<K>>::Error;
 
-    fn try_to(&self, key: K) -> Result<Qry<Self::Resolved>, Self::Error>
+    fn try_to(&self, key: K) -> Result<Qry<'_, Self::Resolved>, Self::Error>
     where
         K: Copy,
     {
@@ -288,14 +288,14 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for TileManager {
         } else {
             None
         };
-        let outcome = self.graph.execute(command);
+        self.graph.execute(command);
         self.focus_state.prune(&self.graph);
         if let Some(coord) = coord
             && let Ok(nearest) = self.resolve(coord)
         {
             self.navigate_or_set_with(|manager| *manager.graph.to(nearest).to_closest_side(coord));
         }
-        outcome
+        ()
     }
 }
 
@@ -309,14 +309,14 @@ impl UncheckedCommandExecutor<DeleteSurface> for TileManager {
         } else {
             None
         };
-        let outcome = self.graph.execute(command);
+        self.graph.execute(command);
         self.focus_state.prune(&self.graph);
         if let Some(coord) = coord
             && let Ok(nearest) = self.resolve(coord)
         {
             self.navigate_or_set_with(|manager| *manager.graph.to(nearest).to_closest_side(coord));
         }
-        outcome
+        ()
     }
 }
 

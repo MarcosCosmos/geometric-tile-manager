@@ -10,7 +10,6 @@ use snafu::ResultExt;
 use std::cmp::Ordering;
 use std::fmt::{Display, Formatter};
 use std::ops::{Index, IndexMut};
-use crate::util::manager::TileManager;
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct Coord {
@@ -80,7 +79,7 @@ impl KeyResolver<Coord> for Graph {
                     {
                         Ordering::Less
                     }
-                    _ => dist_a.total_cmp(&dist_b),
+                    _ => dist_a.total_cmp(dist_b),
                 }
             })
             .map(|(node, _)| *node)

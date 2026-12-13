@@ -20,7 +20,7 @@ pub enum Hint<T> {
 }
 
 impl<T> From<Auto> for Hint<T> {
-    fn from(value: Auto) -> Self {
+    fn from(_value: Auto) -> Self {
         Hint::Auto
     }
 }
