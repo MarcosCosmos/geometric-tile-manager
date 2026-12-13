@@ -1242,19 +1242,7 @@ dependencies = [
  "eframe",
  "egui",
  "geotm-core",
- "geotm-util",
  "serde",
-]
-
-[[package]]
-name = "geotm-util"
-version = "0.1.0"
-dependencies = [
- "geotm-core",
- "geotm-macros",
- "serde",
- "snafu",
- "uuid",
 ]
 
 [[package]]
