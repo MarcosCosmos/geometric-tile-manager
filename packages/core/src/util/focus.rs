@@ -1,11 +1,7 @@
-use crate::coord::Coord;
-use crate::manager::TileManager;
-use geotm_core::Sign::{Negative, Positive};
-use geotm_core::command::RawCommandExecutor;
-use geotm_core::error::ValidationError;
-use geotm_core::error::{KeyedError, KeyedSnafu, QueryError};
-use geotm_core::query::Qry;
-use geotm_core::{AddSurface, Axis, Caret, Graph, Node, Surface, geometry::Cardinal, prelude::*};
+use crate::util::coord::Coord;
+use crate::util::manager::TileManager;
+use crate::error::ValidationError;
+use crate::{prelude::*, Sign::*, Cardinal, Axis, Caret, Graph, Node, Surface, UncheckedCommandExecutor};
 use geotm_macros::{Shorthand, ValidationError};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
@@ -41,9 +37,9 @@ impl FocusState {
     /// Currently, this needs to be manually run after any nodes are removed, to prevent invalid and potentially panicked navigation.
     pub fn prune(&mut self, graph: &Graph) {
         self.target
-            .take_if(|c| graph.try_to(*c.node.as_ref()).is_err());
+            .take_if(|c| graph.resolve(*c.node.as_ref()).is_err());
         self.cursors
-            .retain(|&id, _| graph.try_to(Surface(id)).is_ok());
+            .retain(|&id, _| graph.resolve(Surface(id)).is_ok());
     }
 
     /// returns none if there is no current focus
@@ -58,20 +54,31 @@ impl FocusState {
         }
     }
 
-    pub fn navigate<'b>(
-        &mut self,
+
+    pub fn navigate_or_set<'a, 'b>(
+        &'a mut self,
         graph: &'b Graph,
         default: Caret<Node>,
-    ) -> FocusNavigator<'_, 'b> {
-        let was_none = self.target.is_none();
-        let mut nav = FocusNavigator {
-            state: self,
-            context: graph,
-        };
-        if was_none {
-            nav.set_target(default);
+    ) -> FocusNavigator<'a, 'b> {
+        self.navigate_or_set_with(graph, |_| default)
+    }
+
+    pub fn navigate_or_set_with<'a, 'b, F>(
+        &'a mut self,
+        graph: &'b Graph,
+        f: F,
+    ) -> FocusNavigator<'a, 'b> where F: FnOnce(&Self) -> Caret<Node>  {
+        if self.current().is_none() {
+            let target = f(self);
+            let mut nav = FocusNavigator {
+                state: self,
+                context: graph,
+            };
+            nav.set_target(target);
+            nav
+        } else {
+            self.try_navigate(graph).unwrap()
         }
-        nav
     }
 }
 
@@ -97,7 +104,7 @@ pub struct FocusNavigator<'a, 'b> {
 /// todo: this may potentially manage shrinking and expanding selection gutters about the focus in future
 impl<'a, 'b> FocusNavigator<'a, 'b> {
     pub fn active_cursor(&self) -> &HistoryCursor {
-        &self.state.cursors[self.context.to(**self).to_node().as_ref()]
+        &self.state.cursors[self.context.to(**self).to_surface().as_ref()]
     }
 }
 
@@ -215,7 +222,7 @@ impl NavigationMut for FocusNavigator<'_, '_> {
     /// This allows arbitrary updates to the focus.
     /// Always clears the history
     fn set_target(&mut self, target: Caret<Node>) {
-        if target != **self {
+        if self.state.current().is_none() || target != **self {
             self.state.target = Some(target);
             let target = self.context.to(target);
             let bounds = target.bounds();
@@ -251,18 +258,18 @@ pub struct NoFocusError;
 pub struct Focus<K>(pub K);
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("Current")]
+#[fmt("@")]
 pub struct Current;
 
-impl RawCommandExecutor<Focus<Caret<Node>>> for TileManager {
+impl UncheckedCommandExecutor<Focus<Caret<Node>>> for TileManager {
     type Outcome = ();
 
     fn execute(&mut self, command: Focus<Caret<Node>>) -> Self::Outcome {
-        self.navigate(command.0).set_target(command.0);
+        self.navigate_or_set(command.0).set_target(command.0);
     }
 }
 
-impl RawCommandExecutor<Focus<Cardinal>> for TileManager {
+impl UncheckedCommandExecutor<Focus<Cardinal>> for TileManager {
     type Outcome = Option<Caret<Node>>;
 
     fn execute(&mut self, command: Focus<Cardinal>) -> Self::Outcome {

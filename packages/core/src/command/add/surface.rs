@@ -1,11 +1,11 @@
-use crate::command::RawCommandExecutor;
+use crate::StandardizableQuery;
+use crate::command::UncheckedCommandExecutor;
 use crate::command::transform::surface::SurfaceShape;
-use crate::error::{KeyedError, KeyedSnafu, QueryError};
+use crate::error::{KeyedError, KeyedSnafu};
 use crate::graph::{Graph, NeighbourhoodGroup};
-use crate::query::{Qry, ToQuery};
-use crate::query::{Query, TryToQuery};
+use crate::query::{Qry, Query, UncheckedQueryFactory};
 use crate::surface::Surface;
-use crate::{StandardizableQuery, Tile};
+use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
@@ -36,17 +36,17 @@ impl<'a> StandardizableQuery for Qry<'a, AddSurface> {
     }
 }
 
-impl TryToQuery<AddSurface> for Graph {
-    type OutKey = AddSurface;
+impl KeyResolver<AddSurface> for Graph {
+    type Resolved = AddSurface;
 
     type Error = <Qry<'static, AddSurface> as StandardizableQuery>::Error;
 
-    fn try_to(&self, key: AddSurface) -> Result<Qry<Self::OutKey>, Self::Error> {
-        Ok(self.to(key).to_normalized().to_validated()?)
+    fn resolve(&self, key: AddSurface) -> Result<Self::Resolved, Self::Error> {
+        Ok(*self.to(key).to_normalized().to_validated()?)
     }
 }
 
-impl RawCommandExecutor<AddSurface> for Graph {
+impl UncheckedCommandExecutor<AddSurface> for Graph {
     type Outcome = Surface;
 
     fn execute(&mut self, command: AddSurface) -> Self::Outcome {

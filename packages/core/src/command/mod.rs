@@ -1,6 +1,5 @@
-use crate::error::KeyedError;
 use crate::graph::Graph;
-use crate::query::TryToQuery;
+use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 use serde::Serialize;
 use std::error::Error;
@@ -38,7 +37,7 @@ impl<K, O> Response<K, O> {
 // - If there is a guide selection/line that doesn't need to be expanded to be usable, it should usually be preferred, as expanding carries a risk of pancaking another tile into invisibility.
 // pub enum Guide<T>()
 
-pub trait RawCommandExecutor<C> {
+pub trait UncheckedCommandExecutor<C> {
     type Outcome: Serialize;
     fn execute(&mut self, command: C) -> Self::Outcome;
 }
@@ -57,13 +56,13 @@ where
     R: Copy + Serialize,
     O: Serialize,
     C: Copy + Display + Debug,
-    Self: TryToQuery<C, OutKey = R> + RawCommandExecutor<R, Outcome = O>,
+    Self: KeyResolver<C, Resolved= R> + UncheckedCommandExecutor<R, Outcome = O>,
 {
     type Response = Response<R, O>;
-    type Error = <Self as TryToQuery<C>>::Error;
+    type Error = <Self as KeyResolver<C>>::Error;
 
     fn try_execute(&mut self, command: C) -> Result<Self::Response, Self::Error> {
-        let resolved = *self.try_to(command)?;
+        let resolved = self.resolve(command)?;
         Ok(Response::new(resolved, self.execute(resolved)))
     }
 }

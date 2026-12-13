@@ -9,12 +9,11 @@ use crate::navigation::{IterExt, MapWith};
 use crate::line::{Line, LineQuery};
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
 use crate::node::{Node, NodeKey};
-use crate::query::{BoundedQuery, GroupInformation, Qry, Query, ToQuery, TryToQuery};
+use crate::query::{BoundedQuery, GroupInformation, Qry, Query, UncheckedQueryFactory};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{
-    CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, SentinelQuery, ToVariantsQuery,
-};
+use crate::{CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, SentinelQuery, ToEnumQuery, ToVariantsQuery};
+use crate::query::KeyResolver;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
@@ -201,7 +200,7 @@ impl Graph {
             for bounds in result.iter_mut() {
                 bounds[Positive] += excess_remainder;
             }
-            remainder = remainder.abs() + container.segments.len() as i32;
+            remainder = (remainder.abs() % (container.segments.len() as i32)) * remainder.signum() ;
         }
         if remainder != 0 {
             match packing_tiebreaker {
@@ -457,11 +456,11 @@ impl Graph {
     pub fn iter(&self) -> Iter {
         self.bounds
             .keys()
-            .map_with(self, |graph, id| graph.try_to(*id).unwrap())
+            .map_with(self, |graph, id| graph.to(*id).wrap())
     }
 }
 
-impl<'a> ToQuery for &'a Graph {
+impl<'a> UncheckedQueryFactory for &'a Graph {
     type Query<K>
         = Qry<'a, K>
     where

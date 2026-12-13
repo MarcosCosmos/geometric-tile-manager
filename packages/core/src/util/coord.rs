@@ -1,15 +1,16 @@
-use crate::manager::TileManager;
-use geotm_core::error::{KeyedError, KeyedSnafu};
-use geotm_core::geometry::Axis::{Horizontal, Vertical};
-use geotm_core::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
-use geotm_core::node::{Node, NodeNotFound};
-use geotm_core::query::{BoundedQuery, Qry, Query, SidedQuery, TryToQuery};
-use geotm_core::{Graph, InteriorQuery, LineBounds, Surface, Tile, ToQuery, ToVariantsQuery};
+use crate::prelude::*;
+use crate::error::{KeyedError, KeyedSnafu};
+use crate::geometry::Axis::{Horizontal, Vertical};
+use crate::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
+use crate::node::{Node, NodeNotFound};
+use crate::query::{BoundedQuery, Qry, SidedQuery};
+use crate::{Graph, InteriorQuery, LineBounds, Surface, ToVariantsQuery};
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::cmp::Ordering;
 use std::fmt::{Display, Formatter};
 use std::ops::{Index, IndexMut};
+use crate::util::manager::TileManager;
 
 #[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize)]
 pub struct Coord {
@@ -50,21 +51,21 @@ pub fn distance(coord: Coord, bounds: AreaBounds) -> f32 {
 }
 
 pub trait CoordQuery: Query {
-    fn to_node(self) -> Option<<Self::Graph as ToQuery>::Query<Node>>;
+    fn to_node(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Node>>;
 }
 
 pub trait ClosestSideExt: SidedQuery {
-    fn to_closest_side(self, target: Coord) -> <Self::Graph as ToQuery>::Query<Self::Side>;
+    fn to_closest_side(self, target: Coord) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Side>;
 }
 
-impl TryToQuery<Coord> for TileManager {
-    type OutKey = Node;
+impl KeyResolver<Coord> for Graph {
+    type Resolved = Node;
     type Error = KeyedError<Coord, NodeNotFound>;
 
     /// This method finds the node nearest to the given point, if any nodes (at all) exist.
     /// For points inside surfaces, it will prefer any tiles inside the surface over the surface itself,
     /// but it otherwise targets the nearest node in general.
-    fn try_to(&self, key: Coord) -> Result<Qry<Self::OutKey>, Self::Error> {
+    fn resolve(&self, key: Coord) -> Result<Self::Resolved, Self::Error> {
         self.iter()
             .map(|node| (node, distance(key, node.bounds())))
             .min_by(|(a, dist_a), (b, dist_b)| {
@@ -79,36 +80,36 @@ impl TryToQuery<Coord> for TileManager {
                     {
                         Ordering::Less
                     }
-                    _ => dist_a.total_cmp(dist_b),
+                    _ => dist_a.total_cmp(&dist_b),
                 }
             })
-            .map(|(node, _)| node)
+            .map(|(node, _)| *node)
             .ok_or(NodeNotFound)
             .with_context(|_| KeyedSnafu { key })
     }
 }
 
-impl TryToQuery<Surface<Coord>> for TileManager {
-    type OutKey = Surface;
-    type Error = KeyedError<Surface<Coord>, <Self as TryToQuery<Coord>>::Error>;
+impl KeyResolver<Surface<Coord>> for Graph {
+    type Resolved = Surface;
+    type Error = KeyedError<Surface<Coord>, <Self as KeyResolver<Coord>>::Error>;
 
     /// This method finds the node nearest to the given point, if any nodes (at all) exist.
     /// For points inside surfaces, it will prefer any tiles inside the surface over the surface itself,
     /// but it otherwise targets the nearest node in general.
-    fn try_to(
+    fn resolve(
         &self,
         key: Surface<Coord>,
-    ) -> Result<Qry<Self::OutKey>, Self::Error> {
-        Ok(self.try_to(key.0).with_context(|_| KeyedSnafu { key })?.to_surface())
+    ) -> Result<Self::Resolved, Self::Error> {
+        Ok(*self.to(self.resolve(key.0).with_context(|_| KeyedSnafu { key })?).to_surface())
     }
 }
 
 impl<K> ClosestSideExt for Qry<'_, K>
 where
     Self: SidedQuery + Copy,
-    <Self::Graph as ToQuery>::Query<Self::Side>: BoundedQuery<LineBounds>,
+    <Self::Graph as UncheckedQueryFactory>::Query<Self::Side>: BoundedQuery<LineBounds>,
 {
-    fn to_closest_side(self, target: Coord) -> <Self::Graph as ToQuery>::Query<Self::Side> {
+    fn to_closest_side(self, target: Coord) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Side> {
         let (caret, _) = [NORTH, SOUTH, EAST, WEST]
             .iter()
             .map(|&dir| {

@@ -1,19 +1,18 @@
 pub mod area;
 pub mod surface;
+pub mod hint;
 
 use crate::area::Area;
-use crate::command::RawCommandExecutor;
+use crate::command::UncheckedCommandExecutor;
 use crate::error::{
     KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationError, ValidationSnafu,
 };
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Axis, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign};
-use crate::query::{BoundedQuery, Qry, Query};
-use crate::{
-    AddTile, AxisShape, Caret, Graph, Line, Node, StandardizableQuery, Surface, SurfaceShape, Tile,
-    ToQuery, ToVariantsQuery, TryToQuery,
-};
+use crate::query::{BoundedQuery, Qry, Query, UncheckedQueryFactory};
+use crate::{Graph, Node, StandardizableQuery, ToVariantsQuery};
+use crate::query::KeyResolver;
 use geotm_macros::{Shorthand, ValidationError};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -120,8 +119,24 @@ impl TransformSurroundings {
 }
 
 // todo: when we refactor XInformation traits into structs with derived provider traits, the existing TransformDetails will become that struct for transform queries.
-pub trait TransformQuery: BoundedQuery<AreaBounds> {
+pub trait TransformQuery: Query {
     fn surroundings(&self) -> Option<TransformSurroundings>;
+    fn initial_bounds(&self) -> AreaBounds;
+
+    fn axis(&self) -> Axis;
+
+    fn total_bounds(&self) -> AreaBounds {
+        let axis = self.axis();
+        let mut result = self.initial_bounds();
+        if let Some(surroundings) = self.surroundings() {
+            for sign in Sign::ALL {
+                if let Some(part) = surroundings.part(sign) {
+                    result[axis] = result[axis].span(&(*self.graph()).to(part.area()).bounds()[axis])
+                }
+            }
+        }
+        result
+    }
 }
 
 #[derive(Debug, Snafu, ValidationError)]
@@ -137,21 +152,6 @@ pub enum TransformError {
     IncompatibleSurroundings,
     // There is insufficient space available for the requested size
     InsufficientSpace,
-}
-
-impl<T, S> BoundedQuery<AreaBounds> for Qry<'_, Node<T, S>>
-where
-    T: Copy,
-    S: Copy,
-    for<'a> Qry<'a, T>: TransformQuery,
-    for<'a> Qry<'a, S>: TransformQuery,
-{
-    fn bounds(&self) -> AreaBounds {
-        match self.variants() {
-            Node::Tile(tile) => tile.bounds(),
-            Node::Surface(surface) => surface.bounds(),
-        }
-    }
 }
 
 impl<'a, T, S> StandardizableQuery for Qry<'a, Node<T, S>>
@@ -196,16 +196,30 @@ where
             Node::Surface(_) => None,
         }
     }
+
+    fn axis(&self) -> Axis {
+        match self.variants() {
+            Node::Tile(tile) => tile.axis(),
+            Node::Surface(_) => self.axis(),
+        }
+    }
+
+    fn initial_bounds(&self) -> AreaBounds {
+        match self.variants() {
+            Node::Tile(tile) => tile.initial_bounds(),
+            Node::Surface(_) => self.initial_bounds(),
+        }
+    }
 }
 
-impl<T, S> RawCommandExecutor<Node<T, S>> for Graph
+impl<T, S> UncheckedCommandExecutor<Node<T, S>> for Graph
 where
     T: Copy,
     S: Copy,
-    Self: RawCommandExecutor<T>
-        + RawCommandExecutor<S, Outcome = <Self as RawCommandExecutor<T>>::Outcome>,
+    Self: UncheckedCommandExecutor<T>
+        + UncheckedCommandExecutor<S, Outcome = <Self as UncheckedCommandExecutor<T>>::Outcome>,
 {
-    type Outcome = <Self as RawCommandExecutor<T>>::Outcome;
+    type Outcome = <Self as UncheckedCommandExecutor<T>>::Outcome;
 
     fn execute(&mut self, command: Node<T, S>) -> Self::Outcome {
         match self.to(command).variants() {
@@ -214,27 +228,41 @@ where
         }
     }
 }
-impl<T, S, E> TryToQuery<Transform<T, S>> for Graph
+impl<T, U, S, E> KeyResolver<Transform<T, S>> for Graph
 where
     T: Copy + Display + Debug + 'static,
+    U: Copy + Display + Debug + 'static,
     S: Copy + Debug + 'static,
     E: Error + 'static,
-    Self: TryToQuery<T, OutKey = T>,
+    Self: KeyResolver<T, Resolved=U>,
     Transform<T, S>: Copy + Display,
-    for<'a> Qry<'a, Transform<T, S>>: StandardizableQuery<Error = E>,
+    for<'a> Qry<'a, Transform<U, S>>: StandardizableQuery<Error = E>,
 {
-    type OutKey = Transform<T, S>;
+    type Resolved = Transform<U, S>;
 
-    type Error = KeyedError<Transform<T, S>, QueryError<<Self as TryToQuery<T>>::Error, E>>;
+    type Error = KeyedError<Transform<T, S>, QueryError<<Self as KeyResolver<T>>::Error, E>>;
 
-    fn try_to(&self, key: Transform<T, S>) -> Result<Qry<Self::OutKey>, Self::Error> {
-        (|| {
-            (|| Ok(self.to(Transform::new(*self.try_to(key.target)?, key.shape))))()
+    fn resolve(&self, key: Transform<T, S>) -> Result<Self::Resolved, Self::Error> {
+        let qry = (|| {
+            (|| Ok(self.to(Transform::new(self.resolve(key.target)?, key.shape))))()
                 .context(LookupSnafu)?
                 .to_normalized()
                 .to_validated()
                 .context(ValidationSnafu)
         })()
-        .with_context(|_| KeyedSnafu { key })
+        .with_context(|_| KeyedSnafu { key })?;
+        Ok(*qry)
     }
+}
+
+/// A special overload of key resolver for resolving the incomplete shape half of a transform key.
+/// Potentially mitigates various issues with multi part keys by only resolving the shape part as a utility method for the key resolvers.
+pub trait ShapeResolver<K>
+where
+    K: Display + Debug,
+{
+
+    type Resolved: Copy;
+    type Error: Error + 'static;
+    fn resolve_shape(&self, key: K) -> Result<Self::Resolved, Self::Error>;
 }

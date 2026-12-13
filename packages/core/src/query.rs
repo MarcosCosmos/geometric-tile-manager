@@ -2,11 +2,10 @@ use crate::graph::Graph;
 use std::error::Error;
 
 use crate::Cardinal;
-use crate::error::KeyedError;
+use geotm_macros::Shorthand;
+use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display, Formatter};
 use std::ops::{Deref, DerefMut};
-use serde::{Deserialize, Serialize};
-use geotm_macros::Shorthand;
 
 /// Some part of a command that should be automatically inferred
 /// The main example of this in core is the shape for [`AddTile<Caret<Surface>, Auto>`](crate::AddTile),
@@ -16,15 +15,15 @@ use geotm_macros::Shorthand;
 pub struct Auto;
 
 pub trait Query: Sized + Copy {
-    type Graph: ToQuery + Deref<Target = Graph>;
+    type Graph: UncheckedQueryFactory + Deref<Target = Graph>;
     fn graph(&self) -> Self::Graph;
-    fn to<K>(self, key: K) -> <Self::Graph as ToQuery>::Query<K>
+    fn to<'a, K>(self, key: K) -> <Self::Graph as UncheckedQueryFactory>::Query<K>
     where
         K: Copy;
 }
 
 // todo: add serialisation requirement to output the results once other testing has started.
-pub trait ToQuery {
+pub trait UncheckedQueryFactory {
     type Query<K>: Query<Graph = Self> + Deref<Target = K>
     where
         K: Copy;
@@ -37,7 +36,7 @@ pub trait ToQuery {
 /// Implementation details for normalization and validation to ensure that keys are safe to query.
 /// Warning: these methods may panic for outer keys e.g. Caret<Tile> whose inner keys are invalid.
 /// In general, this trait only normalizes or validates the key against requirements specific to the outermost type.
-/// [`TryToQuery::try_to`]s are the correct way to process untrusted keys, as they responsible for composing whole key standardization.
+/// [`KeyResolver::resolve`]s are the correct way to process untrusted keys, as they responsible for composing whole key standardization.
 pub trait StandardizableQuery: Sized {
     type Error: Error;
     fn to_normalized(self) -> Self {
@@ -51,7 +50,7 @@ pub trait StandardizableQuery: Sized {
 
 pub trait SidedQuery: Query {
     type Side: Copy;
-    fn to_side(self, side: Cardinal) -> <Self::Graph as ToQuery>::Query<Self::Side>;
+    fn to_side(self, side: Cardinal) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Side>;
 }
 
 pub trait BoundedQuery<B> {
@@ -66,12 +65,12 @@ pub trait GroupQuery: Query {
     type Component: Copy;
     /// Some group queries (i.e. area, line) are re-representations of a singular, but not always.
     /// This returns false if self is not actually singular, rather than an error.
-    fn to_singular(self) -> Option<<Self::Graph as ToQuery>::Query<Self::Component>>;
+    fn to_singular(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Self::Component>>;
 }
 
 pub trait GroupableQuery: Query {
     type Group: Copy;
-    fn to_group(self) -> <Self::Graph as ToQuery>::Query<Self::Group>;
+    fn to_group(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Group>;
 }
 
 /// A transparent wrapper struct containing a key and a context that facilitates a (pure) functional query language for describing the graph.
@@ -133,14 +132,14 @@ impl<K> DerefMut for Qry<'_, K> {
 impl<'a, K> Query for Qry<'a, K>
 where
     K: Copy,
-    &'a Graph: ToQuery<Query<K> = Self>,
+    &'a Graph: UncheckedQueryFactory<Query<K> = Self>,
 {
     type Graph = &'a Graph;
     fn graph(&self) -> Self::Graph {
         self.graph
     }
 
-    fn to<Q>(self, key: Q) -> <Self::Graph as ToQuery>::Query<Q>
+    fn to<Q>(self, key: Q) -> <Self::Graph as UncheckedQueryFactory>::Query<Q>
     where
         Q: Copy,
     {
@@ -168,11 +167,11 @@ where
 
 impl<K> Eq for Qry<'_, K> where K: PartialEq {}
 
-pub trait TryToQuery<K>
+pub trait KeyResolver<K>
 where
     K: Display + Debug,
 {
-    type OutKey: Copy;
+    type Resolved: Copy;
     type Error: Error + 'static;
 
     /// A safe method for creating a Query: unlike direct instantiation this method validates that the key is correct and resolves it into some potentially more primitive/canonical Query.
@@ -183,5 +182,27 @@ where
     /// Examples of how this can be used include:
     /// - e.g. assigning tags/names to node ids (without storing that in the core graph)
     /// - grid snapping, by creating a command/key that resolves to look internally for a nearby line and outputs that instead.
-    fn try_to(&self, key: K) -> Result<Qry<Self::OutKey>, Self::Error>;
+    fn resolve(&self, key: K) -> Result<Self::Resolved, Self::Error>;
+}
+
+pub trait QueryFactory<K> {
+    type Resolved: Copy;
+    type Error: Error + 'static;
+
+    fn try_to(&self, key: K) -> Result<Qry<Self::Resolved>, Self::Error>
+    where
+        K: Copy;
+}
+
+impl <K> QueryFactory<K> for Graph where K: Copy + Display + Debug, Self: KeyResolver<K>
+{
+    type Resolved = <Self as KeyResolver<K>>::Resolved;
+    type Error = <Self as KeyResolver<K>>::Error;
+
+    fn try_to(&self, key: K) -> Result<Qry<Self::Resolved>, Self::Error>
+    where
+        K: Copy
+    {
+        Ok(self.to(self.resolve(key)?))
+    }
 }

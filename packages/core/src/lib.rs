@@ -13,20 +13,25 @@ pub mod query;
 pub mod surface;
 pub mod tile;
 pub mod wrap;
+pub mod util;
 
 pub use area::Area;
 pub use caret::Caret;
 pub use command::{
     add::{surface::AddSurface, tile::AddTile},
     delete::{surface::DeleteSurface, tile::DeleteTile},
-    transform::{Transform, area::AxisShape, surface::SurfaceShape},
+    transform::{Transform, area::AxisShape, surface::SurfaceShape, hint::Hint},
+    connect::{Connect, Disconnect},
+    Response,
+    UncheckedCommandExecutor
 };
 pub use geometry::*;
 pub use graph::Graph;
 pub use line::Line;
-pub use links::Links;
+pub use links::{Neighbours, SentinelLinks, Links};
 pub use node::Node;
 pub use prelude::*;
 pub use surface::Surface;
 pub use tile::Tile;
-pub use query::Auto;
+pub use query::{Qry, Auto};
+pub use util::{coord::{Coord}, manager::TileManager, focus::{Current, Focus, HistoryCursor, FocusNavigator, FocusState}};

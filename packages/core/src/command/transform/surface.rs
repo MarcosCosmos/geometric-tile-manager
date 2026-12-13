@@ -1,13 +1,13 @@
-use crate::command::RawCommandExecutor;
+use crate::command::UncheckedCommandExecutor;
 use crate::command::transform::{InvertedBoundsSnafu, Transform, TransformError};
-use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
+use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Axis;
 use crate::geometry::Sign::{Negative, Positive};
 use crate::graph::Graph;
-use crate::query::{Qry, StandardizableQuery, ToQuery};
-use crate::query::{Query, TryToQuery};
+use crate::query::{Qry, Query, StandardizableQuery, UncheckedQueryFactory};
 use crate::surface::Surface;
-use crate::{AddSurface, AreaBounds, Cardinal, SidedQuery};
+use crate::{AreaBounds, Cardinal, SidedQuery};
+use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
@@ -66,7 +66,7 @@ impl<'a> StandardizableQuery for Qry<'a, Transform<Surface, SurfaceShape>> {
 }
 
 // todo: transforming a surface should also cause a re-ordering of connections, but we only have code for tile connection refresh so far
-impl RawCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
+impl UncheckedCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
     type Outcome = ();
 
     fn execute(&mut self, command: Transform<Surface, SurfaceShape>) -> Self::Outcome {

@@ -1,20 +1,18 @@
 use crate::area::{Area, AreaQuery};
-use crate::command::RawCommandExecutor;
+use crate::command::UncheckedCommandExecutor;
 use crate::command::transform::{Transform, TransformError, TransformQuery, TransformSurroundings};
-use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Cardinal, Sign};
 use crate::graph::Graph;
 use crate::navigation::IterableQuery;
-use crate::query::{Query, TryToQuery};
 use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 
 use crate::line::LineQuery;
-use crate::query::{BoundedQuery, GroupInformation, Qry, SidedQuery, StandardizableQuery, ToQuery};
-use crate::{Axis, AxisBounds, InteriorQuery, LineBounds, Surface, SurfaceShape};
+use crate::query::{BoundedQuery, GroupInformation, Qry, Query, SidedQuery, StandardizableQuery, UncheckedQueryFactory};
+use crate::{Axis, AxisBounds, InteriorQuery, LineBounds};
+use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
-use snafu::ResultExt;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("AxisShape({axis}, {bounds})")]
@@ -47,11 +45,11 @@ where
     }
 }
 
-impl BoundedQuery<AreaBounds> for Qry<'_, Transform<Area, AxisShape>> {
-    fn bounds(&self) -> AreaBounds {
-        self.to(self.target).bounds()
-    }
-}
+// impl BoundedQuery<AreaBounds> for Qry<'_, Transform<Area, AxisShape>> {
+//     fn bounds(&self) -> AreaBounds {
+//         self.to(self.target).bounds()
+//     }
+// }
 
 impl TransformQuery for Qry<'_, Transform<Area, AxisShape>> {
     fn surroundings(&self) -> Option<TransformSurroundings> {
@@ -76,6 +74,14 @@ impl TransformQuery for Qry<'_, Transform<Area, AxisShape>> {
 
         TransformSurroundings::new(maybe_neg, maybe_pos)
     }
+
+    fn initial_bounds(&self) -> AreaBounds {
+        self.to(self.target).bounds()
+    }
+
+    fn axis(&self) -> Axis {
+        self.shape.axis
+    }
 }
 
 impl StandardizableQuery for Qry<'_, Transform<Area, AxisShape>> {
@@ -84,7 +90,7 @@ impl StandardizableQuery for Qry<'_, Transform<Area, AxisShape>> {
     fn to_normalized(mut self) -> Self {
         let mut target = self.to(self.target);
 
-        let initial_bounds = self.bounds()[self.shape.axis];
+        let initial_bounds = self.initial_bounds()[self.shape.axis];
         for sign in Sign::ALL {
             if self.shape.bounds[sign] != initial_bounds[sign] {
                 let direction = Cardinal::new(self.shape.axis, sign);
@@ -110,7 +116,7 @@ impl StandardizableQuery for Qry<'_, Transform<Area, AxisShape>> {
             Err(TransformError::NotConnected)?
         };
 
-        let initial_bounds = self.bounds()[self.shape.axis];
+        let initial_bounds = self.initial_bounds()[self.shape.axis];
 
         for sign in Sign::ALL {
             if self.shape.bounds[sign] != initial_bounds[sign] {
@@ -136,7 +142,7 @@ impl StandardizableQuery for Qry<'_, Transform<Area, AxisShape>> {
     }
 }
 
-impl RawCommandExecutor<Transform<Area, AxisShape>> for Graph {
+impl UncheckedCommandExecutor<Transform<Area, AxisShape>> for Graph {
     type Outcome = ();
 
     fn execute(&mut self, command: Transform<Area, AxisShape>) -> Self::Outcome {

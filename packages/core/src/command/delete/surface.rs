@@ -1,29 +1,44 @@
-use crate::command::RawCommandExecutor;
+use crate::command::UncheckedCommandExecutor;
 use crate::error::{KeyedError, KeyedSnafu};
-use crate::query::{Qry, TryToQuery};
-use crate::{Cardinal, Caret, CaretQuery, Graph, SidedQuery, Surface, ToQuery};
+use crate::query::UncheckedQueryFactory;
+use crate::{Cardinal, Caret, CaretQuery, Graph, SidedQuery, StandardizableQuery, Surface};
+use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
-use std::fmt::Debug;
+use std::fmt::{Debug, Display};
+use uuid::Uuid;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("DeleteSurface({})")]
 pub struct DeleteSurface<T = Surface>(#[serde(bound = "T: Serialize + DeserializeOwned")] pub T);
 
-impl TryToQuery<DeleteSurface> for Graph {
-    type OutKey = DeleteSurface;
-    type Error = KeyedError<DeleteSurface, <Self as TryToQuery<Surface>>::Error>;
+impl <T> KeyResolver<DeleteSurface<T>> for Graph
+ where T: Copy + Display + Debug + 'static,
+       Self: KeyResolver<T, Resolved=Surface>,
+{
+    type Resolved = DeleteSurface;
+    type Error = KeyedError<DeleteSurface<T>, <Self as KeyResolver<T>>::Error>;
 
-    fn try_to(&self, key: DeleteSurface) -> Result<Qry<Self::OutKey>, Self::Error> {
-        Ok(self.to(DeleteSurface(
-            *self.try_to(key.0).with_context(|_| KeyedSnafu { key })?,
-        )))
+    fn resolve(&self, key: DeleteSurface<T>) -> Result<Self::Resolved, Self::Error> {
+        Ok(DeleteSurface(
+            self.resolve(key.0).with_context(|_| KeyedSnafu { key })?,
+        ))
     }
 }
 
-impl RawCommandExecutor<DeleteSurface> for Graph {
+impl KeyResolver<DeleteSurface<Uuid>> for Graph
+{
+    type Resolved = DeleteSurface;
+    type Error = KeyedError<DeleteSurface<Uuid>, <Self as KeyResolver<DeleteSurface>>::Error>;
+
+    fn resolve(&self, key: DeleteSurface<Uuid>) -> Result<Self::Resolved, Self::Error> {
+        self.resolve(DeleteSurface(Surface(key.0))).with_context(|_| KeyedSnafu { key })
+    }
+}
+
+impl UncheckedCommandExecutor<DeleteSurface> for Graph {
     type Outcome = ();
 
     fn execute(&mut self, command: DeleteSurface) -> Self::Outcome {

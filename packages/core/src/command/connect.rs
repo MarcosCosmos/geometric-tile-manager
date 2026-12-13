@@ -1,16 +1,17 @@
 use crate::Sign::{Negative, Positive};
-use crate::command::RawCommandExecutor;
+use crate::command::UncheckedCommandExecutor;
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
 use crate::error::{LookupSnafu, ValidationError, ValidationSnafu};
-use crate::query::{Qry, Query, TryToQuery};
+use crate::query::{Qry, Query, UncheckedQueryFactory};
 use crate::{
     Axis, Cardinal, CaretQuery, Graph, SidedQuery, Sign, StandardizableQuery, Surface,
-    SurfaceShape, ToQuery,
 };
+use crate::query::KeyResolver;
 use geotm_macros::{Shorthand, ValidationError};
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::ops::{Index, IndexMut};
+use uuid::Uuid;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("Connect({negative}, {positive}, {axis})")]
@@ -104,8 +105,7 @@ impl StandardizableQuery for Qry<'_, Connect<Surface>> {
     type Error = KeyedError<Connect<Surface>, ConnectivityError>;
 
     fn to_validated(self) -> Result<Self, Self::Error> {
-        (|| {
-            if !self
+        (if !self
                 .to(self[Negative])
                 .to_side(Cardinal::new(self.axis, Positive))
                 .to_neighbours()
@@ -123,8 +123,7 @@ impl StandardizableQuery for Qry<'_, Connect<Surface>> {
                 AlreadyConnectedWrongOrderSnafu.fail()
             } else {
                 AlreadyConnectedSnafu.fail()
-            }
-        })()
+            })
         .with_context(|_| KeyedSnafu { key: *self })
     }
 }
@@ -133,8 +132,7 @@ impl StandardizableQuery for Qry<'_, Disconnect<Surface>> {
     type Error = KeyedError<Disconnect<Surface>, ConnectivityError>;
 
     fn to_validated(self) -> Result<Self, Self::Error> {
-        (|| {
-            if self
+        (if self
                 .to(self[Negative])
                 .to_side(Cardinal::new(self.axis, Positive))
                 .to_neighbours()
@@ -152,24 +150,23 @@ impl StandardizableQuery for Qry<'_, Disconnect<Surface>> {
                 NotConnectedWrongOrderSnafu.fail()
             } else {
                 NotConnectedSnafu.fail()
-            }
-        })()
+            })
         .with_context(|_| KeyedSnafu { key: *self })
     }
 }
 
-impl TryToQuery<Connect<Surface>> for Graph {
-    type OutKey = Connect<Surface>;
+impl KeyResolver<Connect<Surface>> for Graph {
+    type Resolved = Connect<Surface>;
     type Error = QueryError<
-        KeyedError<Connect<Surface>, <Self as TryToQuery<Surface>>::Error>,
+        KeyedError<Connect<Surface>, <Self as KeyResolver<Surface>>::Error>,
         <Qry<'static, Connect<Surface>> as StandardizableQuery>::Error,
     >;
 
-    fn try_to(&self, key: Connect<Surface>) -> Result<Qry<Self::OutKey>, Self::Error> {
-        (|| {
+    fn resolve(&self, key: Connect<Surface>) -> Result<Self::Resolved, Self::Error> {
+        let qry = (|| {
             Ok(self.to(Connect::new(
-                *self.try_to(key.negative)?,
-                *self.try_to(key.positive)?,
+                self.resolve(key.negative)?,
+                self.resolve(key.positive)?,
                 key.axis,
             )))
         })()
@@ -177,22 +174,32 @@ impl TryToQuery<Connect<Surface>> for Graph {
         .context(LookupSnafu)?
         .to_normalized()
         .to_validated()
-        .context(ValidationSnafu)
+        .context(ValidationSnafu)?;
+        Ok(*qry)
     }
 }
 
-impl TryToQuery<Disconnect<Surface>> for Graph {
-    type OutKey = Disconnect<Surface>;
+impl KeyResolver<Connect<Uuid>> for Graph {
+    type Resolved = Connect<Surface>;
+    type Error = <Self as KeyResolver<Connect<Surface>>>::Error;
+
+    fn resolve(&self, key: Connect<Uuid>) -> Result<Self::Resolved, Self::Error> {
+        self.resolve(Connect::new(Surface(key.negative), Surface(key.positive), key.axis))
+    }
+}
+
+impl KeyResolver<Disconnect<Surface>> for Graph {
+    type Resolved = Disconnect<Surface>;
     type Error = QueryError<
-        KeyedError<Disconnect<Surface>, <Self as TryToQuery<Surface>>::Error>,
+        KeyedError<Disconnect<Surface>, <Self as KeyResolver<Surface>>::Error>,
         <Qry<'static, Disconnect<Surface>> as StandardizableQuery>::Error,
     >;
 
-    fn try_to(&self, key: Disconnect<Surface>) -> Result<Qry<Self::OutKey>, Self::Error> {
-        (|| {
+    fn resolve(&self, key: Disconnect<Surface>) -> Result<Self::Resolved, Self::Error> {
+        let qry = (|| {
             Ok(self.to(Disconnect::new(
-                *self.try_to(key.negative)?,
-                *self.try_to(key.positive)?,
+                self.resolve(key.negative)?,
+                self.resolve(key.positive)?,
                 key.axis,
             )))
         })()
@@ -200,11 +207,22 @@ impl TryToQuery<Disconnect<Surface>> for Graph {
         .context(LookupSnafu)?
         .to_normalized()
         .to_validated()
-        .context(ValidationSnafu)
+        .context(ValidationSnafu)?;
+        Ok(*qry)
     }
 }
 
-impl RawCommandExecutor<Connect<Surface>> for Graph {
+impl KeyResolver<Disconnect<Uuid>> for Graph {
+    type Resolved = Disconnect<Surface>;
+    type Error = <Self as KeyResolver<Disconnect<Surface>>>::Error;
+
+    fn resolve(&self, key: Disconnect<Uuid>) -> Result<Self::Resolved, Self::Error> {
+        self.resolve(Disconnect::new(Surface(key.negative), Surface(key.positive), key.axis))
+    }
+}
+
+
+impl UncheckedCommandExecutor<Connect<Surface>> for Graph {
     type Outcome = ();
 
     fn execute(&mut self, command: Connect<Surface>) -> Self::Outcome {
@@ -219,7 +237,7 @@ impl RawCommandExecutor<Connect<Surface>> for Graph {
     }
 }
 
-impl RawCommandExecutor<Disconnect<Surface>> for Graph {
+impl UncheckedCommandExecutor<Disconnect<Surface>> for Graph {
     type Outcome = ();
 
     fn execute(&mut self, command: Disconnect<Surface>) -> Self::Outcome {

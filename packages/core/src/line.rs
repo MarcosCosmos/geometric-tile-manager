@@ -6,9 +6,9 @@ use crate::error::{
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::graph::Graph;
 use crate::navigation::{IterableQuery, NavIter, Navigation, RangeIter};
-use crate::query::TryToQuery;
-use crate::query::{BoundedQuery, GroupInformation, GroupQuery, Qry, StandardizableQuery, ToQuery};
-use crate::query::{Query, SidedQuery};
+use crate::query::SidedQuery;
+use crate::query::{BoundedQuery, GroupInformation, GroupQuery, Qry, Query, StandardizableQuery, UncheckedQueryFactory};
+use crate::query::KeyResolver;
 
 use crate::LinksQuery;
 use crate::surface::{InteriorQuery, Surface};
@@ -19,7 +19,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu, ensure};
 use std::cmp::Ordering;
-use std::fmt::Debug;
+use std::fmt::{Debug, Display};
 use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
 
@@ -33,6 +33,12 @@ pub struct Line<K = Tile> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub positive: K,
     pub side: Cardinal,
+}
+
+impl From<Line<Uuid>> for Line {
+    fn from(value: Line<Uuid>) -> Self {
+        Line::new(Tile(value[Negative]), Tile(value[Positive]), value.side)
+    }
 }
 
 impl<K> Line<K> {
@@ -65,17 +71,8 @@ impl<N> IndexMut<Sign> for Line<N> {
     }
 }
 
-impl<K> From<Caret<K>> for Line<K>
-where
-    K: Copy,
-{
-    fn from(value: Caret<K>) -> Self {
-        Self::new(value.node, value.node, value.side)
-    }
-}
-
 pub trait LineQuery: Query + Sized + IterableQuery {
-    fn to_end(self, sign: Sign) -> <Self::Graph as ToQuery>::Query<Caret<Tile>>;
+    fn to_end(self, sign: Sign) -> <Self::Graph as UncheckedQueryFactory>::Query<Caret<Tile>>;
 
     /// Opposable as in is facing towards an opposing line.
     /// That is, a line with the same axis-bounds, on the inverse side of the opposing tile(s).
@@ -84,13 +81,13 @@ pub trait LineQuery: Query + Sized + IterableQuery {
     fn to_opposing(self) -> Option<Self>;
 
     /// a special case of to opposing that obtains the sentinel side of the containing surface is this line is touching it.
-    fn to_sentinel(self) -> Option<<Self::Graph as ToQuery>::Query<Caret<Surface>>>;
+    fn to_sentinel(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Caret<Surface>>>;
 
     /// This method finds the line that includes at least one of the existing ends but where both ends have the same `bounds().side_location`, if any exists.
     /// It will use given sign to choose which direction to scan towards.
     fn to_straightened(self, direction: Sign) -> Option<Self>;
 
-    fn to_area<F>(self, f: F) -> Option<<Self::Graph as ToQuery>::Query<Area>>
+    fn to_area<F>(self, f: F) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Area>>
     where
         F: FnOnce(NavIter<Self>) -> Option<Self>;
 }
@@ -127,7 +124,7 @@ impl GroupInformation for Qry<'_, Line> {
 impl GroupQuery for Qry<'_, Line> {
     type Component = Tile;
 
-    fn to_singular(self) -> Option<<Self::Graph as ToQuery>::Query<Self::Component>> {
+    fn to_singular(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Self::Component>> {
         let mut deduped = Sign::ALL.into_iter().map(|dir| self[dir]).dedup();
         if let Some(first) = deduped.next()
             && deduped.next().is_none()
@@ -140,7 +137,7 @@ impl GroupQuery for Qry<'_, Line> {
 }
 
 impl InteriorQuery for Qry<'_, Line> {
-    fn to_surface(self) -> <Self::Graph as ToQuery>::Query<Surface> {
+    fn to_surface(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Surface> {
         self.to_end(Negative).to_surface()
     }
 }
@@ -190,7 +187,7 @@ impl StandardizableQuery for Qry<'_, Line> {
 }
 
 impl LineQuery for Qry<'_, Line> {
-    fn to_end(self, sign: Sign) -> <Self::Graph as ToQuery>::Query<Caret<Tile>> {
+    fn to_end(self, sign: Sign) -> <Self::Graph as UncheckedQueryFactory>::Query<Caret<Tile>> {
         self.to(Caret::new(self[sign], self.side))
     }
 
@@ -236,7 +233,7 @@ impl LineQuery for Qry<'_, Line> {
         )
     }
 
-    fn to_sentinel(self) -> Option<<Self::Graph as ToQuery>::Query<Caret<Surface>>> {
+    fn to_sentinel(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Caret<Surface>>> {
         let surface = self.to_end(Negative).to_node();
         let sentinel = surface.to_side(self.side);
         if sentinel.to_neighbours().is_empty() {
@@ -276,11 +273,11 @@ impl LineQuery for Qry<'_, Line> {
         }
     }
 
-    fn to_area<F>(self, f: F) -> Option<<Self::Graph as ToQuery>::Query<Area>>
+    fn to_area<F>(self, f: F) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Area>>
     where
         F: FnOnce(
-            NavIter<<Self::Graph as ToQuery>::Query<Line>>,
-        ) -> Option<<Self::Graph as ToQuery>::Query<Line>>,
+            NavIter<<Self::Graph as UncheckedQueryFactory>::Query<Line>>,
+        ) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Line>>,
     {
         let opp = f(self.to_siblings(!self.side.sign))?;
         let result: Qry<Area> = self.to(Area::default());
@@ -384,23 +381,23 @@ impl<'a> IntoIterator for Qry<'a, Line> {
     }
 }
 
-impl TryToQuery<Line> for Graph {
-    type OutKey = Line<<Self as TryToQuery<Tile>>::OutKey>;
+impl KeyResolver<Line> for Graph {
+    type Resolved = Line;
 
     type Error = KeyedError<
         Line,
         QueryError<
-            <Self as TryToQuery<Tile>>::Error,
+            <Self as KeyResolver<Tile>>::Error,
             <Qry<'static, Line> as StandardizableQuery>::Error,
         >,
     >;
 
-    fn try_to(&self, key: Line) -> Result<Qry<Self::OutKey>, Self::Error> {
-        (|| {
+    fn resolve(&self, key: Line) -> Result<Self::Resolved, Self::Error> {
+        let qry = (|| {
             (|| {
                 Ok(self.to(Line::new(
-                    *self.try_to(key[Negative])?,
-                    *self.try_to(key[Positive])?,
+                    self.resolve(key[Negative])?,
+                    self.resolve(key[Positive])?,
                     key.side,
                 )))
             })()
@@ -409,6 +406,18 @@ impl TryToQuery<Line> for Graph {
             .to_validated()
             .context(ValidationSnafu)
         })()
-        .with_context(|_| KeyedSnafu { key })
+        .with_context(|_| KeyedSnafu { key })?;
+        Ok(*qry)
+    }
+}
+
+impl KeyResolver<Line<Uuid>> for Graph {
+    type Resolved = <Self as KeyResolver<Line>>::Resolved;
+
+    type Error = <Self as KeyResolver<Line>>::Error;
+
+    fn resolve(&self, key: Line<Uuid>) -> Result<Self::Resolved, Self::Error> {
+        let key: Line = key.into();
+        self.resolve(key)
     }
 }

@@ -8,11 +8,11 @@ use crate::graph::Graph;
 use crate::line::Line;
 use crate::node::{Node, NodeKey, NodeNotFound};
 use crate::prelude::GroupableQuery;
-use crate::query::TryToQuery;
-use crate::query::{Qry, Query, StandardizableQuery, ToQuery};
+use crate::query::{Qry, Query, StandardizableQuery, UncheckedQueryFactory};
 use crate::surface::{InteriorQuery, Surface};
 use crate::wrap::ToEnumQuery;
 use crate::{BoundedQuery, CaretQuery};
+use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -55,7 +55,7 @@ impl From<Caret<Tile>> for Caret<Node> {
 impl ToEnumQuery for Qry<'_, Surface> {
     type Enum = Node;
 
-    fn wrap(self) -> <Self::Graph as ToQuery>::Query<Node> {
+    fn wrap(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Node> {
         self.to((*self).into())
     }
 }
@@ -63,33 +63,33 @@ impl ToEnumQuery for Qry<'_, Surface> {
 impl ToEnumQuery for Qry<'_, Caret<Tile>> {
     type Enum = Caret<Node>;
 
-    fn wrap(self) -> <Self::Graph as ToQuery>::Query<Caret<Node>> {
+    fn wrap(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Caret<Node>> {
         self.to(Caret::new(self.node.into(), self.side))
     }
 }
 
 impl InteriorQuery for Qry<'_, Tile> {
-    fn to_surface(self) -> <Self::Graph as ToQuery>::Query<Surface> {
+    fn to_surface(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Surface> {
         self.to(Surface(self.0)).to_normalized()
     }
 }
 
 impl InteriorQuery for Qry<'_, Caret<Tile>> {
-    fn to_surface(self) -> <Self::Graph as ToQuery>::Query<Surface> {
+    fn to_surface(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Surface> {
         self.to_node().to_surface()
     }
 }
 
 impl GroupableQuery for Qry<'_, Tile> {
     type Group = Area;
-    fn to_group(self) -> <Self::Graph as ToQuery>::Query<<Self as GroupableQuery>::Group> {
+    fn to_group(self) -> <Self::Graph as UncheckedQueryFactory>::Query<<Self as GroupableQuery>::Group> {
         self.to(Area::new(*self, *self, *self, *self))
     }
 }
 
 impl GroupableQuery for Qry<'_, Caret<Tile>> {
     type Group = Line;
-    fn to_group(self) -> <Self::Graph as ToQuery>::Query<Self::Group> {
+    fn to_group(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Group> {
         self.to(Line::new(self.node, self.node, self.side))
     }
 }
@@ -118,20 +118,20 @@ impl Ord for Qry<'_, Caret<Tile>> {
     }
 }
 
-impl TryToQuery<Tile> for Graph {
-    type OutKey = Tile;
+impl KeyResolver<Tile> for Graph {
+    type Resolved = Tile;
     type Error = QueryError<
         KeyedError<Tile, NodeNotFound>,
         <Qry<'static, Tile> as StandardizableQuery>::Error,
     >;
 
-    fn try_to(&self, key: Tile) -> Result<Qry<Self::OutKey>, Self::Error> {
+    fn resolve(&self, key: Tile) -> Result<Self::Resolved, Self::Error> {
         if !self.bounds.contains_key(key.as_ref()) {
             Err(NodeNotFound)
                 .with_context(|_| KeyedSnafu { key: key })
                 .context(LookupSnafu)
         } else {
-            Ok(self.to(key).to_validated().context(ValidationSnafu)?)
+            Ok(*self.to(key).to_validated().context(ValidationSnafu)?)
         }
     }
 }

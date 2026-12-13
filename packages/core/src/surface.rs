@@ -9,10 +9,10 @@ use crate::graph::Graph;
 use crate::line::Line;
 use crate::links::SentinelLinks;
 use crate::node::{Node, NodeKey, NodeNotFound};
-use crate::query::{Qry, SidedQuery, StandardizableQuery, ToQuery};
-use crate::query::{Query, TryToQuery};
+use crate::query::{Qry, Query, SidedQuery, StandardizableQuery, UncheckedQueryFactory};
 use crate::tile::Tile;
 use crate::{BoundedQuery, ToEnumQuery};
+use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 use itertools::Itertools;
 use serde::de::DeserializeOwned;
@@ -56,7 +56,7 @@ impl From<Caret<Surface>> for Caret<Node> {
 impl ToEnumQuery for Qry<'_, Tile> {
     type Enum = Node;
 
-    fn wrap(self) -> <Self::Graph as ToQuery>::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Enum> {
         self.to((*self).into())
     }
 }
@@ -64,7 +64,7 @@ impl ToEnumQuery for Qry<'_, Tile> {
 impl ToEnumQuery for Qry<'_, Caret<Surface>> {
     type Enum = Caret<Node>;
 
-    fn wrap(self) -> <Self::Graph as ToQuery>::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Enum> {
         self.to(Caret::new(self.node.into(), self.side))
     }
 }
@@ -72,22 +72,22 @@ impl ToEnumQuery for Qry<'_, Caret<Surface>> {
 pub trait SentinelQuery: Query {
     /// If and only if this is a non-empty surface return the area,
     /// made up of tile corners, that encloses all of the interior tiles
-    fn to_interior(self) -> Option<<Self::Graph as ToQuery>::Query<Line>>;
-    fn to_sentinel_links(self) -> <Self::Graph as ToQuery>::Query<SentinelLinks>;
+    fn to_interior(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Line>>;
+    fn to_sentinel_links(self) -> <Self::Graph as UncheckedQueryFactory>::Query<SentinelLinks>;
 }
 
 pub trait SurfaceQuery: Query {
     /// If and only if this is a non-empty surface return the area,
     /// made up of tile corners, that encloses all of the interior tiles
-    fn to_interior(self) -> Option<<Self::Graph as ToQuery>::Query<Area>>;
+    fn to_interior(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Area>>;
 }
 
 pub trait InteriorQuery: Query {
-    fn to_surface(self) -> <Self::Graph as ToQuery>::Query<Surface>;
+    fn to_surface(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Surface>;
 }
 
 impl SentinelQuery for Qry<'_, Caret<Surface>> {
-    fn to_interior(self) -> Option<<Self::Graph as ToQuery>::Query<Line>> {
+    fn to_interior(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Line>> {
         let mut tiles = self.to_sentinel_links().into_iter();
         let neg = tiles.next().map(|c| c.node)?;
         Some(self.to(Line::new(
@@ -97,13 +97,13 @@ impl SentinelQuery for Qry<'_, Caret<Surface>> {
         )))
     }
 
-    fn to_sentinel_links(self) -> <Self::Graph as ToQuery>::Query<SentinelLinks> {
+    fn to_sentinel_links(self) -> <Self::Graph as UncheckedQueryFactory>::Query<SentinelLinks> {
         self.to(SentinelLinks(*self))
     }
 }
 
 impl SurfaceQuery for Qry<'_, Surface> {
-    fn to_interior(self) -> Option<<Self::Graph as ToQuery>::Query<Area>> {
+    fn to_interior(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Area>> {
         println!(
             "west: {:#?}",
             self.to_side(WEST)
@@ -167,19 +167,19 @@ impl Ord for Qry<'_, Caret<Surface>> {
     }
 }
 
-impl TryToQuery<Surface> for Graph {
-    type OutKey = Surface;
+impl KeyResolver<Surface> for Graph {
+    type Resolved = Surface;
     type Error = KeyedError<
         Surface,
         QueryError<NodeNotFound, <Qry<'static, Surface> as StandardizableQuery>::Error>,
     >;
 
-    fn try_to(&self, key: Surface) -> Result<Qry<Self::OutKey>, Self::Error> {
+    fn resolve(&self, key: Surface) -> Result<Self::Resolved, Self::Error> {
         (|| {
             if !self.bounds.contains_key(key.as_ref()) {
                 Err(NodeNotFound).context(LookupSnafu)
             } else {
-                Ok(self
+                Ok(*self
                     .to(key)
                     .to_normalized()
                     .to_validated()
