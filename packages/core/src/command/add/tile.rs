@@ -8,9 +8,7 @@ use crate::command::transform::{
 use crate::command::transform::{TransformError, UnnecessarySentinelSnafu};
 use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
 use crate::geometry::Sign::{Negative, Positive};
-use crate::geometry::{
-    AreaBounds, AxisBounds, Cardinal, EAST, NORTH, SOUTH, Sign, WEST,
-};
+use crate::geometry::{AreaBounds, AxisBounds, Cardinal, EAST, NORTH, SOUTH, Sign, WEST};
 use crate::graph::Graph;
 use crate::navigation::IterableQuery;
 use crate::query::{Auto, Query, QueryFactory, UncheckedQueryFactory};
@@ -22,11 +20,14 @@ use crate::command::transform::area::AxisShape;
 use crate::command::transform::hint::Hint;
 use crate::line::{Line, LineQuery};
 use crate::query::BoundedQuery;
+use crate::query::KeyResolver;
 use crate::query::{GroupInformation, Qry, StandardizableQuery};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{Axis, CaretQuery, GroupableQuery, InteriorQuery, Node, SentinelQuery, SidedQuery, ToVariantsQuery};
-use crate::query::KeyResolver;
+use crate::{
+    Axis, CaretQuery, GroupableQuery, InteriorQuery, Node, SentinelQuery, SidedQuery,
+    ToVariantsQuery,
+};
 use geotm_macros::Shorthand;
 use snafu::ResultExt;
 
@@ -35,8 +36,8 @@ use snafu::ResultExt;
 /// It always results in space being subtracted from each of the selection's areas.
 /// It has the loosest requirements: only that there is some non-zero area in the row/column around the line.
 /// Unlike other selections, it will never expand the selection line.
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("AddTile({target}, {shape})")]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("AddTile({target:?}, {shape:?})")]
 pub struct AddTile<K, S> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub target: K,
@@ -47,11 +48,12 @@ pub struct AddTile<K, S> {
 
 impl<K, S> AddTile<K, S> {
     pub fn new(destination: K, shape: S) -> Self {
-        Self { target: destination, shape }
+        Self {
+            target: destination,
+            shape,
+        }
     }
 }
-
-
 
 impl<S> TransformQuery for Qry<'_, AddTile<Line, S>>
 where
@@ -172,7 +174,7 @@ where
     K: Copy + Display + Debug + 'static,
     S: Copy + Display + Debug + 'static,
     Self: KeyResolver<Q, Resolved = K>,
-    Self: ShapeResolver<AddTile<K, U>, Resolved=AddTile<K, S>>,
+    Self: ShapeResolver<AddTile<K, U>, Resolved = AddTile<K, S>>,
 {
     type Resolved = AddTile<K, S>;
 
@@ -206,10 +208,7 @@ impl ShapeResolver<AddTile<Surface, Auto>> for Graph {
 
     type Error = <Qry<'static, AddTile<Surface, Auto>> as StandardizableQuery>::Error;
 
-    fn resolve_shape(
-        &self,
-        key: AddTile<Surface, Auto>,
-    ) -> Result<Self::Resolved, Self::Error> {
+    fn resolve_shape(&self, key: AddTile<Surface, Auto>) -> Result<Self::Resolved, Self::Error> {
         Ok(*self.to(key).to_normalized().to_validated()?)
     }
 }
@@ -224,10 +223,7 @@ where
     type Error = <Self as ShapeResolver<AddTile<Line, S>>>::Error;
 
     fn resolve_shape(&self, key: AddTile<Caret<Tile>, S>) -> Result<Self::Resolved, Self::Error> {
-        self.resolve_shape(AddTile::new(
-            *self.to(key.target).to_group(),
-            key.shape,
-        ))
+        self.resolve_shape(AddTile::new(*self.to(key.target).to_group(), key.shape))
     }
 }
 
@@ -240,11 +236,11 @@ where
 
     type Error = <Self as ShapeResolver<AddTile<Surface, S>>>::Error;
 
-    fn resolve_shape(&self, key: AddTile<Caret<Surface>, S>) -> Result<Self::Resolved, Self::Error> {
-        self.resolve_shape(AddTile::new(
-            key.target.node,
-            key.shape,
-        ))
+    fn resolve_shape(
+        &self,
+        key: AddTile<Caret<Surface>, S>,
+    ) -> Result<Self::Resolved, Self::Error> {
+        self.resolve_shape(AddTile::new(key.target.node, key.shape))
     }
 }
 
@@ -263,8 +259,7 @@ where
     >;
 
     fn resolve(&self, key: AddTile<Caret<Node>, S>) -> Result<Self::Resolved, Self::Error> {
-        let result: Result<Self::Resolved, Self::Error> = match self.to(key.target).variants()
-        {
+        let result: Result<Self::Resolved, Self::Error> = match self.to(key.target).variants() {
             Node::Tile(tile) => self
                 .resolve_shape(AddTile::new(*tile, key.shape))
                 .map(Self::Resolved::Tile)
@@ -288,9 +283,7 @@ impl ShapeResolver<AddTile<Line, Hint<AxisBounds>>> for Graph {
         key: AddTile<Line, Hint<AxisBounds>>,
     ) -> Result<Self::Resolved, Self::Error> {
         match key.shape {
-            Hint::Maybe(shape) => {
-                self.resolve_shape(AddTile::new(key.target, shape))
-            },
+            Hint::Maybe(shape) => self.resolve_shape(AddTile::new(key.target, shape)),
             Hint::Auto => self.resolve_shape(AddTile::new(key.target, Auto)),
         }
     }
@@ -414,10 +407,7 @@ impl UncheckedCommandExecutor<AddTile<Surface, Auto>> for Graph {
 
         for dir in [NORTH, SOUTH, EAST, WEST] {
             self.add_connection(
-                *self
-                    .to(command.target)
-                    .to_side(dir)
-                    .to_sentinel_links(),
+                *self.to(command.target).to_side(dir).to_sentinel_links(),
                 Caret::new(Tile(id), dir),
             );
         }

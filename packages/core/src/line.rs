@@ -1,19 +1,20 @@
 use crate::area::{Area, AreaQuery};
 use crate::caret::{Caret, CaretQuery};
-use crate::error::{
-    KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationError, ValidationSnafu,
-};
+use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::graph::Graph;
 use crate::navigation::{IterableQuery, NavIter, Navigation, RangeIter};
-use crate::query::SidedQuery;
-use crate::query::{BoundedQuery, GroupInformation, GroupQuery, Qry, Query, StandardizableQuery, UncheckedQueryFactory};
 use crate::query::KeyResolver;
+use crate::query::SidedQuery;
+use crate::query::{
+    BoundedQuery, GroupInformation, GroupQuery, Qry, Query, StandardizableQuery,
+    UncheckedQueryFactory,
+};
 
 use crate::LinksQuery;
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Shorthand, ValidationError};
+use geotm_macros::Shorthand;
 use itertools::Itertools;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -25,8 +26,8 @@ use uuid::Uuid;
 
 // As in, a line between two parallel Carets.
 // This line may or may not be fully "connected" (without cutting through the interior of any tiles)
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("[{negative}..{positive}].{side}")]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("[{negative:?}..{positive:?}].{side}")]
 pub struct Line<K = Tile> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub negative: K,
@@ -72,7 +73,7 @@ impl<N> IndexMut<Sign> for Line<N> {
 }
 
 pub trait LineQuery: Query + Sized + IterableQuery {
-    fn to_end(self, sign: Sign) -> <Self::Graph as UncheckedQueryFactory>::Query<Caret<Tile>>;
+    fn to_end(self, sign: Sign) -> <Self::Context as UncheckedQueryFactory>::Query<Caret<Tile>>;
 
     /// Opposable as in is facing towards an opposing line.
     /// That is, a line with the same axis-bounds, on the inverse side of the opposing tile(s).
@@ -81,13 +82,14 @@ pub trait LineQuery: Query + Sized + IterableQuery {
     fn to_opposing(self) -> Option<Self>;
 
     /// a special case of to opposing that obtains the sentinel side of the containing surface is this line is touching it.
-    fn to_sentinel(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Caret<Surface>>>;
+    fn to_sentinel(self)
+    -> Option<<Self::Context as UncheckedQueryFactory>::Query<Caret<Surface>>>;
 
     /// This method finds the line that includes at least one of the existing ends but where both ends have the same `bounds().side_location`, if any exists.
     /// It will use given sign to choose which direction to scan towards.
     fn to_straightened(self, direction: Sign) -> Option<Self>;
 
-    fn to_area<F>(self, f: F) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Area>>
+    fn to_area<F>(self, f: F) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Area>>
     where
         F: FnOnce(NavIter<Self>) -> Option<Self>;
 }
@@ -124,7 +126,9 @@ impl GroupInformation for Qry<'_, Line> {
 impl GroupQuery for Qry<'_, Line> {
     type Component = Tile;
 
-    fn to_singular(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Self::Component>> {
+    fn to_singular(
+        self,
+    ) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Self::Component>> {
         let mut deduped = Sign::ALL.into_iter().map(|dir| self[dir]).dedup();
         if let Some(first) = deduped.next()
             && deduped.next().is_none()
@@ -137,13 +141,13 @@ impl GroupQuery for Qry<'_, Line> {
 }
 
 impl InteriorQuery for Qry<'_, Line> {
-    fn to_surface(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Surface> {
+    fn to_surface(self) -> <Self::Context as UncheckedQueryFactory>::Query<Surface> {
         self.to_end(Negative).to_surface()
     }
 }
 
 // todo later: implement nested key swapping reverse engineer the input that corresponded to each error.
-#[derive(Debug, Snafu, ValidationError)]
+#[derive(Debug, Snafu)]
 pub enum LineError {
     /// A Line cannot span multiple surfaces
     MultipleSurfaces,
@@ -187,7 +191,7 @@ impl StandardizableQuery for Qry<'_, Line> {
 }
 
 impl LineQuery for Qry<'_, Line> {
-    fn to_end(self, sign: Sign) -> <Self::Graph as UncheckedQueryFactory>::Query<Caret<Tile>> {
+    fn to_end(self, sign: Sign) -> <Self::Context as UncheckedQueryFactory>::Query<Caret<Tile>> {
         self.to(Caret::new(self[sign], self.side))
     }
 
@@ -233,7 +237,9 @@ impl LineQuery for Qry<'_, Line> {
         )
     }
 
-    fn to_sentinel(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Caret<Surface>>> {
+    fn to_sentinel(
+        self,
+    ) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Caret<Surface>>> {
         let surface = self.to_end(Negative).to_node();
         let sentinel = surface.to_side(self.side);
         if sentinel.to_neighbours().is_empty() {
@@ -273,11 +279,11 @@ impl LineQuery for Qry<'_, Line> {
         }
     }
 
-    fn to_area<F>(self, f: F) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Area>>
+    fn to_area<F>(self, f: F) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Area>>
     where
         F: FnOnce(
-            NavIter<<Self::Graph as UncheckedQueryFactory>::Query<Line>>,
-        ) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Line>>,
+            NavIter<<Self::Context as UncheckedQueryFactory>::Query<Line>>,
+        ) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Line>>,
     {
         let opp = f(self.to_siblings(!self.side.sign))?;
         let result: Qry<Area> = self.to(Area::default());

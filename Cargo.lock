@@ -1242,6 +1242,7 @@ dependencies = [
  "eframe",
  "egui",
  "geotm-core",
+ "log",
  "serde",
 ]
 

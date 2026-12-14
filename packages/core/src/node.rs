@@ -6,12 +6,12 @@ use crate::error::{
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
+use crate::query::KeyResolver;
 use crate::query::{BoundedQuery, Qry, Query, SidedQuery, UncheckedQueryFactory};
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
 use crate::wrap::ToEnumQuery;
 use crate::{CaretQuery, ToVariantsQuery};
-use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
@@ -23,14 +23,18 @@ use uuid::Uuid;
 
 pub trait NodeKey: Copy + AsRef<Uuid> + Into<Uuid> + Eq + Display + Debug + 'static {}
 
-#[derive(Copy, Clone, Eq, Debug, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
-#[fmt("{}")]
+#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
+#[fmt("{:?}")]
 pub enum Node<T = Tile, S = Surface> {
     Tile(T),
     Surface(S),
 }
 
-impl <T, S> Error for Node<T, S> where T: Error, S: Error {
+impl<T, S> Error for Node<T, S>
+where
+    T: Error,
+    S: Error,
+{
 }
 
 impl NodeKey for Node {}
@@ -116,13 +120,16 @@ where
 {
     type Side = Caret<N>;
 
-    fn to_side(self, side: Cardinal) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Side> {
+    fn to_side(
+        self,
+        side: Cardinal,
+    ) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Side> {
         self.to(Caret::new(*self, side))
     }
 }
 
 impl InteriorQuery for Qry<'_, Node> {
-    fn to_surface(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Surface> {
+    fn to_surface(self) -> <Self::Context as UncheckedQueryFactory>::Query<Surface> {
         match *self {
             Node::Tile(tile) => self.to(tile).to_surface(),
             Node::Surface(surface) => self.to(surface),
@@ -131,7 +138,7 @@ impl InteriorQuery for Qry<'_, Node> {
 }
 
 impl InteriorQuery for Qry<'_, Caret<Node>> {
-    fn to_surface(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Surface> {
+    fn to_surface(self) -> <Self::Context as UncheckedQueryFactory>::Query<Surface> {
         self.to_node().to_surface()
     }
 }
@@ -141,7 +148,10 @@ where
     T: Copy,
     U: Copy,
 {
-    type Variants = Node<<Self::Graph as UncheckedQueryFactory>::Query<T>, <Self::Graph as UncheckedQueryFactory>::Query<U>>;
+    type Variants = Node<
+        <Self::Context as UncheckedQueryFactory>::Query<T>,
+        <Self::Context as UncheckedQueryFactory>::Query<U>,
+    >;
 
     fn variants(self) -> Self::Variants {
         match *self {
@@ -153,8 +163,8 @@ where
 
 impl ToVariantsQuery for Qry<'_, Caret<Node>> {
     type Variants = Node<
-        <Self::Graph as UncheckedQueryFactory>::Query<Caret<Tile>>,
-        <Self::Graph as UncheckedQueryFactory>::Query<Caret<Surface>>,
+        <Self::Context as UncheckedQueryFactory>::Query<Caret<Tile>>,
+        <Self::Context as UncheckedQueryFactory>::Query<Caret<Surface>>,
     >;
 
     fn variants(self) -> Self::Variants {
@@ -173,7 +183,7 @@ pub struct NodeNotFound;
 
 impl ToEnumQuery for Qry<'_, Uuid> {
     type Enum = Node;
-    fn wrap(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Enum> {
         match self.variants() {
             Node::Tile(tile) => self.to((*tile).into()),
             Node::Surface(surface) => self.to((*surface).into()),
@@ -182,8 +192,10 @@ impl ToEnumQuery for Qry<'_, Uuid> {
 }
 
 impl ToVariantsQuery for Qry<'_, Uuid> {
-    type Variants =
-        Node<<Self::Graph as UncheckedQueryFactory>::Query<Tile>, <Self::Graph as UncheckedQueryFactory>::Query<Surface>>;
+    type Variants = Node<
+        <Self::Context as UncheckedQueryFactory>::Query<Tile>,
+        <Self::Context as UncheckedQueryFactory>::Query<Surface>,
+    >;
     fn variants(self) -> Self::Variants {
         if self.graph.containing_surfaces.contains_key(self.deref()) {
             Node::Tile(self.to(Tile(*self)))

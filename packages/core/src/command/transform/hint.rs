@@ -1,6 +1,6 @@
+use crate::query::KeyResolver;
 use crate::query::QueryFactory;
 use crate::{Auto, StandardizableQuery};
-use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -9,11 +9,11 @@ use std::fmt::{Debug, Display};
 /// Mostly a clone of Option that we can implement display for,
 /// but it also maps semantically to [`crate::Auto`] which similarly shadows `()`.
 /// From/Into auto are provided for convenience.
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[serde(from = "Option<T>")]
 #[serde(into = "Option<T>")]
 pub enum Hint<T> {
-    #[fmt("?{}")]
+    #[fmt("?{:?}")]
     Maybe(#[serde(bound = "T: Clone + Serialize + DeserializeOwned")] T),
     #[fmt("*")]
     Auto,

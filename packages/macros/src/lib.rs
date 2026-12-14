@@ -21,7 +21,7 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
         .type_params()
         .map(|param| {
             let ident = &param.ident;
-            quote! {#ident: std::fmt::Display,}
+            quote! {#ident: std::fmt::Debug, }
         })
         .collect::<Vec<_>>();
     fn skip_phantom(fields: &Punctuated<Field, Comma>) -> impl Iterator<Item = &Field> {
@@ -123,18 +123,10 @@ pub fn encode_derive(input: TokenStream) -> TokenStream {
                 #body
             }
         }
-    }
-    .into()
-}
-
-#[proc_macro_derive(ValidationError)]
-pub fn validation_error_derive(input: TokenStream) -> TokenStream {
-    let input = parse_macro_input!(input as DeriveInput);
-    let name = input.ident;
-    let (impl_generics, ty_generics, where_clause) = input.generics.split_for_impl();
-    quote! {
-        #[automatically_derived]
-        impl #impl_generics ValidationError for #name #ty_generics #where_clause {
+        impl #impl_generics std::fmt::Debug for #name #ty_generics where #(#new_where)* #old_where {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                std::fmt::Display::fmt(self, f)
+            }
         }
     }
     .into()

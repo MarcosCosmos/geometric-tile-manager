@@ -1,35 +1,33 @@
 use crate::Sign::{Negative, Positive};
-use crate::command::UncheckedCommandExecutor;
+use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::error::{KeyedError, KeyedSnafu, QueryError};
-use crate::error::{LookupSnafu, ValidationError, ValidationSnafu};
-use crate::query::{Qry, Query, UncheckedQueryFactory};
-use crate::{
-    Axis, Cardinal, CaretQuery, Graph, SidedQuery, Sign, StandardizableQuery, Surface,
-};
+use crate::error::{LookupSnafu, ValidationSnafu};
 use crate::query::KeyResolver;
-use geotm_macros::{Shorthand, ValidationError};
+use crate::query::{Qry, Query, UncheckedQueryFactory};
+use crate::{Axis, Cardinal, CaretQuery, Graph, SidedQuery, Sign, StandardizableQuery, Surface};
+use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::ops::{Index, IndexMut};
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("Connect({negative}, {positive}, {axis})")]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("Connect({negative:?}, {positive:?}, {axis:?})")]
 pub struct Connect<T = Surface> {
     pub negative: T,
     pub positive: T,
     pub axis: Axis,
 }
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("Disconnect({negative}, {positive}, {axis})")]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("Disconnect({negative:?}, {positive:?}, {axis:?})")]
 pub struct Disconnect<T = Surface> {
     pub negative: T,
     pub positive: T,
     pub axis: Axis,
 }
 
-#[derive(Debug, Snafu, ValidationError)]
+#[derive(Debug, Snafu)]
 pub enum ConnectivityError {
     /// The target surfaces are not connected.
     NotConnected,
@@ -106,24 +104,24 @@ impl StandardizableQuery for Qry<'_, Connect<Surface>> {
 
     fn to_validated(self) -> Result<Self, Self::Error> {
         (if !self
-                .to(self[Negative])
-                .to_side(Cardinal::new(self.axis, Positive))
-                .to_neighbours()
-                .into_iter()
-                .any(|caret| caret.node == self[Positive])
-            {
-                Ok(self)
-            } else if !self
-                .to(self[Positive])
-                .to_side(Cardinal::new(self.axis, Negative))
-                .to_neighbours()
-                .into_iter()
-                .any(|caret| caret.node == self[Negative])
-            {
-                AlreadyConnectedWrongOrderSnafu.fail()
-            } else {
-                AlreadyConnectedSnafu.fail()
-            })
+            .to(self[Negative])
+            .to_side(Cardinal::new(self.axis, Positive))
+            .to_neighbours()
+            .into_iter()
+            .any(|caret| caret.node == self[Positive])
+        {
+            Ok(self)
+        } else if !self
+            .to(self[Positive])
+            .to_side(Cardinal::new(self.axis, Negative))
+            .to_neighbours()
+            .into_iter()
+            .any(|caret| caret.node == self[Negative])
+        {
+            AlreadyConnectedWrongOrderSnafu.fail()
+        } else {
+            AlreadyConnectedSnafu.fail()
+        })
         .with_context(|_| KeyedSnafu { key: *self })
     }
 }
@@ -133,24 +131,24 @@ impl StandardizableQuery for Qry<'_, Disconnect<Surface>> {
 
     fn to_validated(self) -> Result<Self, Self::Error> {
         (if self
-                .to(self[Negative])
-                .to_side(Cardinal::new(self.axis, Positive))
-                .to_neighbours()
-                .into_iter()
-                .any(|caret| caret.node == self[Positive])
-            {
-                Ok(self)
-            } else if self
-                .to(self[Positive])
-                .to_side(Cardinal::new(self.axis, Negative))
-                .to_neighbours()
-                .into_iter()
-                .any(|caret| caret.node == self[Negative])
-            {
-                NotConnectedWrongOrderSnafu.fail()
-            } else {
-                NotConnectedSnafu.fail()
-            })
+            .to(self[Negative])
+            .to_side(Cardinal::new(self.axis, Positive))
+            .to_neighbours()
+            .into_iter()
+            .any(|caret| caret.node == self[Positive])
+        {
+            Ok(self)
+        } else if self
+            .to(self[Positive])
+            .to_side(Cardinal::new(self.axis, Negative))
+            .to_neighbours()
+            .into_iter()
+            .any(|caret| caret.node == self[Negative])
+        {
+            NotConnectedWrongOrderSnafu.fail()
+        } else {
+            NotConnectedSnafu.fail()
+        })
         .with_context(|_| KeyedSnafu { key: *self })
     }
 }
@@ -184,7 +182,11 @@ impl KeyResolver<Connect<Uuid>> for Graph {
     type Error = <Self as KeyResolver<Connect<Surface>>>::Error;
 
     fn resolve(&self, key: Connect<Uuid>) -> Result<Self::Resolved, Self::Error> {
-        self.resolve(Connect::new(Surface(key.negative), Surface(key.positive), key.axis))
+        self.resolve(Connect::new(
+            Surface(key.negative),
+            Surface(key.positive),
+            key.axis,
+        ))
     }
 }
 
@@ -217,13 +219,16 @@ impl KeyResolver<Disconnect<Uuid>> for Graph {
     type Error = <Self as KeyResolver<Disconnect<Surface>>>::Error;
 
     fn resolve(&self, key: Disconnect<Uuid>) -> Result<Self::Resolved, Self::Error> {
-        self.resolve(Disconnect::new(Surface(key.negative), Surface(key.positive), key.axis))
+        self.resolve(Disconnect::new(
+            Surface(key.negative),
+            Surface(key.positive),
+            key.axis,
+        ))
     }
 }
 
-
 impl UncheckedCommandExecutor<Connect<Surface>> for Graph {
-    type Outcome = ();
+    type Outcome = Nil;
 
     fn execute(&mut self, command: Connect<Surface>) -> Self::Outcome {
         self.connect(
@@ -233,13 +238,15 @@ impl UncheckedCommandExecutor<Connect<Surface>> for Graph {
             *self
                 .to(command[Positive])
                 .to_side(Cardinal::new(command.axis, Negative)),
-        )
+        );
+            
+        Nil
     }
 }
 
 impl UncheckedCommandExecutor<Disconnect<Surface>> for Graph {
-    type Outcome = ();
-
+    type Outcome = Nil;
+    
     fn execute(&mut self, command: Disconnect<Surface>) -> Self::Outcome {
         self.disconnect(
             *self
@@ -248,6 +255,8 @@ impl UncheckedCommandExecutor<Disconnect<Surface>> for Graph {
             *self
                 .to(command[Positive])
                 .to_side(Cardinal::new(command.axis, Negative)),
-        )
+        );
+        
+        Nil
     }
 }

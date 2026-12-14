@@ -12,7 +12,10 @@ use crate::node::{Node, NodeKey};
 use crate::query::{BoundedQuery, GroupInformation, Qry, Query, UncheckedQueryFactory};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, SentinelQuery, ToEnumQuery, ToVariantsQuery};
+use crate::{
+    CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, SentinelQuery, ToEnumQuery,
+    ToVariantsQuery,
+};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
@@ -199,7 +202,7 @@ impl Graph {
             for bounds in result.iter_mut() {
                 bounds[Positive] += excess_remainder;
             }
-            remainder = (remainder.abs() % (container.segments.len() as i32)) * remainder.signum() ;
+            remainder = (remainder.abs() % (container.segments.len() as i32)) * remainder.signum();
         }
         if remainder != 0 {
             match packing_tiebreaker {
@@ -282,7 +285,7 @@ impl Graph {
         N: NodeKey,
         M: NodeKey,
         Self: NeighbourIndexMut<L>,
-        for<'a> Qry<'a, L>: LinksQuery<Owner = N, Neighbour = M, Graph = &'a Graph>,
+        for<'a> Qry<'a, L>: LinksQuery<Owner = N, Neighbour = M, Context = &'a Graph>,
         for<'a> Qry<'a, Caret<M>>: Ord,
     {
         let destination = self.to(destination);
@@ -312,7 +315,7 @@ impl Graph {
     where
         N: NodeKey,
         Self: NeighbourIndexMut<Neighbours<N>>,
-        for<'a> Qry<'a, Neighbours<N>>: LinksQuery<Owner = N, Neighbour = N, Graph = &'a Graph>,
+        for<'a> Qry<'a, Neighbours<N>>: LinksQuery<Owner = N, Neighbour = N, Context = &'a Graph>,
         for<'a> Qry<'a, Caret<N>>: Ord,
     {
         debug_assert_ne!(a.node, b.node);

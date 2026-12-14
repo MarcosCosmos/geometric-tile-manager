@@ -10,21 +10,21 @@ use std::ops::{Deref, DerefMut};
 /// Some part of a command that should be automatically inferred
 /// The main example of this in core is the shape for [`AddTile<Caret<Surface>, Auto>`](crate::AddTile),
 /// where the shape has to be exactly that of containing surface.
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("*")]
 pub struct Auto;
 
 pub trait Query: Sized + Copy {
-    type Graph: UncheckedQueryFactory + Deref<Target = Graph>;
-    fn graph(&self) -> Self::Graph;
-    fn to<'a, K>(self, key: K) -> <Self::Graph as UncheckedQueryFactory>::Query<K>
+    type Context: UncheckedQueryFactory + Deref<Target = Graph>;
+    fn graph(&self) -> Self::Context;
+    fn to<'a, K>(self, key: K) -> <Self::Context as UncheckedQueryFactory>::Query<K>
     where
         K: Copy;
 }
 
 // todo: add serialisation requirement to output the results once other testing has started.
 pub trait UncheckedQueryFactory {
-    type Query<K>: Query<Graph = Self> + Deref<Target = K>
+    type Query<K>: Query + Deref<Target = K>
     where
         K: Copy;
     fn to<K>(self, key: K) -> Self::Query<K>
@@ -50,7 +50,8 @@ pub trait StandardizableQuery: Sized {
 
 pub trait SidedQuery: Query {
     type Side: Copy;
-    fn to_side(self, side: Cardinal) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Side>;
+    fn to_side(self, side: Cardinal)
+    -> <Self::Context as UncheckedQueryFactory>::Query<Self::Side>;
 }
 
 pub trait BoundedQuery<B> {
@@ -65,12 +66,14 @@ pub trait GroupQuery: Query {
     type Component: Copy;
     /// Some group queries (i.e. area, line) are re-representations of a singular, but not always.
     /// This returns false if self is not actually singular, rather than an error.
-    fn to_singular(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Self::Component>>;
+    fn to_singular(
+        self,
+    ) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Self::Component>>;
 }
 
 pub trait GroupableQuery: Query {
     type Group: Copy;
-    fn to_group(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Group>;
+    fn to_group(self) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Group>;
 }
 
 /// A transparent wrapper struct containing a key and a context that facilitates a (pure) functional query language for describing the graph.
@@ -134,12 +137,12 @@ where
     K: Copy,
     &'a Graph: UncheckedQueryFactory<Query<K> = Self>,
 {
-    type Graph = &'a Graph;
-    fn graph(&self) -> Self::Graph {
+    type Context = &'a Graph;
+    fn graph(&self) -> Self::Context {
         self.graph
     }
 
-    fn to<Q>(self, key: Q) -> <Self::Graph as UncheckedQueryFactory>::Query<Q>
+    fn to<Q>(self, key: Q) -> <Self::Context as UncheckedQueryFactory>::Query<Q>
     where
         Q: Copy,
     {
@@ -194,14 +197,17 @@ pub trait QueryFactory<K> {
         K: Copy;
 }
 
-impl <K> QueryFactory<K> for Graph where K: Copy + Display + Debug, Self: KeyResolver<K>
+impl<K> QueryFactory<K> for Graph
+where
+    K: Copy + Display + Debug,
+    Self: KeyResolver<K>,
 {
     type Resolved = <Self as KeyResolver<K>>::Resolved;
     type Error = <Self as KeyResolver<K>>::Error;
 
     fn try_to(&self, key: K) -> Result<Qry<'_, Self::Resolved>, Self::Error>
     where
-        K: Copy
+        K: Copy,
     {
         Ok(self.to(self.resolve(key)?))
     }

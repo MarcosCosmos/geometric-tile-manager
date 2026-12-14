@@ -5,9 +5,10 @@ use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::fmt::Debug;
 use std::fmt::{Display, Formatter};
-use std::ops::{Index, IndexMut, Mul, Not};
+use std::ops::RangeInclusive;
+use std::ops::{Index, IndexMut, Mul, Neg, Not};
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Shorthand)]
 pub enum Axis {
     #[fmt("X")]
     Horizontal,
@@ -22,7 +23,7 @@ impl Axis {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize, Shorthand)]
 pub enum Sign {
     #[fmt("-")]
     Negative,
@@ -34,10 +35,13 @@ impl Sign {
     pub const ALL: [Sign; 2] = [Negative, Positive];
 }
 
-impl Mul<i32> for Sign {
-    type Output = i32;
+impl<T> Mul<T> for Sign
+where
+    T: Neg<Output = T>,
+{
+    type Output = T;
 
-    fn mul(self, rhs: i32) -> Self::Output {
+    fn mul(self, rhs: T) -> Self::Output {
         match self {
             Negative => -rhs,
             Positive => rhs,
@@ -45,7 +49,7 @@ impl Mul<i32> for Sign {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
 #[fmt("{negative}..{positive}")]
 pub struct AxisBounds {
     pub negative: i32,
@@ -136,13 +140,13 @@ impl AxisBounds {
     }
 
     pub fn distance_to(&self, other: i32) -> i32 {
-        i32::max(
-            0,
-            i32::min(
-                i32::abs(self.negative - other),
-                i32::abs(self.positive - other),
-            ),
-        )
+        if other < self.negative {
+            self.negative - other
+        } else if other > self.positive {
+            other - self.positive
+        } else {
+            0i32
+        }
     }
 }
 
@@ -178,8 +182,20 @@ impl Ord for AxisBounds {
     }
 }
 
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
-#[fmt("(X: {horizontal}, Y: {vertical})")]
+impl From<RangeInclusive<i32>> for AxisBounds {
+    fn from(value: RangeInclusive<i32>) -> Self {
+        Self::new(*value.start(), *value.end())
+    }
+}
+
+impl From<AxisBounds> for RangeInclusive<i32> {
+    fn from(value: AxisBounds) -> Self {
+        value.negative..=value.positive
+    }
+}
+
+#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
+#[fmt("{horizontal}/{vertical}")]
 pub struct AreaBounds {
     horizontal: AxisBounds,
     vertical: AxisBounds,
@@ -194,7 +210,7 @@ impl AreaBounds {
     }
 }
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
 #[fmt("({side_location}/{axis_bounds}).{side}")]
 pub struct LineBounds {
     pub side: Cardinal,
@@ -212,7 +228,7 @@ impl From<LineBounds> for AreaBounds {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 /// Usually associated with a side of a box
 pub struct Cardinal {
     pub axis: Axis,
@@ -282,6 +298,12 @@ impl Display for Cardinal {
     }
 }
 
+impl Debug for Cardinal {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(self, f)
+    }
+}
+
 impl Index<Axis> for AreaBounds {
     type Output = AxisBounds;
 
@@ -346,7 +368,7 @@ impl Not for Cardinal {
     }
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Copy, Clone, PartialEq, Eq, Serialize, Deserialize)]
 /// Usually associated with a corner of a box
 pub struct Diagonal {
     pub horizontal: Sign,
@@ -421,3 +443,10 @@ impl Display for Diagonal {
         )
     }
 }
+
+impl Debug for Diagonal {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        Display::fmt(self, f)
+    }
+}
+

@@ -1,7 +1,5 @@
 use crate::command::transform::SegmentedArea;
-use crate::error::{
-    KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationError, ValidationSnafu,
-};
+use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_WEST, SOUTH, Sign, WEST,
@@ -11,11 +9,13 @@ use crate::navigation::RangeIter;
 
 use crate::line::Line;
 use crate::node::NodeKey;
-use crate::query::{BoundedQuery, GroupInformation, GroupQuery, KeyResolver, Qry, StandardizableQuery};
+use crate::query::{
+    BoundedQuery, GroupInformation, GroupQuery, KeyResolver, Qry, StandardizableQuery,
+};
 use crate::query::{Query, SidedQuery, UncheckedQueryFactory};
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use geotm_macros::{Shorthand, ValidationError};
+use geotm_macros::Shorthand;
 use itertools::{Itertools, Tuples};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -29,8 +29,8 @@ use uuid::Uuid;
 /// but the start or end may or may not result in cutting through some tiles
 /// Note: it is possible for a transform container to start and end with the same pair of ids and have no dividers.
 ///     in this case it is a single row/column or even single tile.
-#[derive(Copy, Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("[{north_west}..{north_east}..{south_west}..{south_east}]")]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("[{north_west:?}..{north_east:?}..{south_west:?}..{south_east:?}]")]
 pub struct Area<K = Tile> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub north_west: K,
@@ -42,22 +42,21 @@ pub struct Area<K = Tile> {
     pub south_east: K,
 }
 
-// impl<N> From<N> for Area<N>
-// where
-//     N: Copy,
-// {
-//     fn from(value: N) -> Self {
-//         Area {
-//             north_west: value,
-//             north_east: value,
-//             south_west: value,
-//             south_east: value,
-//         }
-//     }
-// }
-
-impl From<Area<Uuid>> for Area
+impl<N> From<N> for Area<N>
+where
+    N: Copy,
 {
+    fn from(value: N) -> Self {
+        Area {
+            north_west: value,
+            north_east: value,
+            south_west: value,
+            south_east: value,
+        }
+    }
+}
+
+impl From<Area<Uuid>> for Area {
     fn from(value: Area<Uuid>) -> Self {
         Self {
             north_west: Tile(value.north_west),
@@ -67,7 +66,6 @@ impl From<Area<Uuid>> for Area
         }
     }
 }
-
 
 impl<K> Area<K> {
     pub fn new(north_west: K, north_east: K, south_west: K, south_east: K) -> Self {
@@ -132,8 +130,8 @@ where
 }
 
 pub trait AreaQuery: Query {
-    type SegmentIter: Iterator<Item = <Self::Graph as UncheckedQueryFactory>::Query<Area>>;
-    fn to_corner(self, corner: Diagonal) -> <Self::Graph as UncheckedQueryFactory>::Query<Tile>;
+    type SegmentIter: Iterator<Item = <Self::Context as UncheckedQueryFactory>::Query<Area>>;
+    fn to_corner(self, corner: Diagonal) -> <Self::Context as UncheckedQueryFactory>::Query<Tile>;
 
     fn to_segmented(self, axis: Axis) -> SegmentedArea;
 
@@ -142,13 +140,19 @@ pub trait AreaQuery: Query {
     /// Useful for constraining selection areas e.g. delete selections cannot include the deleted tile, and generally need to start from a given line.
     /// Note: the resulting area may become invalid. If not pre-asserted, check with into_validated!
     fn with_side(self, constraint: Line) -> Self;
-    fn to_lines(self, axis: Axis) -> RangeIter<<Self::Graph as UncheckedQueryFactory>::Query<Line>, Sign>;
+    fn to_lines(
+        self,
+        axis: Axis,
+    ) -> RangeIter<<Self::Context as UncheckedQueryFactory>::Query<Line>, Sign>;
 }
 
 impl SidedQuery for Qry<'_, Area> {
     type Side = Line;
 
-    fn to_side(self, side: Cardinal) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Side> {
+    fn to_side(
+        self,
+        side: Cardinal,
+    ) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Side> {
         let [neg, pos] = side.to_diagonals();
         self.to(Line::new(self[neg], self[pos], side))
     }
@@ -180,7 +184,9 @@ impl GroupInformation for Qry<'_, Area> {
 impl GroupQuery for Qry<'_, Area> {
     type Component = Tile;
 
-    fn to_singular(self) -> Option<<Self::Graph as UncheckedQueryFactory>::Query<Self::Component>> {
+    fn to_singular(
+        self,
+    ) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Self::Component>> {
         let mut deduped = Diagonal::ALL.into_iter().map(|dir| self[dir]).dedup();
         if let Some(first) = deduped.next()
             && deduped.next().is_none()
@@ -192,7 +198,7 @@ impl GroupQuery for Qry<'_, Area> {
     }
 }
 
-#[derive(Debug, Snafu, ValidationError)]
+#[derive(Debug, Snafu)]
 pub enum AreaError {
     #[snafu(display("An Area cannot span multiple surfaces"))]
     MultipleSurfaces,
@@ -203,21 +209,21 @@ pub enum AreaError {
 impl AreaQuery for Qry<'_, Area> {
     type SegmentIter = Map<
         Tuples<
-            RangeIter<<Self::Graph as UncheckedQueryFactory>::Query<Line>, Sign>,
+            RangeIter<<Self::Context as UncheckedQueryFactory>::Query<Line>, Sign>,
             (
-                <Self::Graph as UncheckedQueryFactory>::Query<Line>,
-                <Self::Graph as UncheckedQueryFactory>::Query<Line>,
+                <Self::Context as UncheckedQueryFactory>::Query<Line>,
+                <Self::Context as UncheckedQueryFactory>::Query<Line>,
             ),
         >,
         fn(
             (
-                <Self::Graph as UncheckedQueryFactory>::Query<Line>,
-                <Self::Graph as UncheckedQueryFactory>::Query<Line>,
+                <Self::Context as UncheckedQueryFactory>::Query<Line>,
+                <Self::Context as UncheckedQueryFactory>::Query<Line>,
             ),
-        ) -> <Self::Graph as UncheckedQueryFactory>::Query<Area>,
+        ) -> <Self::Context as UncheckedQueryFactory>::Query<Area>,
     >;
 
-    fn to_corner(self, corner: Diagonal) -> <Self::Graph as UncheckedQueryFactory>::Query<Tile> {
+    fn to_corner(self, corner: Diagonal) -> <Self::Context as UncheckedQueryFactory>::Query<Tile> {
         self.to(self[corner])
     }
 
@@ -242,14 +248,17 @@ impl AreaQuery for Qry<'_, Area> {
         self
     }
 
-    fn to_lines(self, axis: Axis) -> RangeIter<<Self::Graph as UncheckedQueryFactory>::Query<Line>, Sign> {
+    fn to_lines(
+        self,
+        axis: Axis,
+    ) -> RangeIter<<Self::Context as UncheckedQueryFactory>::Query<Line>, Sign> {
         let [start, end] = axis.to_cardinals().map(|direction| self.to_side(direction));
         RangeIter::new(start, end, Positive)
     }
 }
 
 impl InteriorQuery for Qry<'_, Area> {
-    fn to_surface(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Surface> {
+    fn to_surface(self) -> <Self::Context as UncheckedQueryFactory>::Query<Surface> {
         self.to_corner(NORTH_WEST).to_surface()
     }
 }
@@ -313,14 +322,13 @@ impl KeyResolver<Area> for Graph {
     }
 }
 
-
 impl KeyResolver<Area<Uuid>> for Graph {
     type Resolved = <Self as KeyResolver<Area>>::Resolved;
 
     type Error = <Self as KeyResolver<Area>>::Error;
 
     fn resolve(&self, key: Area<Uuid>) -> Result<Self::Resolved, Self::Error> {
-        let key: Area = key.into(); 
+        let key: Area = key.into();
         self.resolve(key)
     }
 }

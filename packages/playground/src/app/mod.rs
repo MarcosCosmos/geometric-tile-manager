@@ -1,13 +1,47 @@
+use std::error::Error;
+use std::fmt::{Debug, Display};
+use std::ops::Deref;
 use eframe::emath::{Rect, Vec2};
 use eframe::epaint::{CornerRadius, Stroke};
-use egui::epaint::RectShape;
-use egui::{Color32, Rangef, Sense, StrokeKind};
-use geotm_core::prelude::*;
-use geotm_core::*;
+use eframe::wgpu::naga::CooperativeRole::C;
+use egui::epaint::{CircleShape, RectShape};
+use egui::{pos2, Color32, Key, Pos2, Rangef, Sense, Shape, StrokeKind, Modifiers, PointerButton};
+use egui::debug_text::print;
+use egui::Key::K;
 use geotm_core::Axis::*;
 use geotm_core::Sign::*;
+use geotm_core::prelude::*;
+use geotm_core::*;
+use log::log;
 
 pub mod test;
+
+pub const TILE_STROKE: Stroke = Stroke {
+    width: 1f32,
+    color: Color32::WHITE,
+};
+pub const SURFACE_STROKE: Stroke = Stroke {
+    width: 2f32,
+    color: Color32::RED,
+};
+
+pub const CROSSHAIR_EXTENT: i32 = 10;
+pub const CROSSHAIR_STROKE: Stroke = Stroke {
+    width: 2f32,
+    color: Color32::LIGHT_BLUE,
+};
+
+pub const DOT_FILL: Color32 = Color32::TRANSPARENT;
+pub const DOT_RADIUS: f32 = 3f32;
+pub const DOT_STROKE: Stroke = Stroke {
+    width: 1f32,
+    color: Color32::LIGHT_BLUE,
+};
+
+pub const FOCUS_STROKE: Stroke = Stroke {
+    width: 2f32,
+    color: Color32::LIGHT_BLUE,
+};
 
 #[derive(Default)]
 pub struct Playground {
@@ -28,6 +62,31 @@ mod tests {
     }
 }
 
+pub trait LogExt<T,E> {
+    fn log(&self);
+}
+
+pub trait DebugLogExt<T,E> {
+    fn log(&self);
+}
+
+impl <T, E> LogExt<T,E> for Result<T,E> where T: Display, E: Display {
+    fn log(&self) {
+        match self {
+            Ok(data) => println!("{}", data),
+            Err(err) => eprintln!("{}", err),
+        }
+    }
+}
+impl <E> DebugLogExt<(), E> for Result<(),E> where E: Display {
+    fn log(&self) {
+        match self {
+            Ok(data) => println!("{:?}", data),
+            Err(err) => eprintln!("{}", err),
+        }
+    }
+}
+
 impl Playground {
     pub(crate) fn new_with_frames() -> Self {
         // Customize egui here with cc.egui_ctx.set_fonts and cc.egui_ctx.set_global_style.
@@ -37,41 +96,47 @@ impl Playground {
         let mut result = Playground {
             frames: vec![
                 Box::new(|state| {
-                    state.manager.try_execute(AddSurface(SurfaceShape::new(
-                        10,
-                        AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
-                    ))).unwrap();
+                    state
+                        .manager
+                        .try_execute(AddSurface(SurfaceShape::new(
+                            10,
+                            AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
+                        )))
+                        .log()
                 }),
                 Box::new(|state| {
-                    state.manager
+                    state
+                        .manager
                         .try_execute(AddTile::new(Caret::new(Current, WEST), Auto))
-                        .unwrap();
+                        .log()
                 }),
                 Box::new(|state| {
-                    state.manager
+                    state
+                        .manager
                         .try_execute(AddTile::new(Caret::new(Current, WEST), Auto))
-                        .unwrap();
+                        .log()
                 }),
                 Box::new(|state| {
-                    state.manager
+                    state
+                        .manager
                         .try_execute(AddTile::new(Caret::new(Current, WEST), Auto))
-                        .unwrap();
+                        .log()
                 }),
                 Box::new(|state| {
-                    state.manager
+                    state
+                        .manager
                         .try_execute(AddTile::new(Caret::new(Current, NORTH), Auto))
-                        .unwrap();
+                        .log()
                 }),
                 Box::new(|state| {
-                    state.manager
-                        .try_execute(Focus(EAST))
-                        .unwrap();
+                    state.manager.try_execute(Focus(EAST))
+                        .log()
                 }),
-
                 Box::new(|state| {
-                    state.manager
+                    state
+                        .manager
                         .try_execute(DeleteTile::new(Current, Auto))
-                        .unwrap();
+                        .log()
                 }),
                 // Box::new(|state| {
                 //     let surface = state
@@ -202,6 +267,70 @@ impl eframe::App for Playground {
                 if let Some(task) = self.frames.pop() {
                     task(self);
                     println!("result: {:#?}", self.manager.graph());
+                } else {
+                    ui.ctx().input(|input|{
+                        for event in &input.events {
+                            match event {
+                                egui::Event::Key {
+                                    key,
+                                    modifiers,
+                                    pressed: true,
+                                    ..
+                                } if matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown) => {
+                                    let direction = match key {
+                                        Key::ArrowLeft => WEST,
+                                        Key::ArrowRight => EAST,
+                                        Key::ArrowUp => NORTH,
+                                        Key::ArrowDown => SOUTH,
+                                        _ => panic!("impossible")
+                                    };
+
+                                    if matches!(modifiers, Modifiers { ctrl: true, .. }) {
+                                        self.manager.try_execute(Focus(Caret::new(Current, direction)))
+                                            .log();
+                                    } else {
+                                        self.manager.try_execute(Focus(direction))
+                                            .log();
+                                    }
+
+                                    break;
+                                },
+                                egui::Event::Key {
+                                    key: Key::Enter,
+                                    modifiers,
+                                    pressed: true,
+                                    ..
+                                } => {
+                                    self.manager.try_execute(AddTile::new(Current, Auto))
+                                        .log();
+                                    break;
+                                },
+                                egui::Event::Key {
+                                    key: Key::Delete,
+                                    modifiers,
+                                    pressed: true,
+                                    ..
+                                } => {
+                                    self.manager.try_execute(DeleteTile::new(Current, Current))
+                                        .log();
+                                    println!("result: {:#?}", self.manager.graph());
+                                    break;
+                                },
+                                egui::Event::PointerButton {
+                                    pos: Pos2 { x, y },
+                                    button: PointerButton::Primary,
+                                    pressed: true,
+                                    ..
+                                } => {
+                                    self.manager.try_execute(Focus(Coord { x: *x as i32, y: *y as i32 }))
+                                        .log();
+                                    break;
+                                }
+                                _ => {},
+                            }
+
+                        }
+                    })
                 }
 
                 for node in self
@@ -223,42 +352,16 @@ impl eframe::App for Playground {
                         ),
                         CornerRadius::ZERO,
                         Color32::BLACK,
-                        Stroke::new(2f32, Color32::RED),
+                        SURFACE_STROKE,
                         StrokeKind::Outside,
                     );
-                    // println!("{:}: {:} -> {:}", *node, node.kind(), bounds);
-                    //
-                    // println!(
-                    //     "{NORTH} {:}",
-                    //     Query::<NeighbourTiles>::from(node.to_side(NORTH))
-                    //         .into_iter()
-                    //         .map(|node| *node)
-                    //         .format(",")
-                    // );
-                    // println!(
-                    //     "{SOUTH} {:}",
-                    //     Query::<NeighbourTiles>::from(node.to_side(SOUTH))
-                    //         .into_iter()
-                    //         .map(|node| *node)
-                    //         .format(",")
-                    // );
-                    // println!(
-                    //     "{WEST} {:}",
-                    //     Query::<NeighbourTiles>::from(node.to_side(EAST))
-                    //         .into_iter()
-                    //         .map(|node| *node)
-                    //         .format(",")
-                    // );
-                    // println!(
-                    //     "{EAST} {:}",
-                    //     Query::<NeighbourTiles>::from(node.to_side(WEST))
-                    //         .into_iter()
-                    //         .map(|node| *node)
-                    //         .format(",")
-                    // );
                     painter.add(shape);
                 }
-                for node in self.manager.iter().filter_map(|node| node.variants().tile()) {
+                for node in self
+                    .manager
+                    .iter()
+                    .filter_map(|node| node.variants().tile())
+                {
                     let bounds = node.bounds();
                     let shape = RectShape::new(
                         Rect::from_x_y_ranges(
@@ -273,17 +376,43 @@ impl eframe::App for Playground {
                         ),
                         CornerRadius::ZERO,
                         Color32::TRANSPARENT,
-                        Stroke::new(1f32, Color32::WHITE),
+                        TILE_STROKE,
                         StrokeKind::Inside,
                     );
-                    // println!("{:}: {:} -> {:}", *node, node.kind(), bounds);
                     painter.add(shape);
+                }
+
+                if let Some(selection) = self.manager.current() {
+                    let caret_bounds = self.manager.to(selection.caret).bounds();
+                    let cursor = self.manager.current_cursor().unwrap();
+                    for axis in Axis::ALL {
+                        painter.add(Shape::LineSegment {
+                            points: Sign::ALL.map(|sign: Sign| {
+                                let mut coord = cursor.coord;
+                                coord[axis] += sign * CROSSHAIR_EXTENT;
+                                let Coord { x, y } = coord;
+                                Pos2::new(x as f32, y as f32)
+                            }),
+                            stroke: CROSSHAIR_STROKE,
+                        });
+                    }
+                    painter.add(CircleShape {
+                        center: Pos2::new(cursor.coord.x as f32, cursor.coord.y as f32),
+                        radius: DOT_RADIUS,
+                        fill: DOT_FILL,
+                        stroke: CROSSHAIR_STROKE,
+                    });
+                    painter.add(Shape::LineSegment {
+                        points: Sign::ALL.map(|sign: Sign| {
+                            let mut coord = Coord::new(caret_bounds.side_location, caret_bounds.side_location);
+                            coord[!selection.caret.side.axis] = caret_bounds.axis_bounds[sign];
+                            let Coord { x, y } = coord;
+                            Pos2::new(x as f32, y as f32)
+                        }),
+                        stroke: FOCUS_STROKE,
+                    });
                 }
             });
         });
-
-        // if self.frames.is_empty() {
-        //     exit(0)
-        // }
     }
 }

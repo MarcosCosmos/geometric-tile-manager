@@ -1,4 +1,4 @@
-use crate::command::UncheckedCommandExecutor;
+use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::command::transform::{InvertedBoundsSnafu, Transform, TransformError};
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Axis;
@@ -12,8 +12,8 @@ use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::fmt::Debug;
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("SurfaceShape({gap}, {bounds})")]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("SurfaceShape({gap:?}, {bounds:?})")]
 pub struct SurfaceShape {
     pub gap: i32,
     pub bounds: AreaBounds,
@@ -66,7 +66,7 @@ impl<'a> StandardizableQuery for Qry<'a, Transform<Surface, SurfaceShape>> {
 
 // todo: transforming a surface should also cause a re-ordering of connections, but we only have code for tile connection refresh so far
 impl UncheckedCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
-    type Outcome = ();
+    type Outcome = Nil;
 
     fn execute(&mut self, command: Transform<Surface, SurfaceShape>) -> Self::Outcome {
         let initial_bounds = self.bounds[command.target.as_ref()];
@@ -92,5 +92,7 @@ impl UncheckedCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
         if gap_changed {
             *self.gaps.get_mut(command.target.as_ref()).unwrap() = command.shape.gap;
         }
+        
+        Nil
     }
 }

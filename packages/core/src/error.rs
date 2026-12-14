@@ -1,6 +1,5 @@
 use std::any::TypeId;
 
-use geotm_macros::ValidationError;
 use snafu::Snafu;
 use std::error::Error;
 use std::fmt::{Debug, Display};
@@ -38,7 +37,7 @@ where
     },
 }
 
-#[derive(Debug, Snafu, ValidationError)]
+#[derive(Debug, Snafu)]
 #[snafu(visibility(pub(crate)))]
 #[snafu(display("Wrong element kind. Expected {expected:?} but found {found:?}"))]
 pub struct WrongKindError {

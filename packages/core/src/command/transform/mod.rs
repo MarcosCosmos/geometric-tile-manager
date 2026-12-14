@@ -1,19 +1,17 @@
 pub mod area;
-pub mod surface;
 pub mod hint;
+pub mod surface;
 
 use crate::area::Area;
 use crate::command::UncheckedCommandExecutor;
-use crate::error::{
-    KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationError, ValidationSnafu,
-};
+use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Axis, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign};
+use crate::query::KeyResolver;
 use crate::query::{BoundedQuery, Qry, Query, UncheckedQueryFactory};
 use crate::{Graph, Node, StandardizableQuery, ToVariantsQuery};
-use crate::query::KeyResolver;
-use geotm_macros::{Shorthand, ValidationError};
+use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
@@ -21,8 +19,8 @@ use std::error::Error;
 use std::fmt::{Debug, Display};
 
 /// todo: transforming a surface by one axis might get weird with the gap so I'll have to redesign the params?
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("Transform({target}, {shape})")]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("Transform({target:?}, {shape:?})")]
 pub struct Transform<T, S> {
     #[serde(bound = "T: Serialize + DeserializeOwned")]
     pub target: T,
@@ -131,7 +129,8 @@ pub trait TransformQuery: Query {
         if let Some(surroundings) = self.surroundings() {
             for sign in Sign::ALL {
                 if let Some(part) = surroundings.part(sign) {
-                    result[axis] = result[axis].span(&(*self.graph()).to(part.area()).bounds()[axis])
+                    result[axis] =
+                        result[axis].span(&(*self.graph()).to(part.area()).bounds()[axis])
                 }
             }
         }
@@ -139,7 +138,7 @@ pub trait TransformQuery: Query {
     }
 }
 
-#[derive(Debug, Snafu, ValidationError)]
+#[derive(Debug, Snafu)]
 #[snafu(visibility(pub(crate)))]
 pub enum TransformError {
     /// The area to transform is not cleanly connected! To be transformable, all sides of the area must be a straight line of parallel tiles.
@@ -161,7 +160,10 @@ where
     Qry<'a, T>: StandardizableQuery,
     Qry<'a, S>: StandardizableQuery,
 {
-    type Error = Node<<Qry<'a, T> as StandardizableQuery>::Error,<Qry<'a, S> as StandardizableQuery>::Error>;
+    type Error = Node<
+        <Qry<'a, T> as StandardizableQuery>::Error,
+        <Qry<'a, S> as StandardizableQuery>::Error,
+    >;
 
     fn to_normalized(self) -> Self {
         self.to(match self.variants() {
@@ -174,10 +176,10 @@ where
         match self.variants() {
             Node::Tile(tile) => {
                 tile.to_validated().map_err(Node::Tile)?;
-            },
+            }
             Node::Surface(surface) => {
                 surface.to_validated().map_err(Node::Surface)?;
-            },
+            }
         }
         Ok(self)
     }
@@ -234,7 +236,7 @@ where
     U: Copy + Display + Debug + 'static,
     S: Copy + Debug + 'static,
     E: Error + 'static,
-    Self: KeyResolver<T, Resolved=U>,
+    Self: KeyResolver<T, Resolved = U>,
     Transform<T, S>: Copy + Display,
     for<'a> Qry<'a, Transform<U, S>>: StandardizableQuery<Error = E>,
 {
@@ -261,7 +263,6 @@ pub trait ShapeResolver<K>
 where
     K: Display + Debug,
 {
-
     type Resolved: Copy;
     type Error: Error + 'static;
     fn resolve_shape(&self, key: K) -> Result<Self::Resolved, Self::Error>;

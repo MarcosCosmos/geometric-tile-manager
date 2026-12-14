@@ -1,5 +1,5 @@
 use crate::area::{Area, AreaQuery};
-use crate::command::UncheckedCommandExecutor;
+use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::command::transform::{Transform, TransformError, TransformQuery, TransformSurroundings};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Cardinal, Sign};
@@ -9,12 +9,15 @@ use serde::{Deserialize, Serialize};
 use std::fmt::Debug;
 
 use crate::line::LineQuery;
-use crate::query::{BoundedQuery, GroupInformation, Qry, Query, SidedQuery, StandardizableQuery, UncheckedQueryFactory};
+use crate::query::{
+    BoundedQuery, GroupInformation, Qry, Query, SidedQuery, StandardizableQuery,
+    UncheckedQueryFactory,
+};
 use crate::{Axis, AxisBounds, InteriorQuery, LineBounds};
 use geotm_macros::Shorthand;
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("AxisShape({axis}, {bounds})")]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("AxisShape({axis:?}, {bounds:?})")]
 pub struct AxisShape {
     pub axis: Axis,
     pub bounds: AxisBounds,
@@ -142,7 +145,7 @@ impl StandardizableQuery for Qry<'_, Transform<Area, AxisShape>> {
 }
 
 impl UncheckedCommandExecutor<Transform<Area, AxisShape>> for Graph {
-    type Outcome = ();
+    type Outcome = Nil;
 
     fn execute(&mut self, command: Transform<Area, AxisShape>) -> Self::Outcome {
         let mut surrounding_area = command.target;
@@ -175,5 +178,7 @@ impl UncheckedCommandExecutor<Transform<Area, AxisShape>> for Graph {
                     .to_side(Cardinal::new(!command.shape.axis, sign)),
             );
         }
+        
+        Nil
     }
 }

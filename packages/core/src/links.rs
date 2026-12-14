@@ -4,12 +4,12 @@ use crate::geometry::Cardinal;
 use crate::graph::Graph;
 use crate::navigation::{IterExt, MapWith};
 use crate::node::{Node, NodeKey};
+use crate::query::KeyResolver;
 use crate::query::{Qry, Query, UncheckedQueryFactory};
 use crate::surface::Surface;
 use crate::tile::Tile;
 use crate::wrap::ToEnumQuery;
 use crate::{CaretQuery, SidedQuery, ToVariantsQuery};
-use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -33,15 +33,13 @@ mod private {
 
 use private::LinksImpl;
 
-
 /// todo: note: this ends up nesting poorly making it hard to look up e.g. Neighbours<Current> via a single command, although for now there aren't really good single-command use cases for neighbours anyway.
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("[{}]")]
-#[repr(transparent)]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("[{:?}]")]
 pub struct Neighbours<K>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub Caret<K>);
 
-#[derive(Copy, Clone, Debug, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("|{}|")]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("|{:?}|")]
 #[repr(transparent)]
 pub struct SentinelLinks<K = Uuid>(
     #[serde(bound = "K: Serialize + DeserializeOwned")] pub Caret<Surface<K>>,
@@ -51,10 +49,10 @@ pub trait LinksQuery: Query {
     type Owner: Copy;
     type Neighbour: Copy;
     type ToIter: DoubleEndedIterator
-        + Iterator<Item = <Self::Graph as UncheckedQueryFactory>::Query<Caret<Self::Neighbour>>>;
+        + Iterator<Item = <Self::Context as UncheckedQueryFactory>::Query<Caret<Self::Neighbour>>>;
     fn is_empty(&self) -> bool;
     fn len(&self) -> usize;
-    fn to_owner(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Caret<Self::Owner>>;
+    fn to_owner(self) -> <Self::Context as UncheckedQueryFactory>::Query<Caret<Self::Owner>>;
     fn to_iter(self) -> Self::ToIter;
 }
 
@@ -65,7 +63,7 @@ impl<K> Neighbours<K> {
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("{}")]
+#[fmt("{:?}")]
 pub enum Links<N = Neighbours<Node>, S = SentinelLinks>
 where
     N: Display + Debug,
@@ -241,7 +239,7 @@ where
     type ToIter = MapWith<
         std::slice::Iter<'a, Uuid>,
         Qry<'a, Cardinal>,
-        fn(Qry<'a, Cardinal>, &Uuid) -> <Self::Graph as UncheckedQueryFactory>::Query<Caret<N>>,
+        fn(Qry<'a, Cardinal>, &Uuid) -> <Self::Context as UncheckedQueryFactory>::Query<Caret<N>>,
     >;
 
     fn is_empty(&self) -> bool {
@@ -269,7 +267,10 @@ impl<'a> LinksQuery for Qry<'a, Neighbours<Node>> {
     type ToIter = MapWith<
         std::slice::Iter<'a, Uuid>,
         Qry<'a, Cardinal>,
-        fn(Qry<'a, Cardinal>, &Uuid) -> <Self::Graph as UncheckedQueryFactory>::Query<Caret<Node>>,
+        fn(
+            Qry<'a, Cardinal>,
+            &Uuid,
+        ) -> <Self::Context as UncheckedQueryFactory>::Query<Caret<Node>>,
     >;
 
     fn is_empty(&self) -> bool {
@@ -309,7 +310,10 @@ impl<'a> LinksQuery for Qry<'a, SentinelLinks> {
     type ToIter = MapWith<
         std::slice::Iter<'a, Uuid>,
         Qry<'a, Cardinal>,
-        fn(Qry<'a, Cardinal>, &Uuid) -> <Self::Graph as UncheckedQueryFactory>::Query<Caret<Tile>>,
+        fn(
+            Qry<'a, Cardinal>,
+            &Uuid,
+        ) -> <Self::Context as UncheckedQueryFactory>::Query<Caret<Tile>>,
     >;
 
     fn is_empty(&self) -> bool {
@@ -337,7 +341,10 @@ impl<'a> LinksQuery for Qry<'a, Links> {
     type ToIter = MapWith<
         std::slice::Iter<'a, Uuid>,
         Qry<'a, Cardinal>,
-        fn(Qry<'a, Cardinal>, &Uuid) -> <Self::Graph as UncheckedQueryFactory>::Query<Caret<Node>>,
+        fn(
+            Qry<'a, Cardinal>,
+            &Uuid,
+        ) -> <Self::Context as UncheckedQueryFactory>::Query<Caret<Node>>,
     >;
 
     fn is_empty(&self) -> bool {
@@ -389,7 +396,7 @@ where
 impl ToEnumQuery for Qry<'_, Neighbours<Tile>> {
     type Enum = Neighbours<Node>;
 
-    fn wrap(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Enum> {
         self.to((*self).into())
     }
 }
@@ -397,7 +404,7 @@ impl ToEnumQuery for Qry<'_, Neighbours<Tile>> {
 impl ToEnumQuery for Qry<'_, Neighbours<Surface>> {
     type Enum = Neighbours<Node>;
 
-    fn wrap(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Enum> {
         self.to((*self).into())
     }
 }
@@ -405,7 +412,7 @@ impl ToEnumQuery for Qry<'_, Neighbours<Surface>> {
 impl ToEnumQuery for Qry<'_, Neighbours<Node>> {
     type Enum = Links;
 
-    fn wrap(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Enum> {
         self.to((*self).into())
     }
 }
@@ -413,15 +420,15 @@ impl ToEnumQuery for Qry<'_, Neighbours<Node>> {
 impl ToEnumQuery for Qry<'_, SentinelLinks> {
     type Enum = Links;
 
-    fn wrap(self) -> <Self::Graph as UncheckedQueryFactory>::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Enum> {
         self.to((*self).into())
     }
 }
 
 impl ToVariantsQuery for Qry<'_, Links> {
     type Variants = Links<
-        <Self::Graph as UncheckedQueryFactory>::Query<Neighbours<Node>>,
-        <Self::Graph as UncheckedQueryFactory>::Query<SentinelLinks>,
+        <Self::Context as UncheckedQueryFactory>::Query<Neighbours<Node>>,
+        <Self::Context as UncheckedQueryFactory>::Query<SentinelLinks>,
     >;
 
     fn variants(self) -> Self::Variants {
@@ -434,8 +441,8 @@ impl ToVariantsQuery for Qry<'_, Links> {
 
 impl ToVariantsQuery for Qry<'_, Neighbours<Node>> {
     type Variants = Node<
-        <Self::Graph as UncheckedQueryFactory>::Query<Neighbours<Tile>>,
-        <Self::Graph as UncheckedQueryFactory>::Query<Neighbours<Surface>>,
+        <Self::Context as UncheckedQueryFactory>::Query<Neighbours<Tile>>,
+        <Self::Context as UncheckedQueryFactory>::Query<Neighbours<Surface>>,
     >;
 
     fn variants(self) -> Self::Variants {
@@ -449,30 +456,27 @@ impl ToVariantsQuery for Qry<'_, Neighbours<Node>> {
 impl<K> KeyResolver<Neighbours<K>> for Graph
 where
     K: NodeKey + 'static,
-    Self: KeyResolver<K, Resolved=K>,
+    Self: KeyResolver<K, Resolved = K>,
 {
     type Resolved = Neighbours<K>;
     type Error = KeyedError<Neighbours<K>, <Self as KeyResolver<K>>::Error>;
 
     fn resolve(&self, key: Neighbours<K>) -> Result<Self::Resolved, Self::Error> {
         Ok(Neighbours::new(
-            self
-                .resolve(key.0.node)
+            self.resolve(key.0.node)
                 .with_context(|_| KeyedSnafu { key })?,
             key.0.side,
         ))
     }
 }
 
-impl KeyResolver<Neighbours<Uuid>> for Graph
-{
+impl KeyResolver<Neighbours<Uuid>> for Graph {
     type Resolved = Neighbours<<Self as KeyResolver<Uuid>>::Resolved>;
     type Error = KeyedError<Neighbours<Uuid>, <Self as KeyResolver<Uuid>>::Error>;
 
     fn resolve(&self, key: Neighbours<Uuid>) -> Result<Self::Resolved, Self::Error> {
         Ok(Neighbours::new(
-            self
-                .resolve(key.0.node)
+            self.resolve(key.0.node)
                 .with_context(|_| KeyedSnafu { key })?,
             key.0.side,
         ))
