@@ -9,18 +9,15 @@ use crate::navigation::{IterExt, MapWith};
 use crate::line::{Line, LineQuery};
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
 use crate::node::{Node, NodeKey};
-use crate::query::{BoundedQuery, GroupInformation, Qry, Query, UncheckedQueryFactory};
+use crate::query::{BoundedQuery, GroupInformation, Qry, Query, QueryFactory};
 use crate::surface::{Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{
-    CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, SentinelQuery, ToEnumQuery,
-    ToVariantsQuery,
-};
+use crate::{CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, KeyResolver, SentinelQuery, ToEnumQuery, ToVariantsQuery};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
 use std::collections::{HashMap, HashSet};
-use std::fmt::Debug;
+use std::fmt::{Debug, Display};
 use std::ops::{Index, IndexMut};
 use uuid::Uuid;
 
@@ -462,7 +459,7 @@ impl Graph {
     }
 }
 
-impl<'a> UncheckedQueryFactory for &'a Graph {
+impl<'a> QueryFactory for &'a Graph {
     type Query<K>
         = Qry<'a, K>
     where

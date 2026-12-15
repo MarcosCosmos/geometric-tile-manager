@@ -4,7 +4,7 @@ use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Axis;
 use crate::geometry::Sign::{Negative, Positive};
 use crate::graph::Graph;
-use crate::query::{Qry, Query, StandardizableQuery, UncheckedQueryFactory};
+use crate::query::{Qry, Query, StandardizableQuery, QueryFactory};
 use crate::surface::Surface;
 use crate::{AreaBounds, Cardinal, SidedQuery};
 use geotm_macros::Shorthand;

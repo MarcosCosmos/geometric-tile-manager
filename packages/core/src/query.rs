@@ -15,21 +15,27 @@ use std::ops::{Deref, DerefMut};
 pub struct Auto;
 
 pub trait Query: Sized + Copy {
-    type Context: UncheckedQueryFactory + Deref<Target = Graph>;
+    type Context: QueryFactory + Deref<Target = Graph>;
     fn graph(&self) -> Self::Context;
-    fn to<'a, K>(self, key: K) -> <Self::Context as UncheckedQueryFactory>::Query<K>
+    fn to<'a, K>(self, key: K) -> <Self::Context as QueryFactory>::Query<K>
     where
         K: Copy;
 }
 
 // todo: add serialisation requirement to output the results once other testing has started.
-pub trait UncheckedQueryFactory {
+pub trait QueryFactory {
     type Query<K>: Query + Deref<Target = K>
     where
         K: Copy;
+
     fn to<K>(self, key: K) -> Self::Query<K>
     where
         K: Copy;
+
+    fn try_to<K>(self, key: K) -> Result<Self::Query<<Self::Target as KeyResolver<K>>::Resolved>, <Self::Target as KeyResolver<K>>::Error> where K: Copy + Display + Debug, Self: Sized + Deref<Target:KeyResolver<K>> {
+        let resolved = (&self).deref().resolve(key)?;
+        Ok(self.to(resolved))
+    }
 }
 
 // todo: consider moving to_normalized entirely into utils e.g. as the replacement for desugaring.
@@ -51,7 +57,7 @@ pub trait StandardizableQuery: Sized {
 pub trait SidedQuery: Query {
     type Side: Copy;
     fn to_side(self, side: Cardinal)
-    -> <Self::Context as UncheckedQueryFactory>::Query<Self::Side>;
+    -> <Self::Context as QueryFactory>::Query<Self::Side>;
 }
 
 pub trait BoundedQuery<B> {
@@ -68,12 +74,12 @@ pub trait GroupQuery: Query {
     /// This returns false if self is not actually singular, rather than an error.
     fn to_singular(
         self,
-    ) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Self::Component>>;
+    ) -> Option<<Self::Context as QueryFactory>::Query<Self::Component>>;
 }
 
 pub trait GroupableQuery: Query {
     type Group: Copy;
-    fn to_group(self) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Group>;
+    fn to_group(self) -> <Self::Context as QueryFactory>::Query<Self::Group>;
 }
 
 /// A transparent wrapper struct containing a key and a context that facilitates a (pure) functional query language for describing the graph.
@@ -135,14 +141,14 @@ impl<K> DerefMut for Qry<'_, K> {
 impl<'a, K> Query for Qry<'a, K>
 where
     K: Copy,
-    &'a Graph: UncheckedQueryFactory<Query<K> = Self>,
+    &'a Graph: QueryFactory<Query<K> = Self>,
 {
     type Context = &'a Graph;
     fn graph(&self) -> Self::Context {
         self.graph
     }
 
-    fn to<Q>(self, key: Q) -> <Self::Context as UncheckedQueryFactory>::Query<Q>
+    fn to<Q>(self, key: Q) -> <Self::Context as QueryFactory>::Query<Q>
     where
         Q: Copy,
     {
@@ -186,29 +192,4 @@ where
     /// - e.g. assigning tags/names to node ids (without storing that in the core graph)
     /// - grid snapping, by creating a command/key that resolves to look internally for a nearby line and outputs that instead.
     fn resolve(&self, key: K) -> Result<Self::Resolved, Self::Error>;
-}
-
-pub trait QueryFactory<K> {
-    type Resolved: Copy;
-    type Error: Error + 'static;
-
-    fn try_to(&self, key: K) -> Result<Qry<'_, Self::Resolved>, Self::Error>
-    where
-        K: Copy;
-}
-
-impl<K> QueryFactory<K> for Graph
-where
-    K: Copy + Display + Debug,
-    Self: KeyResolver<K>,
-{
-    type Resolved = <Self as KeyResolver<K>>::Resolved;
-    type Error = <Self as KeyResolver<K>>::Error;
-
-    fn try_to(&self, key: K) -> Result<Qry<'_, Self::Resolved>, Self::Error>
-    where
-        K: Copy,
-    {
-        Ok(self.to(self.resolve(key)?))
-    }
 }

@@ -22,16 +22,16 @@ where
 
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub))]
-pub enum QueryError<T, U>
+pub enum EitherError<T, U>
 where
     T: Error + 'static,
     U: Error + 'static,
 {
-    Lookup {
+    Left {
         #[snafu(source(from(exact)))]
         source: T,
     },
-    Validation {
+    Right {
         #[snafu(source(from(exact)))]
         source: U,
     },
@@ -39,8 +39,8 @@ where
 
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub(crate)))]
-#[snafu(display("Wrong element kind. Expected {expected:?} but found {found:?}"))]
-pub struct WrongKindError {
+#[snafu(display("Wrong element kind. Expected {expected:?} but found {found}"))]
+pub struct WrongKindError<T> where T: Display + Debug {
     expected: TypeId,
-    found: TypeId,
+    found: T,
 }

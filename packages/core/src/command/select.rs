@@ -1,13 +1,12 @@
 use crate::coord::Coord;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::manager::TileManager;
-use crate::{
-    Area, Axis, Cardinal, Caret, Graph, Node, Sign::*, UncheckedCommandExecutor, prelude::*,
-};
+use crate::{prelude::*, Area, Axis, Cardinal, Caret, Graph, Node, Qry, Sign::*, UncheckedCommandExecutor};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::collections::HashMap;
+use std::fmt::{Debug, Display};
 use std::ops::Deref;
 use itertools::Itertools;
 use uuid::Uuid;
@@ -72,6 +71,20 @@ impl UncheckedCommandExecutor<Focus<Cardinal>> for TileManager {
         Some(*nav)
     }
 }
+impl <C, K, Q> KeyResolver<Focus<K>> for C
+    where K: Copy + Display + Debug + 'static,
+        Q: Copy,
+        Self: KeyResolver<K, Resolved=Q>,
+        for<'a> &'a Self: QueryFactory<Query<Q>:Into<Qry<'a, Caret<Node>>>>
+{
+    type Resolved = Focus<Caret<Node>>;
+
+    type Error = KeyedError<Focus<K>, <Self as KeyResolver<K>>::Error>;
+
+    fn resolve(&self, key: Focus<K>) -> Result<Self::Resolved, Self::Error> {
+        Ok(Focus(*Into::<Qry<Caret<Node>>>::into(self.try_to(key.0).with_context(|_| KeyedSnafu { key })?)))
+    }
+}
 
 impl KeyResolver<Focus<Coord>> for TileManager {
     type Resolved = Focus<Caret<Node>>;
@@ -99,15 +112,6 @@ impl KeyResolver<Focus<Cardinal>> for TileManager {
     }
 }
 
-impl KeyResolver<Focus<Caret<Current>>> for TileManager {
-    type Resolved = Focus<<Self as KeyResolver<Caret<Current>>>::Resolved>;
-
-    type Error = KeyedError<Focus<Caret<Current>>, <Self as KeyResolver<Caret<Current>>>::Error>;
-
-    fn resolve(&self, key: Focus<Caret<Current>>) -> Result<Self::Resolved, Self::Error> {
-        Ok(Focus(self.resolve(key.0).with_context(|_| KeyedSnafu { key })?))
-    }
-}
 
 /// The navigator does it's best to stick to facilitate navigating tiles in a stable and minimal fashion.
 /// When focusing directionally, it will stick to any gutter it is already in if possible for that direction.

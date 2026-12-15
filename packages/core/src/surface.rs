@@ -1,7 +1,7 @@
 use crate::area::Area;
 use crate::caret::Caret;
 use crate::error::{
-    KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu, WrongKindError,
+    KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu, WrongKindError,
     WrongKindSnafu,
 };
 use crate::geometry::{EAST, WEST};
@@ -10,9 +10,8 @@ use crate::line::Line;
 use crate::links::SentinelLinks;
 use crate::node::{Node, NodeKey, NodeNotFound};
 use crate::query::KeyResolver;
-use crate::query::{Qry, Query, SidedQuery, StandardizableQuery, UncheckedQueryFactory};
+use crate::query::{Qry, Query, SidedQuery, StandardizableQuery, QueryFactory};
 use crate::tile::Tile;
-use crate::{BoundedQuery, ToEnumQuery};
 use geotm_macros::Shorthand;
 use itertools::Itertools;
 use serde::de::DeserializeOwned;
@@ -20,7 +19,9 @@ use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, ensure};
 use std::any::TypeId;
 use std::cmp::Ordering;
+use std::fmt::{Debug, Display};
 use uuid::Uuid;
+use crate::{BoundedQuery, ToEnumQuery, ToVariantsQuery};
 
 #[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("%{:?}")]
@@ -56,7 +57,7 @@ impl From<Caret<Surface>> for Caret<Node> {
 impl ToEnumQuery for Qry<'_, Tile> {
     type Enum = Node;
 
-    fn wrap(self) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Context as QueryFactory>::Query<Self::Enum> {
         self.to((*self).into())
     }
 }
@@ -64,7 +65,7 @@ impl ToEnumQuery for Qry<'_, Tile> {
 impl ToEnumQuery for Qry<'_, Caret<Surface>> {
     type Enum = Caret<Node>;
 
-    fn wrap(self) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Enum> {
+    fn wrap(self) -> <Self::Context as QueryFactory>::Query<Self::Enum> {
         self.to(Caret::new(self.node.into(), self.side))
     }
 }
@@ -72,22 +73,22 @@ impl ToEnumQuery for Qry<'_, Caret<Surface>> {
 pub trait SentinelQuery: Query {
     /// If and only if this is a non-empty surface return the area,
     /// made up of tile corners, that encloses all of the interior tiles
-    fn to_interior(self) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Line>>;
-    fn to_sentinel_links(self) -> <Self::Context as UncheckedQueryFactory>::Query<SentinelLinks>;
+    fn to_interior(self) -> Option<<Self::Context as QueryFactory>::Query<Line>>;
+    fn to_sentinel_links(self) -> <Self::Context as QueryFactory>::Query<SentinelLinks>;
 }
 
 pub trait SurfaceQuery: Query {
     /// If and only if this is a non-empty surface return the area,
     /// made up of tile corners, that encloses all of the interior tiles
-    fn to_interior(self) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Area>>;
+    fn to_interior(self) -> Option<<Self::Context as QueryFactory>::Query<Area>>;
 }
 
 pub trait InteriorQuery: Query {
-    fn to_surface(self) -> <Self::Context as UncheckedQueryFactory>::Query<Surface>;
+    fn to_surface(self) -> <Self::Context as QueryFactory>::Query<Surface>;
 }
 
 impl SentinelQuery for Qry<'_, Caret<Surface>> {
-    fn to_interior(self) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Line>> {
+    fn to_interior(self) -> Option<<Self::Context as QueryFactory>::Query<Line>> {
         let mut tiles = self.to_sentinel_links().into_iter();
         let neg = tiles.next().map(|c| c.node)?;
         Some(self.to(Line::new(
@@ -97,13 +98,13 @@ impl SentinelQuery for Qry<'_, Caret<Surface>> {
         )))
     }
 
-    fn to_sentinel_links(self) -> <Self::Context as UncheckedQueryFactory>::Query<SentinelLinks> {
+    fn to_sentinel_links(self) -> <Self::Context as QueryFactory>::Query<SentinelLinks> {
         self.to(SentinelLinks(*self))
     }
 }
 
 impl SurfaceQuery for Qry<'_, Surface> {
-    fn to_interior(self) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Area>> {
+    fn to_interior(self) -> Option<<Self::Context as QueryFactory>::Query<Area>> {
         println!(
             "west: {:#?}",
             self.to_side(WEST)
@@ -134,25 +135,14 @@ impl SurfaceQuery for Qry<'_, Surface> {
 }
 
 impl StandardizableQuery for Qry<'_, Surface> {
-    type Error = KeyedError<Surface, WrongKindError>;
-
-    fn to_normalized(mut self) -> Self {
-        self.0 = self
-            .graph
-            .containing_surfaces
-            .get(&self.0)
-            .copied()
-            .unwrap_or(self.0);
-        self
-    }
-
+    type Error = KeyedError<Surface, WrongKindError<Tile>>;
     fn to_validated(self) -> Result<Self, Self::Error> {
         (|| {
             ensure!(
                 !self.graph.containing_surfaces.contains_key(self.as_ref()),
                 WrongKindSnafu {
                     expected: TypeId::of::<Surface>(),
-                    found: TypeId::of::<Tile>(),
+                    found: Tile(self.0),
                 }
             );
             Ok(self)
@@ -167,25 +157,26 @@ impl Ord for Qry<'_, Caret<Surface>> {
     }
 }
 
-impl KeyResolver<Surface> for Graph {
-    type Resolved = Surface;
-    type Error = KeyedError<
-        Surface,
-        QueryError<NodeNotFound, <Qry<'static, Surface> as StandardizableQuery>::Error>,
-    >;
+impl<'a, K> From<Qry<'a, K>> for Qry<'a, Surface>
+    where Qry<'a, K>: InteriorQuery<Context=&'a Graph>
+{
+    fn from(value: Qry<'a, K>) -> Qry<'a, Surface> {
+       value.to_surface()
+    }
+}
 
-    fn resolve(&self, key: Surface) -> Result<Self::Resolved, Self::Error> {
-        (|| {
-            if !self.bounds.contains_key(key.as_ref()) {
-                Err(NodeNotFound).context(LookupSnafu)
-            } else {
-                Ok(*self
-                    .to(key)
-                    .to_normalized()
-                    .to_validated()
-                    .context(ValidationSnafu)?)
-            }
-        })()
-        .with_context(|_| KeyedSnafu { key })
+impl<C, K> KeyResolver<Surface<K>> for C
+where
+    K: Copy + Display + Debug + 'static,
+    Self: KeyResolver<K>,
+    for<'a> &'a Self: QueryFactory<Query<<Self as KeyResolver<K>>::Resolved>:InteriorQuery,Query<Surface>:SurfaceQuery>
+{
+    type Resolved = Surface;
+    type Error = KeyedError<Surface<K>, <Self as KeyResolver<K>>::Error>;
+
+    fn resolve(&self, key: Surface<K>) -> Result<Self::Resolved, Self::Error> {
+        Ok(*self.try_to(key.0)
+            .with_context(|_| KeyedSnafu { key })?
+            .to_surface())
     }
 }

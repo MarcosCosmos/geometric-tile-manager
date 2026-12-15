@@ -4,12 +4,12 @@ pub mod surface;
 
 use crate::area::Area;
 use crate::command::UncheckedCommandExecutor;
-use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
+use crate::error::{KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu};
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Axis, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign};
 use crate::query::KeyResolver;
-use crate::query::{BoundedQuery, Qry, Query, UncheckedQueryFactory};
+use crate::query::{BoundedQuery, Qry, Query, QueryFactory};
 use crate::{Graph, Node, StandardizableQuery, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
@@ -153,17 +153,16 @@ pub enum TransformError {
     InsufficientSpace,
 }
 
-impl<'a, T, S> StandardizableQuery for Qry<'a, Node<T, S>>
+impl<'a, T, S, E, F> StandardizableQuery for Qry<'a, Node<T, S>>
 where
     T: Copy,
     S: Copy,
-    Qry<'a, T>: StandardizableQuery,
-    Qry<'a, S>: StandardizableQuery,
+    E: Error + 'static,
+    F: Error + 'static,
+    Qry<'a, T>: StandardizableQuery<Error=E>,
+    Qry<'a, S>: StandardizableQuery<Error=F>,
 {
-    type Error = Node<
-        <Qry<'a, T> as StandardizableQuery>::Error,
-        <Qry<'a, S> as StandardizableQuery>::Error,
-    >;
+    type Error = EitherError<E, F>;
 
     fn to_normalized(self) -> Self {
         self.to(match self.variants() {
@@ -175,10 +174,10 @@ where
     fn to_validated(self) -> Result<Self, Self::Error> {
         match self.variants() {
             Node::Tile(tile) => {
-                tile.to_validated().map_err(Node::Tile)?;
+                tile.to_validated().context(LeftSnafu)?;
             }
             Node::Surface(surface) => {
-                surface.to_validated().map_err(Node::Surface)?;
+                surface.to_validated().context(RightSnafu)?;
             }
         }
         Ok(self)
@@ -214,7 +213,7 @@ where
     }
 }
 
-impl<T, S> UncheckedCommandExecutor<Node<T, S>> for Graph
+impl<C, T, S> UncheckedCommandExecutor<Node<T, S>> for C
 where
     T: Copy,
     S: Copy,
@@ -224,13 +223,13 @@ where
     type Outcome = <Self as UncheckedCommandExecutor<T>>::Outcome;
 
     fn execute(&mut self, command: Node<T, S>) -> Self::Outcome {
-        match self.to(command).variants() {
-            Node::Tile(tile) => self.execute(*tile),
-            Node::Surface(surface) => self.execute(*surface),
+        match command {
+            Node::Tile(tile) => self.execute(tile),
+            Node::Surface(surface) => self.execute(surface),
         }
     }
 }
-impl<T, U, S, E> KeyResolver<Transform<T, S>> for Graph
+impl<C, T, U, S, E> KeyResolver<Transform<T, S>> for C
 where
     T: Copy + Display + Debug + 'static,
     U: Copy + Display + Debug + 'static,
@@ -238,19 +237,19 @@ where
     E: Error + 'static,
     Self: KeyResolver<T, Resolved = U>,
     Transform<T, S>: Copy + Display,
-    for<'a> Qry<'a, Transform<U, S>>: StandardizableQuery<Error = E>,
+    for<'a> &'a Self: QueryFactory<Query<Transform<U, S>>: StandardizableQuery<Error=E>>
 {
     type Resolved = Transform<U, S>;
 
-    type Error = KeyedError<Transform<T, S>, QueryError<<Self as KeyResolver<T>>::Error, E>>;
+    type Error = KeyedError<Transform<T, S>, EitherError<<Self as KeyResolver<T>>::Error, E>>;
 
     fn resolve(&self, key: Transform<T, S>) -> Result<Self::Resolved, Self::Error> {
         let qry = (|| {
             (|| Ok(self.to(Transform::new(self.resolve(key.target)?, key.shape))))()
-                .context(LookupSnafu)?
+                .context(LeftSnafu)?
                 .to_normalized()
                 .to_validated()
-                .context(ValidationSnafu)
+                .context(RightSnafu)
         })()
         .with_context(|_| KeyedSnafu { key })?;
         Ok(*qry)

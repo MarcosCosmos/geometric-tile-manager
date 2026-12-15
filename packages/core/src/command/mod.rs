@@ -68,7 +68,7 @@ where
     type Error = <Self as KeyResolver<C>>::Error;
 
     fn try_execute(&mut self, command: C) -> Result<Self::Response, Self::Error> {
-        let resolved = self.resolve(command)?;
+        let resolved = (*self).resolve(command)?;
         Ok(Response::new(resolved, self.execute(resolved)))
     }
 }

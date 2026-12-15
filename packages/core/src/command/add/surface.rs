@@ -4,11 +4,12 @@ use crate::command::transform::surface::SurfaceShape;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::graph::{Graph, NeighbourhoodGroup};
 use crate::query::KeyResolver;
-use crate::query::{Qry, Query, UncheckedQueryFactory};
+use crate::query::{Qry, Query, QueryFactory};
 use crate::surface::Surface;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
+use std::error::Error;
 use std::fmt::Debug;
 
 // todo: expand the concept of the guide to include both a line and an axis bounds?
@@ -36,10 +37,14 @@ impl<'a> StandardizableQuery for Qry<'a, AddSurface> {
     }
 }
 
-impl KeyResolver<AddSurface> for Graph {
+impl<C, E> KeyResolver<AddSurface> for C
+where
+    E: Error + 'static,
+    for<'a> &'a C: QueryFactory<Query<AddSurface>: StandardizableQuery<Error = E>>,
+{
     type Resolved = AddSurface;
 
-    type Error = <Qry<'static, AddSurface> as StandardizableQuery>::Error;
+    type Error = E;
 
     fn resolve(&self, key: AddSurface) -> Result<Self::Resolved, Self::Error> {
         Ok(*self.to(key).to_normalized().to_validated()?)

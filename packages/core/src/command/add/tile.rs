@@ -1,3 +1,4 @@
+use std::error::Error;
 use crate::area::AreaQuery;
 use crate::caret::Caret;
 use crate::command::UncheckedCommandExecutor;
@@ -6,12 +7,12 @@ use crate::command::transform::{
     ShapeResolver, Transform, TransformQuery, TransformSurroundings,
 };
 use crate::command::transform::{TransformError, UnnecessarySentinelSnafu};
-use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
+use crate::error::{KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu, WrongKindError};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, AxisBounds, Cardinal, EAST, NORTH, SOUTH, Sign, WEST};
 use crate::graph::Graph;
 use crate::navigation::IterableQuery;
-use crate::query::{Auto, Query, QueryFactory, UncheckedQueryFactory};
+use crate::query::{Auto, Query, QueryFactory};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display};
@@ -167,27 +168,29 @@ impl StandardizableQuery for Qry<'_, AddTile<Surface, Auto>> {
     }
 }
 
-impl<Q, U, K, S> KeyResolver<AddTile<Q, U>> for Graph
+impl<C, K, S, Q, R, E, F> KeyResolver<AddTile<K, S>> for C
 where
     Q: Copy + Display + Debug + 'static,
-    U: Copy + Display + Debug + 'static,
     K: Copy + Display + Debug + 'static,
     S: Copy + Display + Debug + 'static,
-    Self: KeyResolver<Q, Resolved = K>,
-    Self: ShapeResolver<AddTile<K, U>, Resolved = AddTile<K, S>>,
+    R: Copy + Display + Debug + 'static,
+    E: Error + 'static,
+    F: Error + 'static,
+    Self: KeyResolver<K, Resolved = Q, Error=E>,
+    Self: ShapeResolver<AddTile<Q, S>, Resolved = R, Error=F>
 {
-    type Resolved = AddTile<K, S>;
+    type Resolved = R;
 
     type Error = KeyedError<
-        AddTile<Q, U>,
-        QueryError<<Self as KeyResolver<Q>>::Error, <Self as ShapeResolver<AddTile<K, U>>>::Error>,
+        AddTile<K, S>,
+        EitherError<E, F>,
     >;
 
-    fn resolve(&self, key: AddTile<Q, U>) -> Result<Self::Resolved, Self::Error> {
+    fn resolve(&self, key: AddTile<K, S>) -> Result<Self::Resolved, Self::Error> {
         (|| {
-            let destination = *self.try_to(key.target).context(LookupSnafu)?;
+            let destination = self.resolve(key.target).context(LeftSnafu)?;
             self.resolve_shape(AddTile::new(destination, key.shape))
-                .context(ValidationSnafu)
+                .context(RightSnafu)
         })()
         .with_context(|_| KeyedSnafu { key })
     }
@@ -244,7 +247,7 @@ where
     }
 }
 
-impl<S> KeyResolver<AddTile<Caret<Node>, S>> for Graph
+impl<S> ShapeResolver<AddTile<Caret<Node>, S>> for Graph
 where
     S: Copy + Display + Debug + 'static,
     Self: ShapeResolver<AddTile<Caret<Tile>, S>> + ShapeResolver<AddTile<Surface, Auto>>,
@@ -253,21 +256,21 @@ where
         <Self as ShapeResolver<AddTile<Caret<Tile>, S>>>::Resolved,
         <Self as ShapeResolver<AddTile<Surface, Auto>>>::Resolved,
     >;
-    type Error = Node<
+    type Error = EitherError<
         <Self as ShapeResolver<AddTile<Caret<Tile>, S>>>::Error,
         <Self as ShapeResolver<AddTile<Surface, Auto>>>::Error,
     >;
 
-    fn resolve(&self, key: AddTile<Caret<Node>, S>) -> Result<Self::Resolved, Self::Error> {
+    fn resolve_shape(&self, key: AddTile<Caret<Node>, S>) -> Result<Self::Resolved, Self::Error> {
         let result: Result<Self::Resolved, Self::Error> = match self.to(key.target).variants() {
             Node::Tile(tile) => self
                 .resolve_shape(AddTile::new(*tile, key.shape))
                 .map(Self::Resolved::Tile)
-                .map_err(Self::Error::Tile),
+                .context(LeftSnafu),
             Node::Surface(surface) => self
                 .resolve_shape(AddTile::<Surface, _>::new(surface.node, Auto))
                 .map(Self::Resolved::Surface)
-                .map_err(Self::Error::Surface),
+                .context(RightSnafu),
         };
         result
     }

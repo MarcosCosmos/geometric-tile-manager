@@ -1,7 +1,8 @@
+use std::error::Error;
 use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::query::KeyResolver;
-use crate::query::UncheckedQueryFactory;
+use crate::query::QueryFactory;
 use crate::{Cardinal, Caret, CaretQuery, Graph, SidedQuery, Surface};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
@@ -12,30 +13,21 @@ use uuid::Uuid;
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("DeleteSurface({:?})")]
-pub struct DeleteSurface<T = Surface>(#[serde(bound = "T: Serialize + DeserializeOwned")] pub T);
+pub struct DeleteSurface<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub Surface<K>);
 
-impl<T> KeyResolver<DeleteSurface<T>> for Graph
+impl<C, K, E> KeyResolver<DeleteSurface<K>> for C
 where
-    T: Copy + Display + Debug + 'static,
-    Self: KeyResolver<T, Resolved = Surface>,
+    K: Copy + Display + Debug + 'static,
+    E: Error + 'static,
+    Self: KeyResolver<Surface<K>, Resolved = Surface, Error = E>,
 {
     type Resolved = DeleteSurface;
-    type Error = KeyedError<DeleteSurface<T>, <Self as KeyResolver<T>>::Error>;
-
-    fn resolve(&self, key: DeleteSurface<T>) -> Result<Self::Resolved, Self::Error> {
+    type Error = KeyedError<DeleteSurface<K>, E>;
+    
+    fn resolve(&self, key: DeleteSurface<K>) -> Result<Self::Resolved, Self::Error> {
         Ok(DeleteSurface(
             self.resolve(key.0).with_context(|_| KeyedSnafu { key })?,
         ))
-    }
-}
-
-impl KeyResolver<DeleteSurface<Uuid>> for Graph {
-    type Resolved = DeleteSurface;
-    type Error = KeyedError<DeleteSurface<Uuid>, <Self as KeyResolver<DeleteSurface>>::Error>;
-
-    fn resolve(&self, key: DeleteSurface<Uuid>) -> Result<Self::Resolved, Self::Error> {
-        self.resolve(DeleteSurface(Surface(key.0)))
-            .with_context(|_| KeyedSnafu { key })
     }
 }
 

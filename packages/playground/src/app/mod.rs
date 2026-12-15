@@ -1,18 +1,18 @@
-use std::error::Error;
-use std::fmt::{Debug, Display};
-use std::ops::Deref;
 use eframe::emath::{Rect, Vec2};
 use eframe::epaint::{CornerRadius, Stroke};
 use eframe::wgpu::naga::CooperativeRole::C;
-use egui::epaint::{CircleShape, RectShape};
-use egui::{pos2, Color32, Key, Pos2, Rangef, Sense, Shape, StrokeKind, Modifiers, PointerButton};
-use egui::debug_text::print;
 use egui::Key::K;
+use egui::debug_text::print;
+use egui::epaint::{CircleShape, RectShape};
+use egui::{Color32, Key, Modifiers, PointerButton, Pos2, Rangef, Sense, Shape, StrokeKind, pos2};
 use geotm_core::Axis::*;
 use geotm_core::Sign::*;
 use geotm_core::prelude::*;
 use geotm_core::*;
 use log::log;
+use std::error::Error;
+use std::fmt::{Debug, Display};
+use std::ops::Deref;
 
 pub mod test;
 
@@ -62,15 +62,19 @@ mod tests {
     }
 }
 
-pub trait LogExt<T,E> {
+pub trait LogExt<T, E> {
     fn log(&self);
 }
 
-pub trait DebugLogExt<T,E> {
+pub trait DebugLogExt<T, E> {
     fn log(&self);
 }
 
-impl <T, E> LogExt<T,E> for Result<T,E> where T: Display, E: Display {
+impl<T, E> LogExt<T, E> for Result<T, E>
+where
+    T: Display,
+    E: Display,
+{
     fn log(&self) {
         match self {
             Ok(data) => println!("{}", data),
@@ -78,7 +82,10 @@ impl <T, E> LogExt<T,E> for Result<T,E> where T: Display, E: Display {
         }
     }
 }
-impl <E> DebugLogExt<(), E> for Result<(),E> where E: Display {
+impl<E> DebugLogExt<(), E> for Result<(), E>
+where
+    E: Display,
+{
     fn log(&self) {
         match self {
             Ok(data) => println!("{:?}", data),
@@ -107,7 +114,9 @@ impl Playground {
                 Box::new(|state| {
                     state
                         .manager
-                        .try_execute(AddTile::new(Caret::new(Current, WEST), Auto))
+                        .try_execute(
+                            AddTile::new(Caret::new(Current, WEST), Auto)
+                        )
                         .log()
                 }),
                 Box::new(|state| {
@@ -128,10 +137,7 @@ impl Playground {
                         .try_execute(AddTile::new(Caret::new(Current, NORTH), Auto))
                         .log()
                 }),
-                Box::new(|state| {
-                    state.manager.try_execute(Focus(EAST))
-                        .log()
-                }),
+                Box::new(|state| state.manager.try_execute(Focus(EAST)).log()),
                 Box::new(|state| {
                     state
                         .manager
@@ -268,7 +274,7 @@ impl eframe::App for Playground {
                     task(self);
                     println!("result: {:#?}", self.manager.graph());
                 } else {
-                    ui.ctx().input(|input|{
+                    ui.ctx().input(|input| {
                         for event in &input.events {
                             match event {
                                 egui::Event::Key {
@@ -276,59 +282,69 @@ impl eframe::App for Playground {
                                     modifiers,
                                     pressed: true,
                                     ..
-                                } if matches!(key, Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown) => {
+                                } if matches!(
+                                    key,
+                                    Key::ArrowLeft
+                                        | Key::ArrowRight
+                                        | Key::ArrowUp
+                                        | Key::ArrowDown
+                                ) =>
+                                {
                                     let direction = match key {
                                         Key::ArrowLeft => WEST,
                                         Key::ArrowRight => EAST,
                                         Key::ArrowUp => NORTH,
                                         Key::ArrowDown => SOUTH,
-                                        _ => panic!("impossible")
+                                        _ => panic!("impossible"),
                                     };
 
                                     if matches!(modifiers, Modifiers { ctrl: true, .. }) {
-                                        self.manager.try_execute(Focus(Caret::new(Current, direction)))
+                                        self.manager
+                                            .try_execute(Focus(Caret::new(Current, direction)))
                                             .log();
                                     } else {
-                                        self.manager.try_execute(Focus(direction))
-                                            .log();
+                                        self.manager.try_execute(Focus(direction)).log();
                                     }
 
                                     break;
-                                },
+                                }
                                 egui::Event::Key {
                                     key: Key::Enter,
                                     modifiers,
                                     pressed: true,
                                     ..
                                 } => {
-                                    self.manager.try_execute(AddTile::new(Current, Auto))
-                                        .log();
+                                    self.manager.try_execute(AddTile::new(Current, Auto)).log();
                                     break;
-                                },
+                                }
                                 egui::Event::Key {
                                     key: Key::Delete,
                                     modifiers,
                                     pressed: true,
                                     ..
                                 } => {
-                                    self.manager.try_execute(DeleteTile::new(Current, Current))
+                                    self.manager
+                                        .try_execute(DeleteTile::new(Current, Auto))
                                         .log();
                                     println!("result: {:#?}", self.manager.graph());
                                     break;
-                                },
+                                }
                                 egui::Event::PointerButton {
                                     pos: Pos2 { x, y },
                                     button: PointerButton::Primary,
                                     pressed: true,
                                     ..
                                 } => {
-                                    self.manager.try_execute(Focus(Coord { x: *x as i32, y: *y as i32 }))
+                                    self.manager
+                                        .try_execute(Focus(Coord {
+                                            x: *x as i32,
+                                            y: *y as i32,
+                                        }))
                                         .log();
                                     break;
                                 }
-                                _ => {},
+                                _ => {}
                             }
-
                         }
                     })
                 }
@@ -404,7 +420,8 @@ impl eframe::App for Playground {
                     });
                     painter.add(Shape::LineSegment {
                         points: Sign::ALL.map(|sign: Sign| {
-                            let mut coord = Coord::new(caret_bounds.side_location, caret_bounds.side_location);
+                            let mut coord =
+                                Coord::new(caret_bounds.side_location, caret_bounds.side_location);
                             coord[!selection.caret.side.axis] = caret_bounds.axis_bounds[sign];
                             let Coord { x, y } = coord;
                             Pos2::new(x as f32, y as f32)

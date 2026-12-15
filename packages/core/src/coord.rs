@@ -52,17 +52,17 @@ pub fn distance(coord: Coord, bounds: AreaBounds) -> f32 {
 }
 
 pub trait CoordQuery: Query {
-    fn to_node(self) -> Option<<Self::Context as UncheckedQueryFactory>::Query<Node>>;
+    fn to_node(self) -> Option<<Self::Context as QueryFactory>::Query<Node>>;
 }
 
 pub trait ClosestSideExt: SidedQuery {
     fn to_closest_side(
         self,
         target: Coord,
-    ) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Side>;
+    ) -> <Self::Context as QueryFactory>::Query<Self::Side>;
 }
 
-impl KeyResolver<Coord> for Graph {
+impl <C> KeyResolver<Coord> for C where for<'a> &'a C: IntoIterator<Item=Qry<'a, Node>>{
     type Resolved = Node;
     type Error = KeyedError<Coord, NodeNotFound>;
 
@@ -70,7 +70,7 @@ impl KeyResolver<Coord> for Graph {
     /// For points inside surfaces, it will prefer any tiles inside the surface over the surface itself,
     /// but it otherwise targets the nearest node in general.
     fn resolve(&self, key: Coord) -> Result<Self::Resolved, Self::Error> {
-        self.iter()
+        self.into_iter()
             .map(|node| (node, distance(key, node.bounds())))
             .min_by(|(a, dist_a), (b, dist_b)| {
                 match ((a.variants(), dist_a), (b.variants(), dist_b)) {
@@ -93,29 +93,15 @@ impl KeyResolver<Coord> for Graph {
     }
 }
 
-impl KeyResolver<Surface<Coord>> for Graph {
-    type Resolved = Surface;
-    type Error = KeyedError<Surface<Coord>, <Self as KeyResolver<Coord>>::Error>;
-
-    /// This method finds the node nearest to the given point, if any nodes (at all) exist.
-    /// For points inside surfaces, it will prefer any tiles inside the surface over the surface itself,
-    /// but it otherwise targets the nearest node in general.
-    fn resolve(&self, key: Surface<Coord>) -> Result<Self::Resolved, Self::Error> {
-        Ok(*self
-            .to(self.resolve(key.0).with_context(|_| KeyedSnafu { key })?)
-            .to_surface())
-    }
-}
-
 impl<K> ClosestSideExt for Qry<'_, K>
 where
     Self: SidedQuery + Copy,
-    <Self::Context as UncheckedQueryFactory>::Query<Self::Side>: BoundedQuery<LineBounds>,
+    <Self::Context as QueryFactory>::Query<Self::Side>: BoundedQuery<LineBounds>,
 {
     fn to_closest_side(
         self,
         target: Coord,
-    ) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Side> {
+    ) -> <Self::Context as QueryFactory>::Query<Self::Side> {
         let (caret, _) = Cardinal::ALL
             .iter()
             .map(|&dir| {

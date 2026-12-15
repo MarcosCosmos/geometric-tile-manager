@@ -1,7 +1,8 @@
+use crate::command::Nil;
 use crate::command::select::{Current, FocusNavigator, NoFocusError, NoFocusSnafu};
 use crate::command::transform::hint::Hint;
 use crate::coord::ClosestSideExt;
-use crate::error::{KeyedError, KeyedSnafu, LookupSnafu, QueryError, ValidationSnafu};
+use crate::error::{EitherError, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::prelude::*;
 use crate::{
     AddSurface, AddTile, Area, Auto, AxisBounds, AxisShape, Cardinal, Caret, DeleteSurface,
@@ -13,7 +14,6 @@ use snafu::ResultExt;
 use std::collections::HashMap;
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
-use crate::command::Nil;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TileManager {
@@ -97,7 +97,22 @@ impl TileManager {
     }
 }
 
-impl<'a> UncheckedQueryFactory for &'a TileManager {
+impl<'a> IntoIterator for &'a TileManager {
+    type Item = Qry<'a, Node>;
+    type IntoIter = crate::graph::Iter<'a>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.iter()
+    }
+}
+
+impl AsRef<Graph> for TileManager {
+    fn as_ref(&self) -> &Graph {
+        &self.graph
+    }
+}
+
+impl<'a> QueryFactory for &'a TileManager {
     type Query<K>
     where
         K: Copy,
@@ -111,32 +126,25 @@ impl<'a> UncheckedQueryFactory for &'a TileManager {
     }
 }
 
-impl<K> QueryFactory<K> for TileManager
-where
-    K: Copy + Display + Debug,
-    Self: KeyResolver<K>,
-{
-    type Resolved = <Self as KeyResolver<K>>::Resolved;
-    type Error = <Self as KeyResolver<K>>::Error;
+impl KeyResolver<Uuid> for TileManager {
+    type Resolved = <Graph as KeyResolver<Uuid>>::Resolved;
+    type Error = <Graph as KeyResolver<Uuid>>::Error;
 
-    fn try_to(&self, key: K) -> Result<Qry<'_, Self::Resolved>, Self::Error>
-    where
-        K: Copy,
-    {
-        Ok(self.graph.to(self.resolve(key)?))
+    fn resolve(&self, key: Uuid) -> Result<Self::Resolved, Self::Error> {
+        self.graph.resolve(key)
     }
 }
 
-impl<K> KeyResolver<K> for TileManager
+impl<K> ShapeResolver<K> for TileManager
 where
     K: Display + Debug,
-    Graph: KeyResolver<K>,
+    Graph: ShapeResolver<K>,
 {
-    type Resolved = <Graph as KeyResolver<K>>::Resolved;
-    type Error = <Graph as KeyResolver<K>>::Error;
+    type Resolved = <Graph as ShapeResolver<K>>::Resolved;
+    type Error = <Graph as ShapeResolver<K>>::Error;
 
-    fn resolve(&self, key: K) -> Result<Self::Resolved, Self::Error> {
-        self.graph.resolve(key)
+    fn resolve_shape(&self, key: K) -> Result<Self::Resolved, Self::Error> {
+        self.graph.resolve_shape(key)
     }
 }
 
@@ -159,108 +167,12 @@ impl KeyResolver<Caret<Current>> for TileManager {
     type Error = KeyedError<Caret<Current>, <Self as KeyResolver<Current>>::Error>;
 
     fn resolve(&self, key: Caret<Current>) -> Result<Self::Resolved, Self::Error> {
-        let mut result = self.resolve(Current).with_context(|_| KeyedSnafu { key })?;
-        result.side = key.side;
-        Ok(result)
-    }
-}
-
-impl KeyResolver<DeleteTile<Current, Current>> for TileManager {
-    type Resolved = <Graph as KeyResolver<DeleteTile<Tile, Hint<Cardinal>>>>::Resolved;
-    type Error = KeyedError<
-        DeleteTile<Current, Current>,
-        QueryError<
-            <Self as KeyResolver<Current>>::Error,
-            <Graph as KeyResolver<DeleteTile<Tile, Hint<Cardinal>>>>::Error,
-        >,
-    >;
-
-    fn resolve(&self, key: DeleteTile<Current, Current>) -> Result<Self::Resolved, Self::Error> {
-        (|| {
-            let current = self.resolve(key.target).context(LookupSnafu)?;
-            self.graph
-                .resolve(DeleteTile::new(
-                    Tile(*current.node.as_ref()),
-                    Hint::Maybe(current.side),
-                ))
-                .context(ValidationSnafu)
-        })()
-        .with_context(|_| KeyedSnafu { key })
-    }
-}
-
-impl<S> KeyResolver<DeleteTile<Current, S>> for TileManager
-where
-    S: Copy + Display + Debug + 'static,
-    Graph: KeyResolver<DeleteTile<Tile, S>>,
-{
-    type Resolved = <Graph as KeyResolver<DeleteTile<Tile, S>>>::Resolved;
-    type Error = KeyedError<
-        DeleteTile<Current, S>,
-        QueryError<
-            <Self as KeyResolver<Current>>::Error,
-            <Graph as KeyResolver<DeleteTile<Tile, S>>>::Error,
-        >,
-    >;
-
-    fn resolve(&self, key: DeleteTile<Current, S>) -> Result<Self::Resolved, Self::Error> {
-        (|| {
-            let current = self.resolve(key.target).context(LookupSnafu)?;
-            self.graph
-                .resolve(DeleteTile::new(Tile(*current.node.as_ref()), key.shape))
-                .context(ValidationSnafu)
-        })()
-        .with_context(|_| KeyedSnafu { key })
-    }
-}
-
-impl<S> KeyResolver<AddTile<Current, S>> for TileManager
-where
-    S: Copy + Display + Debug + 'static,
-    Graph: KeyResolver<AddTile<Caret<Node>, S>>,
-{
-    type Resolved = <Graph as KeyResolver<AddTile<Caret<Node>, S>>>::Resolved;
-    type Error = KeyedError<
-        AddTile<Current, S>,
-        QueryError<
-            <Self as KeyResolver<Current>>::Error,
-            <Graph as KeyResolver<AddTile<Caret<Node>, S>>>::Error,
-        >,
-    >;
-
-    fn resolve(&self, key: AddTile<Current, S>) -> Result<Self::Resolved, Self::Error> {
-        (|| {
-            let current = self.resolve(key.target).context(LookupSnafu)?;
-            self.graph
-                .resolve(AddTile::new(current, key.shape))
-                .context(ValidationSnafu)
-        })()
-        .with_context(|_| KeyedSnafu { key })
-    }
-}
-
-impl<S> KeyResolver<AddTile<Caret<Current>, S>> for TileManager
-where
-    S: Copy + Display + Debug + 'static,
-    Graph: KeyResolver<AddTile<Caret<Node>, S>>,
-{
-    type Resolved = <Graph as KeyResolver<AddTile<Caret<Node>, S>>>::Resolved;
-    type Error = KeyedError<
-        AddTile<Caret<Current>, S>,
-        QueryError<
-            <Self as KeyResolver<Caret<Current>>>::Error,
-            <Graph as KeyResolver<AddTile<Caret<Node>, S>>>::Error,
-        >,
-    >;
-
-    fn resolve(&self, key: AddTile<Caret<Current>, S>) -> Result<Self::Resolved, Self::Error> {
-        (|| {
-            let current = self.resolve(key.target).context(LookupSnafu)?;
-            self.graph
-                .resolve(AddTile::new(current, key.shape))
-                .context(ValidationSnafu)
-        })()
-        .with_context(|_| KeyedSnafu { key })
+        Ok(Caret::new(
+            self.resolve(Current)
+                .with_context(|_| KeyedSnafu { key })?
+                .node,
+            key.side,
+        ))
     }
 }
 
@@ -275,7 +187,7 @@ where
     type Error = <Self as KeyResolver<C>>::Error;
 
     fn try_execute(&mut self, command: C) -> Result<Self::Response, Self::Error> {
-        let resolved = self.resolve(command)?;
+        let resolved = (*self).resolve(command)?;
         Ok(Response::new(resolved, self.execute(resolved)))
     }
 }
@@ -345,14 +257,14 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for TileManager {
         } else {
             None
         };
-        let outcome =self.graph.execute(command);
+        let outcome = self.graph.execute(command);
         self.prune();
         if let Some(coord) = coord
-            && let Ok(nearest) = self.resolve(coord)
+            && let Ok(nearest) = (*self).resolve(coord)
         {
             self.navigate_or_set_with(|manager| *manager.graph.to(nearest).to_closest_side(coord));
         }
-        
+
         outcome
     }
 }
@@ -370,11 +282,11 @@ impl UncheckedCommandExecutor<DeleteSurface> for TileManager {
         let outcome = self.graph.execute(command);
         self.prune();
         if let Some(coord) = coord
-            && let Ok(nearest) = self.resolve(coord)
+            && let Ok(nearest) = (*self).resolve(coord)
         {
             self.navigate_or_set_with(|manager| *manager.graph.to(nearest).to_closest_side(coord));
         }
-        
+
         outcome
     }
 }
@@ -390,19 +302,5 @@ impl UncheckedCommandExecutor<Transform<Area, AxisShape>> for TileManager {
     type Outcome = <Graph as UncheckedCommandExecutor<Transform<Area, AxisShape>>>::Outcome;
     fn execute(&mut self, command: Transform<Area, AxisShape>) -> Self::Outcome {
         self.graph.execute(command)
-    }
-}
-
-impl<T, S> UncheckedCommandExecutor<Node<T, S>> for TileManager
-where
-    Self: UncheckedCommandExecutor<T>
-        + UncheckedCommandExecutor<S, Outcome = <Self as UncheckedCommandExecutor<T>>::Outcome>,
-{
-    type Outcome = <Self as UncheckedCommandExecutor<T>>::Outcome;
-    fn execute(&mut self, command: Node<T, S>) -> Self::Outcome {
-        match command {
-            Node::Tile(tile) => self.execute(tile),
-            Node::Surface(surface) => self.execute(surface),
-        }
     }
 }

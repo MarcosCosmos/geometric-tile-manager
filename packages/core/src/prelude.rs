@@ -12,9 +12,8 @@ pub use crate::navigation::IterableQuery;
 pub use crate::navigation::Navigation;
 pub use crate::navigation::NavigationMut;
 pub use crate::query::Query;
-pub use crate::query::QueryFactory;
 pub use crate::query::SidedQuery;
-pub use crate::query::UncheckedQueryFactory;
+pub use crate::query::QueryFactory;
 pub use crate::query::{
     BoundedQuery, GroupQuery, GroupableQuery, KeyResolver, StandardizableQuery,
 };

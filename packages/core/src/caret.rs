@@ -3,7 +3,7 @@ use crate::geometry::{Cardinal, LineBounds, Sign};
 use crate::graph::Graph;
 use crate::links::Neighbours;
 use crate::node::NodeKey;
-use crate::query::{BoundedQuery, Qry, Query, SidedQuery, UncheckedQueryFactory};
+use crate::query::{BoundedQuery, Qry, Query, SidedQuery, QueryFactory};
 
 use crate::navigation::Navigation;
 use crate::query::KeyResolver;
@@ -34,11 +34,11 @@ impl<K> Caret<K> {
 
 pub trait CaretQuery: Query {
     type Node: Copy;
-    fn to_node(self) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Node>;
+    fn to_node(self) -> <Self::Context as QueryFactory>::Query<Self::Node>;
 
     fn to_neighbours(
         self,
-    ) -> <Self::Context as UncheckedQueryFactory>::Query<Neighbours<Self::Node>>;
+    ) -> <Self::Context as QueryFactory>::Query<Neighbours<Self::Node>>;
 }
 
 pub trait CaretNavigationMut<N> {
@@ -63,17 +63,17 @@ where
 
 impl<N> CaretQuery for Qry<'_, Caret<N>>
 where
-    N: Copy,
+    N: NodeKey,
 {
     type Node = N;
 
-    fn to_node(self) -> <Self::Context as UncheckedQueryFactory>::Query<Self::Node> {
+    fn to_node(self) -> <Self::Context as QueryFactory>::Query<Self::Node> {
         self.to(self.node)
     }
 
     fn to_neighbours(
         self,
-    ) -> <Self::Context as UncheckedQueryFactory>::Query<Neighbours<Self::Node>> {
+    ) -> <Self::Context as QueryFactory>::Query<Neighbours<Self::Node>> {
         self.to(Neighbours(*self))
     }
 }
@@ -105,41 +105,17 @@ impl Navigation for Qry<'_, Caret<Tile>> {
     }
 }
 
-impl KeyResolver<Caret<Tile>> for Graph {
-    type Resolved = Caret<Tile>;
-    type Error = KeyedError<Caret<Tile>, <Self as KeyResolver<Tile>>::Error>;
-
-    fn resolve(&self, key: Caret<Tile>) -> Result<Self::Resolved, Self::Error> {
-        Ok(Caret::new(
-            self.resolve(key.node)
-                .with_context(|_| KeyedSnafu { key })?,
-            key.side,
-        ))
-    }
-}
-
-impl KeyResolver<Caret<Surface>> for Graph {
-    type Resolved = Caret<Surface>;
-    type Error = KeyedError<Caret<Surface>, <Self as KeyResolver<Surface>>::Error>;
-
-    fn resolve(&self, key: Caret<Surface>) -> Result<Self::Resolved, Self::Error> {
-        Ok(Caret::new(
-            self.resolve(key.node)
-                .with_context(|_| KeyedSnafu { key })?,
-            key.side,
-        ))
-    }
-}
-
-impl<N> KeyResolver<Caret<N>> for Graph
+impl<C, K, R> KeyResolver<Caret<K>> for C
 where
-    N: Copy + Display + Debug + 'static,
-    Self: KeyResolver<N, Resolved = Node>,
+    R: Copy,
+    K: Copy + Display + Debug + 'static,
+    Self: KeyResolver<K, Resolved=R>,
+    for<'a> Qry<'a, Caret<R>>: CaretQuery
 {
-    type Resolved = Caret<<Self as KeyResolver<N>>::Resolved>;
-    type Error = KeyedError<Caret<N>, <Self as KeyResolver<N>>::Error>;
+    type Resolved = Caret<R>;
+    type Error = KeyedError<Caret<K>, <Self as KeyResolver<K>>::Error>;
 
-    fn resolve(&self, key: Caret<N>) -> Result<Self::Resolved, Self::Error> {
+    fn resolve(&self, key: Caret<K>) -> Result<Self::Resolved, Self::Error> {
         Ok(Caret::new(
             self.resolve(key.node)
                 .with_context(|_| KeyedSnafu { key })?,

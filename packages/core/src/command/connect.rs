@@ -1,29 +1,33 @@
 use crate::Sign::{Negative, Positive};
 use crate::command::{Nil, UncheckedCommandExecutor};
-use crate::error::{KeyedError, KeyedSnafu, QueryError};
-use crate::error::{LookupSnafu, ValidationSnafu};
+use crate::error::{EitherError, KeyedError, KeyedSnafu};
+use crate::error::{LeftSnafu, RightSnafu};
 use crate::query::KeyResolver;
-use crate::query::{Qry, Query, UncheckedQueryFactory};
-use crate::{Axis, Cardinal, CaretQuery, Graph, SidedQuery, Sign, StandardizableQuery, Surface};
+use crate::query::{Qry, Query, QueryFactory};
+use crate::{
+    Axis, Cardinal, CaretQuery, Graph, SidedQuery, Sign, StandardizableQuery, Surface, Tile,
+};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
+use std::error::Error;
+use std::fmt::{Debug, Display};
 use std::ops::{Index, IndexMut};
 use uuid::Uuid;
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("Connect({negative:?}, {positive:?}, {axis:?})")]
-pub struct Connect<T = Surface> {
-    pub negative: T,
-    pub positive: T,
+pub struct Connect<K = Surface> {
+    pub negative: K,
+    pub positive: K,
     pub axis: Axis,
 }
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("Disconnect({negative:?}, {positive:?}, {axis:?})")]
-pub struct Disconnect<T = Surface> {
-    pub negative: T,
-    pub positive: T,
+pub struct Disconnect<K = Surface> {
+    pub negative: K,
+    pub positive: K,
     pub axis: Axis,
 }
 
@@ -39,8 +43,8 @@ pub enum ConnectivityError {
     AlreadyConnectedWrongOrder,
 }
 
-impl<T> Connect<T> {
-    pub fn new(a: T, b: T, axis: Axis) -> Self {
+impl<K> Connect<K> {
+    pub fn new(a: K, b: K, axis: Axis) -> Self {
         Self {
             negative: a,
             positive: b,
@@ -49,8 +53,8 @@ impl<T> Connect<T> {
     }
 }
 
-impl<T> Index<Sign> for Connect<T> {
-    type Output = T;
+impl<K> Index<Sign> for Connect<K> {
+    type Output = K;
 
     fn index(&self, index: Sign) -> &Self::Output {
         match index {
@@ -60,7 +64,7 @@ impl<T> Index<Sign> for Connect<T> {
     }
 }
 
-impl<T> IndexMut<Sign> for Connect<T> {
+impl<K> IndexMut<Sign> for Connect<K> {
     fn index_mut(&mut self, index: Sign) -> &mut Self::Output {
         match index {
             Negative => &mut self.negative,
@@ -69,8 +73,8 @@ impl<T> IndexMut<Sign> for Connect<T> {
     }
 }
 
-impl<T> Disconnect<T> {
-    pub fn new(negative: T, positive: T, axis: Axis) -> Self {
+impl<K> Disconnect<K> {
+    pub fn new(negative: K, positive: K, axis: Axis) -> Self {
         Self {
             negative,
             positive,
@@ -79,8 +83,8 @@ impl<T> Disconnect<T> {
     }
 }
 
-impl<T> Index<Sign> for Disconnect<T> {
-    type Output = T;
+impl<K> Index<Sign> for Disconnect<K> {
+    type Output = K;
 
     fn index(&self, index: Sign) -> &Self::Output {
         match index {
@@ -90,7 +94,7 @@ impl<T> Index<Sign> for Disconnect<T> {
     }
 }
 
-impl<T> IndexMut<Sign> for Disconnect<T> {
+impl<K> IndexMut<Sign> for Disconnect<K> {
     fn index_mut(&mut self, index: Sign) -> &mut Self::Output {
         match index {
             Negative => &mut self.negative,
@@ -153,77 +157,69 @@ impl StandardizableQuery for Qry<'_, Disconnect<Surface>> {
     }
 }
 
-impl KeyResolver<Connect<Surface>> for Graph {
+impl<C, K, E, F> KeyResolver<Connect<K>> for C
+where
+    K: Copy + Display + Debug + 'static,
+    E: Error + 'static,
+    F: Error + 'static,
+    Self: KeyResolver<K, Error = E>,
+    for<'a> &'a Self: QueryFactory<
+            Query<<Self as KeyResolver<K>>::Resolved>: Into<
+                <&'a Self as QueryFactory>::Query<Surface>,
+            >,
+            Query<Connect<Surface>>: StandardizableQuery<Error = F>,
+        >,
+{
     type Resolved = Connect<Surface>;
-    type Error = QueryError<
-        KeyedError<Connect<Surface>, <Self as KeyResolver<Surface>>::Error>,
-        <Qry<'static, Connect<Surface>> as StandardizableQuery>::Error,
-    >;
+    type Error = KeyedError<Connect<K>, EitherError<E, F>>;
 
-    fn resolve(&self, key: Connect<Surface>) -> Result<Self::Resolved, Self::Error> {
+    fn resolve(&self, key: Connect<K>) -> Result<Self::Resolved, Self::Error> {
         let qry = (|| {
-            Ok(self.to(Connect::new(
-                self.resolve(key.negative)?,
-                self.resolve(key.positive)?,
-                key.axis,
-            )))
-        })()
-        .with_context(|_| KeyedSnafu { key })
-        .context(LookupSnafu)?
-        .to_normalized()
-        .to_validated()
-        .context(ValidationSnafu)?;
+            (|| {
+                Ok(self.to(Connect::new(
+                    *self.try_to(key[Negative])?.into(),
+                    *self.try_to(key[Positive])?.into(),
+                    key.axis,
+                )))
+            })().context(LeftSnafu)?
+                .to_normalized()
+                .to_validated()
+                .context(RightSnafu)
+        })().with_context(|_| KeyedSnafu { key })?;
         Ok(*qry)
     }
 }
 
-impl KeyResolver<Connect<Uuid>> for Graph {
-    type Resolved = Connect<Surface>;
-    type Error = <Self as KeyResolver<Connect<Surface>>>::Error;
-
-    fn resolve(&self, key: Connect<Uuid>) -> Result<Self::Resolved, Self::Error> {
-        self.resolve(Connect::new(
-            Surface(key.negative),
-            Surface(key.positive),
-            key.axis,
-        ))
-    }
-}
-
-impl KeyResolver<Disconnect<Surface>> for Graph {
+impl<C, K, E, F> KeyResolver<Disconnect<K>> for C
+where
+    K: Copy + Display + Debug + 'static,
+    E: Error + 'static,
+    F: Error + 'static,
+    Self: KeyResolver<K, Error = E>,
+    for<'a> &'a Self: QueryFactory<
+        Query<<Self as KeyResolver<K>>::Resolved>: Into<
+            <&'a Self as QueryFactory>::Query<Surface>,
+        >,
+        Query<Disconnect<Surface>>: StandardizableQuery<Error = F>,
+    >,
+{
     type Resolved = Disconnect<Surface>;
-    type Error = QueryError<
-        KeyedError<Disconnect<Surface>, <Self as KeyResolver<Surface>>::Error>,
-        <Qry<'static, Disconnect<Surface>> as StandardizableQuery>::Error,
-    >;
+    type Error = KeyedError<Disconnect<K>, EitherError<E, F>>;
 
-    fn resolve(&self, key: Disconnect<Surface>) -> Result<Self::Resolved, Self::Error> {
+    fn resolve(&self, key: Disconnect<K>) -> Result<Self::Resolved, Self::Error> {
         let qry = (|| {
-            Ok(self.to(Disconnect::new(
-                self.resolve(key.negative)?,
-                self.resolve(key.positive)?,
-                key.axis,
-            )))
-        })()
-        .with_context(|_| KeyedSnafu { key })
-        .context(LookupSnafu)?
-        .to_normalized()
-        .to_validated()
-        .context(ValidationSnafu)?;
+            (|| {
+                Ok(self.to(Disconnect::new(
+                    *self.try_to(key[Negative])?.into(),
+                    *self.try_to(key[Positive])?.into(),
+                    key.axis,
+                )))
+            })().context(LeftSnafu)?
+                .to_normalized()
+                .to_validated()
+                .context(RightSnafu)
+        })().with_context(|_| KeyedSnafu { key })?;
         Ok(*qry)
-    }
-}
-
-impl KeyResolver<Disconnect<Uuid>> for Graph {
-    type Resolved = Disconnect<Surface>;
-    type Error = <Self as KeyResolver<Disconnect<Surface>>>::Error;
-
-    fn resolve(&self, key: Disconnect<Uuid>) -> Result<Self::Resolved, Self::Error> {
-        self.resolve(Disconnect::new(
-            Surface(key.negative),
-            Surface(key.positive),
-            key.axis,
-        ))
     }
 }
 
@@ -239,14 +235,14 @@ impl UncheckedCommandExecutor<Connect<Surface>> for Graph {
                 .to(command[Positive])
                 .to_side(Cardinal::new(command.axis, Negative)),
         );
-            
+
         Nil
     }
 }
 
 impl UncheckedCommandExecutor<Disconnect<Surface>> for Graph {
     type Outcome = Nil;
-    
+
     fn execute(&mut self, command: Disconnect<Surface>) -> Self::Outcome {
         self.disconnect(
             *self
@@ -256,7 +252,7 @@ impl UncheckedCommandExecutor<Disconnect<Surface>> for Graph {
                 .to(command[Positive])
                 .to_side(Cardinal::new(command.axis, Negative)),
         );
-        
+
         Nil
     }
 }
