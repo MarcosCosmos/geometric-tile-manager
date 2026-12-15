@@ -7,7 +7,7 @@ use crate::command::transform::{
     ShapeResolver, Transform, TransformQuery, TransformSurroundings,
 };
 use crate::command::transform::{TransformError, UnnecessarySentinelSnafu};
-use crate::error::{KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu, WrongKindError};
+use crate::error::{KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, AxisBounds, Cardinal, EAST, NORTH, SOUTH, Sign, WEST};
 use crate::graph::Graph;

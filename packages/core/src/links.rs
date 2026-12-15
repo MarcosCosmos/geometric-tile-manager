@@ -1,7 +1,6 @@
 use crate::caret::Caret;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Cardinal;
-use crate::graph::Graph;
 use crate::navigation::{IterExt, MapWith};
 use crate::node::{Node, NodeKey};
 use crate::query::KeyResolver;

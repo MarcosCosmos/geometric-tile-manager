@@ -1,12 +1,11 @@
 use crate::command::transform::SegmentedArea;
 use crate::error::{
-    KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu, WrongKindError,
+    KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu,
 };
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_WEST, SOUTH, Sign, WEST,
 };
-use crate::graph::Graph;
 use crate::navigation::RangeIter;
 use std::error::Error;
 

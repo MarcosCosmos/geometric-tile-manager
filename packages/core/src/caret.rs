@@ -1,6 +1,5 @@
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign};
-use crate::graph::Graph;
 use crate::links::Neighbours;
 use crate::node::NodeKey;
 use crate::query::{BoundedQuery, Qry, Query, SidedQuery, QueryFactory};
@@ -8,7 +7,6 @@ use crate::query::{BoundedQuery, Qry, Query, SidedQuery, QueryFactory};
 use crate::navigation::Navigation;
 use crate::query::KeyResolver;
 use crate::tile::Tile;
-use crate::{Node, Surface};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

@@ -1,14 +1,13 @@
 use crate::coord::Coord;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::manager::TileManager;
-use crate::{prelude::*, Area, Axis, Cardinal, Caret, Graph, Node, Qry, Sign::*, UncheckedCommandExecutor};
+use crate::{prelude::*, Area, Axis, Cardinal, Caret, Graph, Node, Qry, UncheckedCommandExecutor};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::collections::HashMap;
 use std::fmt::{Debug, Display};
 use std::ops::Deref;
-use itertools::Itertools;
 use uuid::Uuid;
 
 #[derive(Clone, Serialize, Deserialize, Shorthand)]
@@ -153,7 +152,7 @@ impl Deref for FocusNavigator<'_> {
 impl Navigation for FocusNavigator<'_> {
     type Direction = Cardinal;
     fn peek(&self, direction: Cardinal) -> Option<Caret<Node>> {
-        let mut current = self.graph.to(**self);
+        let current = self.graph.to(**self);
         let old_side = current.side;
         let cursor = self.active_cursor();
         let historical_location = cursor.coord[!direction.axis];

@@ -1,7 +1,6 @@
 use crate::caret::Caret;
 use crate::error::{
-    KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu, WrongKindError,
-    WrongKindSnafu,
+    KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu,
 };
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
@@ -15,8 +14,6 @@ use crate::{CaretQuery, StandardizableQuery, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
-use std::any::TypeId;
-use std::error::Error;
 use std::fmt::{Debug, Display};
 use std::ops::Deref;
 use uuid::Uuid;

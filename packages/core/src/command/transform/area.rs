@@ -6,7 +6,6 @@ use crate::geometry::{AreaBounds, Cardinal, Sign};
 use crate::graph::Graph;
 use crate::navigation::IterableQuery;
 use serde::{Deserialize, Serialize};
-use std::fmt::Debug;
 
 use crate::line::LineQuery;
 use crate::query::{

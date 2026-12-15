@@ -33,7 +33,7 @@ pub trait QueryFactory {
         K: Copy;
 
     fn try_to<K>(self, key: K) -> Result<Self::Query<<Self::Target as KeyResolver<K>>::Resolved>, <Self::Target as KeyResolver<K>>::Error> where K: Copy + Display + Debug, Self: Sized + Deref<Target:KeyResolver<K>> {
-        let resolved = (&self).deref().resolve(key)?;
+        let resolved = self.deref().resolve(key)?;
         Ok(self.to(resolved))
     }
 }

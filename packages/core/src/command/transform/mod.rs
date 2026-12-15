@@ -10,7 +10,7 @@ use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Axis, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign};
 use crate::query::KeyResolver;
 use crate::query::{BoundedQuery, Qry, Query, QueryFactory};
-use crate::{Graph, Node, StandardizableQuery, ToVariantsQuery};
+use crate::{Node, StandardizableQuery, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

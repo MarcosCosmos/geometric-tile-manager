@@ -3,7 +3,7 @@ use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 use serde::Serialize;
 use std::error::Error;
-use std::fmt::{Debug, Display, Formatter};
+use std::fmt::{Debug, Display};
 
 pub mod add;
 pub mod connect;

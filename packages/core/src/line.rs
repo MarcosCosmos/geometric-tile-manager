@@ -1,10 +1,9 @@
 use crate::area::{Area, AreaQuery};
 use crate::caret::{Caret, CaretQuery};
 use crate::error::{
-    KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu, WrongKindError,
+    KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu,
 };
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
-use crate::graph::Graph;
 use crate::navigation::{IterableQuery, NavIter, Navigation, RangeIter};
 use crate::query::KeyResolver;
 use crate::query::SidedQuery;

@@ -1,14 +1,14 @@
 use crate::area::Area;
 use crate::caret::Caret;
 use crate::error::{
-    KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu, WrongKindError,
+    KeyedError, KeyedSnafu, WrongKindError,
     WrongKindSnafu,
 };
 use crate::geometry::{EAST, WEST};
 use crate::graph::Graph;
 use crate::line::Line;
 use crate::links::SentinelLinks;
-use crate::node::{Node, NodeKey, NodeNotFound};
+use crate::node::{Node, NodeKey};
 use crate::query::KeyResolver;
 use crate::query::{Qry, Query, SidedQuery, StandardizableQuery, QueryFactory};
 use crate::tile::Tile;
@@ -21,7 +21,7 @@ use std::any::TypeId;
 use std::cmp::Ordering;
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
-use crate::{BoundedQuery, ToEnumQuery, ToVariantsQuery};
+use crate::{BoundedQuery, ToEnumQuery};
 
 #[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("%{:?}")]

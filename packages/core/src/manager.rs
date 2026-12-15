@@ -1,8 +1,6 @@
-use crate::command::Nil;
 use crate::command::select::{Current, FocusNavigator, NoFocusError, NoFocusSnafu};
-use crate::command::transform::hint::Hint;
 use crate::coord::ClosestSideExt;
-use crate::error::{EitherError, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
+use crate::error::{KeyedError, KeyedSnafu};
 use crate::prelude::*;
 use crate::{
     AddSurface, AddTile, Area, Auto, AxisBounds, AxisShape, Cardinal, Caret, DeleteSurface,
@@ -50,8 +48,8 @@ impl TileManager {
                 .contains_key(selection.caret.node.as_ref())
             {
                 self.selection = None;
-            } else if let Some(ref area) = selection.area
-                && Diagonal::ALL.into_iter().any(|dir| {
+            } else if let Some(_area) = selection.area
+                && Diagonal::ALL.into_iter().any(|_dir| {
                     !self
                         .graph
                         .bounds
@@ -66,7 +64,7 @@ impl TileManager {
     }
 
     /// returns none if there is no current focus
-    pub fn try_navigate(&mut self) -> Option<FocusNavigator> {
+    pub fn try_navigate(&mut self) -> Option<FocusNavigator<'_>> {
         if self.selection.is_some() {
             Some(FocusNavigator::new(self))
         } else {
@@ -74,11 +72,11 @@ impl TileManager {
         }
     }
 
-    pub fn navigate_or_set(&mut self, default: Caret<Node>) -> FocusNavigator {
+    pub fn navigate_or_set(&mut self, default: Caret<Node>) -> FocusNavigator<'_> {
         self.navigate_or_set_with(|_| default)
     }
 
-    pub fn navigate_or_set_with<F>(&mut self, f: F) -> FocusNavigator
+    pub fn navigate_or_set_with<F>(&mut self, f: F) -> FocusNavigator<'_>
     where
         F: FnOnce(&Self) -> Caret<Node>,
     {
@@ -114,9 +112,7 @@ impl AsRef<Graph> for TileManager {
 
 impl<'a> QueryFactory for &'a TileManager {
     type Query<K>
-    where
-        K: Copy,
-    = Qry<'a, K>;
+    = Qry<'a, K> where K: Copy;
 
     fn to<K>(self, key: K) -> Self::Query<K>
     where

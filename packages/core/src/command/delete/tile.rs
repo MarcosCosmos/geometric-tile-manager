@@ -5,7 +5,7 @@ use crate::error::{EitherError, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::query::KeyResolver;
 use crate::query::{Qry, Query, QueryFactory};
 use crate::{
-    AddTile, AreaBounds, AreaQuery, Auto, Axis, AxisShape, BoundedQuery, Cardinal, Caret,
+    AreaBounds, AreaQuery, Auto, Axis, AxisShape, BoundedQuery, Cardinal, Caret,
     CaretQuery, Graph, GroupableQuery, LineQuery, LinksQuery, Neighbours, SentinelQuery,
     SidedQuery, Sign, StandardizableQuery, Tile, Transform, TransformQuery,
 };

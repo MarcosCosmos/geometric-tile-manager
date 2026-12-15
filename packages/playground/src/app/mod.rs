@@ -1,18 +1,12 @@
 use eframe::emath::{Rect, Vec2};
 use eframe::epaint::{CornerRadius, Stroke};
-use eframe::wgpu::naga::CooperativeRole::C;
-use egui::Key::K;
-use egui::debug_text::print;
 use egui::epaint::{CircleShape, RectShape};
-use egui::{Color32, Key, Modifiers, PointerButton, Pos2, Rangef, Sense, Shape, StrokeKind, pos2};
+use egui::{Color32, Key, Modifiers, PointerButton, Pos2, Rangef, Sense, Shape, StrokeKind};
 use geotm_core::Axis::*;
 use geotm_core::Sign::*;
 use geotm_core::prelude::*;
 use geotm_core::*;
-use log::log;
-use std::error::Error;
-use std::fmt::{Debug, Display};
-use std::ops::Deref;
+use std::fmt::Display;
 
 pub mod test;
 
@@ -310,7 +304,7 @@ impl eframe::App for Playground {
                                 }
                                 egui::Event::Key {
                                     key: Key::Enter,
-                                    modifiers,
+                                    modifiers: _,
                                     pressed: true,
                                     ..
                                 } => {
@@ -319,7 +313,7 @@ impl eframe::App for Playground {
                                 }
                                 egui::Event::Key {
                                     key: Key::Delete,
-                                    modifiers,
+                                    modifiers: _,
                                     pressed: true,
                                     ..
                                 } => {

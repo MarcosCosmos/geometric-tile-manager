@@ -1,15 +1,14 @@
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Axis::{Horizontal, Vertical};
-use crate::geometry::{AreaBounds, Axis, EAST, NORTH, SOUTH, WEST};
+use crate::geometry::{AreaBounds, Axis};
 use crate::node::{Node, NodeNotFound};
 use crate::prelude::*;
 use crate::query::{BoundedQuery, Qry, SidedQuery};
-use crate::{Cardinal, Graph, InteriorQuery, LineBounds, Surface, ToVariantsQuery};
+use crate::{Cardinal, InteriorQuery, LineBounds, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::cmp::Ordering;
-use std::fmt::{Display, Formatter};
 use std::ops::{Index, IndexMut};
 
 #[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]

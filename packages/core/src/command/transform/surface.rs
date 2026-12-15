@@ -10,7 +10,6 @@ use crate::{AreaBounds, Cardinal, SidedQuery};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
-use std::fmt::Debug;
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("SurfaceShape({gap:?}, {bounds:?})")]

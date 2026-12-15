@@ -1,4 +1,3 @@
-use crate::{Graph, Node, Qry};
 use crate::query::{Query, QueryFactory};
 
 pub trait ToVariantsQuery: Query {

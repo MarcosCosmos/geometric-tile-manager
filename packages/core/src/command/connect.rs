@@ -5,7 +5,7 @@ use crate::error::{LeftSnafu, RightSnafu};
 use crate::query::KeyResolver;
 use crate::query::{Qry, Query, QueryFactory};
 use crate::{
-    Axis, Cardinal, CaretQuery, Graph, SidedQuery, Sign, StandardizableQuery, Surface, Tile,
+    Axis, Cardinal, CaretQuery, Graph, SidedQuery, Sign, StandardizableQuery, Surface,
 };
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
@@ -13,7 +13,6 @@ use snafu::{ResultExt, Snafu};
 use std::error::Error;
 use std::fmt::{Debug, Display};
 use std::ops::{Index, IndexMut};
-use uuid::Uuid;
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("Connect({negative:?}, {positive:?}, {axis:?})")]
