@@ -1,13 +1,18 @@
+use crate::Sign::{Negative, Positive};
 use crate::command::transform::hint::Hint;
-use crate::command::transform::{ShapeResolver, TransformError, TransformSurroundings};
+use crate::command::transform::{
+    IncompatibleSurroundingsSnafu, SegmentedArea, ShapeResolver, TransformError,
+    TransformSurroundings,
+};
 use crate::command::{Nil, UncheckedCommandExecutor};
-use crate::error::{EitherError, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
+use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::query::KeyResolver;
-use crate::query::{Qry, Query, QueryFactory};
+use crate::query::{Qry, Query, QueryKinds};
 use crate::{
-    AreaBounds, AreaQuery, Auto, Axis, AxisShape, BoundedQuery, Cardinal, Caret,
-    CaretQuery, Graph, GroupableQuery, LineQuery, LinksQuery, Neighbours, SentinelQuery,
-    SidedQuery, Sign, StandardizableQuery, Tile, Transform, TransformQuery,
+    AreaBounds, AreaQuery, Auto, Axis, AxisShape, BoundedInformation, Cardinal, Caret, CaretQuery,
+    DirectedInteriorQuery, Graph, GroupableQuery, Line, LineQuery, LinksQuery, Neighbours,
+    QueryFactory, SentinelLinks, SentinelQuery, SidedQuery, Sign, Tile, Transform, TransformQuery,
+    transform_key_resolver,
 };
 use geotm_macros::Shorthand;
 use itertools::Itertools;
@@ -52,7 +57,29 @@ impl TransformQuery for Qry<'_, DeleteTile<Tile, Cardinal>> {
                 })
         });
 
-        TransformSurroundings::new(maybe_neg, maybe_pos)
+        TransformSurroundings::new(maybe_neg, maybe_pos).or_else(|| {
+            if Cardinal::ALL
+                .into_iter()
+                .all(|dir| tile.to_side(dir).to_neighbours().is_empty())
+            {
+                None
+            } else {
+                let result = tile
+                    .to_side(self.shape)
+                    .to_group()
+                    .to_opposable()
+                    .unwrap()
+                    .to_opposing()
+                    .unwrap()
+                    .to_area(|iter| iter.last())
+                    .unwrap()
+                    .to_segmented(axis);
+                Some(match self.shape.sign {
+                    Negative => TransformSurroundings::Negative(result),
+                    Positive => TransformSurroundings::Positive(result),
+                })
+            }
+        })
     }
 
     fn initial_bounds(&self) -> AreaBounds {
@@ -64,69 +91,34 @@ impl TransformQuery for Qry<'_, DeleteTile<Tile, Cardinal>> {
     }
 }
 
-impl StandardizableQuery for Qry<'_, DeleteTile<Tile, Cardinal>> {
-    type Error = TransformError;
-
-    fn to_validated(self) -> Result<Self, Self::Error> {
-        if self
-            .to(Caret::new(self.target, self.shape))
-            .to_group()
-            .to_opposable()
-            .and_then(LineQuery::to_opposing)
-            .is_some()
-            || Cardinal::ALL.into_iter().all(|dir| {
-                self.to(Caret::new(self.target, dir))
-                    .to_neighbours()
-                    .is_empty()
-            })
-        {
-            Ok(self)
-        } else {
-            Err(TransformError::IncompatibleSurroundings)
-        }
-    }
-}
-
-impl<C, K, S, Q, R, E, F> KeyResolver<DeleteTile<K, S>> for C
-where
-    Q: Copy + Display + Debug + 'static,
-    K: Copy + Display + Debug + 'static,
-    S: Copy + Display + Debug + 'static,
-    R: Copy + Display + Debug + 'static,
-    E: Error + 'static,
-    F: Error + 'static,
-    Self: KeyResolver<K, Resolved = Q, Error = E>,
-    Self: ShapeResolver<DeleteTile<Q, S>, Resolved = R, Error = F>,
-{
-    type Resolved = R;
-
-    type Error = KeyedError<
-        DeleteTile<K, S>,
-        EitherError<
-            <Self as KeyResolver<K>>::Error,
-            <Self as ShapeResolver<DeleteTile<Q, S>>>::Error,
-        >,
-    >;
-
-    fn resolve(&self, key: DeleteTile<K, S>) -> Result<Self::Resolved, Self::Error> {
-        (|| {
-            let destination = self.resolve(key.target).context(LeftSnafu)?;
-            self.resolve_shape(DeleteTile::new(destination, key.shape))
-                .context(RightSnafu)
-        })()
-        .with_context(|_| KeyedSnafu { key })
-    }
-}
+transform_key_resolver!(DeleteTile);
 
 impl ShapeResolver<DeleteTile<Tile, Cardinal>> for Graph {
     type Resolved = DeleteTile<Tile, Cardinal>;
-    type Error = <Qry<'static, DeleteTile<Tile, Cardinal>> as StandardizableQuery>::Error;
+    type Error = KeyedError<DeleteTile<Tile, Cardinal>, TransformError>;
 
     fn resolve_shape(
         &self,
         key: DeleteTile<Tile, Cardinal>,
     ) -> Result<Self::Resolved, Self::Error> {
-        Ok(*self.to(key).to_normalized().to_validated()?)
+        if self
+            .to(Caret::new(key.target, key.shape))
+            .to_group()
+            .to_opposable()
+            .and_then(LineQuery::to_opposing)
+            .is_some()
+            || Cardinal::ALL.into_iter().all(|dir| {
+                self.to(Caret::new(key.target, dir))
+                    .to_neighbours()
+                    .is_empty()
+            })
+        {
+            Ok(key)
+        } else {
+            IncompatibleSurroundingsSnafu
+                .fail()
+                .with_context(|_| KeyedSnafu { key })
+        }
     }
 }
 
@@ -145,7 +137,7 @@ impl ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>> for Graph {
             Hint::Auto => Cardinal::ALL[0],
         };
 
-        let caret = target.to_side(initial_direction);
+       let caret = target.to_side(initial_direction);
 
         let direction = if caret.to_group().to_opposing().is_some() {
             Some(initial_direction)
@@ -155,6 +147,10 @@ impl ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>> for Graph {
             if reverse.to_group().to_opposing().is_some() {
                 Some(!initial_direction)
             } else {
+                println!("{:?}", (!caret.side.axis)
+                    .to_cardinals()
+                    .into_iter()
+                    .map(|dir| (target, dir, target.to_side(dir).to_group().to_opposing())));
                 (!caret.side.axis)
                     .to_cardinals()
                     .into_iter()
@@ -201,7 +197,7 @@ where
     type Resolved = DeleteTile<Tile, Cardinal>;
     type Error = KeyedError<
         DeleteTile<Caret<K>, Auto>,
-        EitherError<E, <Self as ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>>>::Error>,
+        EithErr<E, <Self as ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>>>::Error>,
     >;
 
     fn resolve_shape(
@@ -227,81 +223,97 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
         // first remove cross-axis connections
         for dir in (!command.shape.axis).to_cardinals() {
             let caret = self.to(command.target).to_side(dir);
-            let neighbours = caret.to_neighbours();
-            if neighbours.is_empty() {
-                let sentinel = *caret.to_group().to_sentinel().unwrap().to_sentinel_links();
-                self.remove_connection(sentinel, Caret::new(command.target, dir));
+            if let Some(sentinel) = caret.to_sentinel() {
+                self.remove_connection(
+                    *sentinel.to_sentinel_links(),
+                    Caret::new(command.target, dir),
+                );
             } else {
-                // cross-axis connections don't need replacements - the refresh will handle that.
+                // cross-axis connections don't need replacements yet, they won't be known until after the transform
                 let side = *caret;
-                let neighbours = neighbours.into_iter().map(|qry| *qry).collect_vec();
+                let neighbours = caret
+                    .to_neighbours()
+                    .into_iter()
+                    .map(|qry| *qry)
+                    .collect_vec();
                 for neighbour in neighbours {
                     self.disconnect(side, neighbour)
                 }
             }
         }
-
-        // todo: nope, this code is still bad; do it another day
-
-        if let Some(surroundings) = self.to(command).surroundings() {
-            let surrounding_area = surroundings.area();
-            let mut surrounding_bounds = self.to(surrounding_area).bounds()[command.shape.axis];
-
-            let target = self.to(command.target);
-            let surrounding_lines = Sign::ALL.map(|sign| {
-                let dir = Cardinal::new(command.shape.axis, sign);
-                let caret = target.to_side(dir);
-                let adjacent = if let Some(segmented) = surroundings.part(sign) {
-                    Some(*self.to(segmented.area()).to_side(!dir))
-                } else {
-                    surrounding_bounds[sign] = caret.bounds().side_location;
-                    None
-                };
-                (*caret.to_group(), adjacent)
+        let total_bounds = self.to(command).total_bounds();
+        let full_area = self
+            .to(command)
+            .surroundings()
+            .map(|surroundings| {
+                surroundings
+                    .into_iter()
+                    .reduce(|mut a, b| {
+                        a.segments.extend(b.segments.into_iter());
+                        a
+                    })
+                    .unwrap()
             });
 
-            for (&(side_line, adjacent), &(_, opp_adjacent)) in
-                surrounding_lines.iter().zip(surrounding_lines.iter().rev())
-            {
-                if let Some(adjacent) = adjacent {
-                    self.change_connections(adjacent, Some(side_line), opp_adjacent);
-                } else {
-                    let side_line = self.to(side_line);
-                    if side_line
-                        .into_iter()
-                        .all(|caret| caret.to_neighbours().is_empty())
-                    {
-                        let sentinel = *side_line.to_sentinel().unwrap().to_sentinel_links();
-                        let parts = side_line.into_iter().map(|qry| *qry).collect_vec();
-                        for part in parts {
-                            self.remove_connection(sentinel, part);
-                        }
-                    } else {
-                        let parts = side_line.into_iter().map(|qry| *qry).collect_vec();
-                        for part in parts {
-                            let neighbours = self
-                                .to(part)
-                                .to_neighbours()
-                                .into_iter()
-                                .map(|qry| *qry)
-                                .collect_vec();
-                            for neighbour in neighbours {
-                                self.remove_connection(Neighbours(neighbour), part);
-                            }
-                        }
-                    }
-                }
-            }
+        let target = self.to(command.target);
+        let surrounding_lines = Sign::ALL.map(|sign| {
+            let dir = Cardinal::new(command.shape.axis, sign);
+            let caret = target.to_side(dir);
+            let adjacent = if caret.to_sentinel().is_some() {
+                None
+            } else {
+                let neighbours = caret.to_neighbours();
+                Some(Line::new(
+                    neighbours.into_iter().next().unwrap().node,
+                    neighbours.into_iter().next_back().unwrap().node,
+                    !dir,
+                ))
+            };
+            (*caret.to_group(), adjacent)
+        });
 
-            self.execute(Transform::new(
-                surrounding_area,
-                AxisShape::new(command.shape.axis, surrounding_bounds),
-            ));
+        match surrounding_lines {
+            [(neg, Some(neg_opp)), (pos, Some(pos_opp))] => {
+                // this order of operations is important as otherwise the reconnections may not happen
+                self.change_neighbours(neg_opp, Some(neg), Some(pos_opp));
+                self.change_neighbours(pos_opp, Some(pos), None);
+            }
+            [(inner, Some(inner_opp)), (outer, None)]
+            | [(outer, None), (inner, Some(inner_opp))] => {
+                self.change_neighbours(inner_opp, Some(inner), None);
+                self.change_sentinel_links(
+                    *self.to(outer).to_sentinel().unwrap().to_sentinel_links(),
+                    Some(outer),
+                    Some(inner_opp),
+                );
+            }
+            [(neg, None), (pos, None)] => {
+                self.change_sentinel_links(
+                    *self.to(neg).to_sentinel().unwrap().to_sentinel_links(),
+                    Some(neg),
+                    None,
+                );
+                self.change_sentinel_links(
+                    *self.to(pos).to_sentinel().unwrap().to_sentinel_links(),
+                    Some(pos),
+                    None,
+                );
+            }
         }
 
         self.containing_surfaces.remove(command.target.as_ref());
         self.tile_neighbourhoods.remove(command.target.as_ref());
         self.bounds.remove(command.target.as_ref());
+
+        println!("intermediiate: {:#?}", self);
+        if let Some(full_area) = full_area {
+            self.transform_area(
+                &full_area,
+                total_bounds[command.shape.axis],
+                None,
+                command.shape.sign,
+            );
+        }
 
         Nil
     }

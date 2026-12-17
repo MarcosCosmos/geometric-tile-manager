@@ -309,6 +309,12 @@ impl eframe::App for Playground {
                                     ..
                                 } => {
                                     self.manager.try_execute(AddTile::new(Current, Auto)).log();
+                                    println!("result: {:#?}", self.manager.graph());
+                                    #[cfg(debug_assertions)]
+                                    {
+                                        use geotm_core::integrity::assert_graph_integrity;
+                                        assert_graph_integrity(self.manager.graph())
+                                    }
                                     break;
                                 }
                                 egui::Event::Key {
@@ -321,6 +327,11 @@ impl eframe::App for Playground {
                                         .try_execute(DeleteTile::new(Current, Auto))
                                         .log();
                                     println!("result: {:#?}", self.manager.graph());
+                                    #[cfg(debug_assertions)]
+                                    {
+                                        use geotm_core::integrity::assert_graph_integrity;
+                                        assert_graph_integrity(self.manager.graph())
+                                    }
                                     break;
                                 }
                                 egui::Event::PointerButton {
@@ -345,6 +356,7 @@ impl eframe::App for Playground {
 
                 for node in self
                     .manager
+                    .graph()
                     .iter()
                     .filter_map(|node| node.variants().surface())
                 {
@@ -369,6 +381,7 @@ impl eframe::App for Playground {
                 }
                 for node in self
                     .manager
+                    .graph()
                     .iter()
                     .filter_map(|node| node.variants().tile())
                 {

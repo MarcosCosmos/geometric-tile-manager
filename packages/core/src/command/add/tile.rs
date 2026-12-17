@@ -1,4 +1,3 @@
-use std::error::Error;
 use crate::area::AreaQuery;
 use crate::caret::Caret;
 use crate::command::UncheckedCommandExecutor;
@@ -7,30 +6,28 @@ use crate::command::transform::{
     ShapeResolver, Transform, TransformQuery, TransformSurroundings,
 };
 use crate::command::transform::{TransformError, UnnecessarySentinelSnafu};
-use crate::error::{KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu};
+use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, AxisBounds, Cardinal, EAST, NORTH, SOUTH, Sign, WEST};
 use crate::graph::Graph;
 use crate::navigation::IterableQuery;
-use crate::query::{Auto, Query, QueryFactory};
+use crate::query::{Auto, Query, QueryKinds};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
+use std::error::Error;
 use std::fmt::{Debug, Display};
 
 use crate::command::transform::area::AxisShape;
 use crate::command::transform::hint::Hint;
 use crate::line::{Line, LineQuery};
-use crate::query::BoundedQuery;
+use crate::query::BoundedInformation;
 use crate::query::KeyResolver;
-use crate::query::{GroupInformation, Qry, StandardizableQuery};
-use crate::surface::{Surface, SurfaceQuery};
+use crate::query::{GroupInformation, Qry, };
+use crate::surface::{DirectedInteriorQuery, Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{
-    Axis, CaretQuery, GroupableQuery, InteriorQuery, Node, SentinelQuery, SidedQuery,
-    ToVariantsQuery,
-};
+use crate::{transform_key_resolver, Axis, CaretQuery, GroupableQuery, InteriorQuery, Node, QueryFactory, SentinelLinks, SentinelQuery, SidedQuery, ToVariantsQuery};
 use geotm_macros::Shorthand;
-use snafu::ResultExt;
+use snafu::{ensure, ResultExt};
 
 // todo: expand the concept of the guide to include both a line and an axis bounds?
 /// A simple selection for injecting a new tile along a line.
@@ -106,37 +103,39 @@ impl TransformQuery for Qry<'_, AddTile<Surface, Auto>> {
     }
 }
 
-impl StandardizableQuery for Qry<'_, AddTile<Line, AxisBounds>> {
+transform_key_resolver!(AddTile);
+
+impl ShapeResolver<AddTile<Line, AxisBounds>> for Graph {
+    type Resolved = AddTile<Line, AxisBounds>;
+
     type Error = KeyedError<AddTile<Line, AxisBounds>, TransformError>;
 
-    fn to_validated(self) -> Result<Self, Self::Error> {
+    fn resolve_shape(&self, key: AddTile<Line, AxisBounds>) -> Result<Self::Resolved, Self::Error> {
         (|| {
-            if self.shape[Negative] > self.shape[Positive] {
+            if key.shape[Negative] > key.shape[Positive] {
                 InvertedBoundsSnafu.fail()?
             }
-
-            let destination = self.to(self.target);
-            if !destination.is_connected() {
-                NotConnectedSnafu.fail()?
-            }
+            
+            let target = self.to(key.target);
+            ensure!(target.is_connected(), NotConnectedSnafu);
 
             for sign in Sign::ALL {
-                if let Some(sentinel) = destination.to_sentinel() {
-                    if self.shape[destination.side.sign] != sentinel.bounds().side_location {
+                if let Some(sentinel) = target.to_sentinel() {
+                    if key.shape[target.side.sign] != sentinel.bounds().side_location {
                         IncompatibleSurroundingsSnafu.fail()?
                     }
                 } else {
-                    let start = if sign != destination.side.sign {
-                        Some(destination)
+                    let start = if sign != target.side.sign {
+                        Some(target)
                     } else {
-                        destination.to_opposing()
+                        target.to_opposing()
                     };
                     if let Some(start) = start {
                         if let Some(end) = start.to_siblings(!sign).inclusive().last() {
                             let end_location = end.bounds().side_location;
                             match sign {
-                                Negative if self.shape[sign] <= end_location => {}
-                                Positive if self.shape[sign] >= end_location => {}
+                                Negative if key.shape[sign] <= end_location => {}
+                                Positive if key.shape[sign] >= end_location => {}
                                 _ => InsufficientSpaceSnafu.fail()?,
                             }
                         } else {
@@ -145,74 +144,25 @@ impl StandardizableQuery for Qry<'_, AddTile<Line, AxisBounds>> {
                     }
                 }
             }
-            Ok(self)
+            Ok(key)
         })()
-        .with_context(|_| KeyedSnafu { key: *self })
-    }
-}
-
-impl StandardizableQuery for Qry<'_, AddTile<Surface, Auto>> {
-    type Error = KeyedError<AddTile<Surface, Auto>, TransformError>;
-    fn to_normalized(self) -> Self {
-        self
-    }
-
-    fn to_validated(self) -> Result<Self, Self::Error> {
-        if self.to(self.target).to_interior().is_some() {
-            UnnecessarySentinelSnafu
-                .fail()
-                .with_context(|_| KeyedSnafu { key: *self })
-        } else {
-            Ok(self)
-        }
-    }
-}
-
-impl<C, K, S, Q, R, E, F> KeyResolver<AddTile<K, S>> for C
-where
-    Q: Copy + Display + Debug + 'static,
-    K: Copy + Display + Debug + 'static,
-    S: Copy + Display + Debug + 'static,
-    R: Copy + Display + Debug + 'static,
-    E: Error + 'static,
-    F: Error + 'static,
-    Self: KeyResolver<K, Resolved = Q, Error=E>,
-    Self: ShapeResolver<AddTile<Q, S>, Resolved = R, Error=F>
-{
-    type Resolved = R;
-
-    type Error = KeyedError<
-        AddTile<K, S>,
-        EitherError<E, F>,
-    >;
-
-    fn resolve(&self, key: AddTile<K, S>) -> Result<Self::Resolved, Self::Error> {
-        (|| {
-            let destination = self.resolve(key.target).context(LeftSnafu)?;
-            self.resolve_shape(AddTile::new(destination, key.shape))
-                .context(RightSnafu)
-        })()
-        .with_context(|_| KeyedSnafu { key })
-    }
-}
-
-impl ShapeResolver<AddTile<Line, AxisBounds>> for Graph {
-    type Resolved = AddTile<Line, AxisBounds>;
-
-    type Error = <Qry<'static, AddTile<Line, AxisBounds>> as StandardizableQuery>::Error;
-
-    fn resolve_shape(&self, key: AddTile<Line, AxisBounds>) -> Result<Self::Resolved, Self::Error> {
-        Ok(*self.to(key).to_normalized().to_validated()?)
+            .with_context(|_| KeyedSnafu { key })
     }
 }
 
 impl ShapeResolver<AddTile<Surface, Auto>> for Graph {
     type Resolved = AddTile<Surface, Auto>;
 
-    type Error = <Qry<'static, AddTile<Surface, Auto>> as StandardizableQuery>::Error;
+    type Error = KeyedError<AddTile<Surface, Auto>, TransformError>;
 
     fn resolve_shape(&self, key: AddTile<Surface, Auto>) -> Result<Self::Resolved, Self::Error> {
-        Ok(*self.to(key).to_normalized().to_validated()?)
+        if self.to(key.target).to_interior().is_some() {
+            UnnecessarySentinelSnafu
+                .fail()
+                .with_context(|_| KeyedSnafu { key })
+        } else {
+            Ok(key)
+        }
     }
 }
 
@@ -256,7 +206,7 @@ where
         <Self as ShapeResolver<AddTile<Caret<Tile>, S>>>::Resolved,
         <Self as ShapeResolver<AddTile<Surface, Auto>>>::Resolved,
     >;
-    type Error = EitherError<
+    type Error = EithErr<
         <Self as ShapeResolver<AddTile<Caret<Tile>, S>>>::Error,
         <Self as ShapeResolver<AddTile<Surface, Auto>>>::Error,
     >;
@@ -315,7 +265,7 @@ impl ShapeResolver<AddTile<Line, Auto>> for Graph {
             })
             .reduce(|(size_acc, count_acc), (size, count)| (size_acc + size, count_acc + count))
             .unwrap();
-        let extent = size / (count + 1);
+        let extent = (size / (count + 1) );
         let small_half = extent / 2;
         let large_half = extent - small_half;
         let location = line.bounds().side_location;
@@ -351,28 +301,39 @@ impl UncheckedCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
 
         let destination = self.to(command.target);
         let neighbouring_line = if let Some(sentinel) = destination.to_sentinel() {
-            self.replace_sentinels(
-                *sentinel,
-                command.target,
-                Line::new(Tile(id), Tile(id), command.target.side),
-            );
-            None
-        } else {
-            let mut neighbours = self
-                .to(command.target)
-                .into_iter()
-                .flat_map(|caret| caret.to_neighbours().into_iter());
-            let first = neighbours.next().unwrap();
-            let last = neighbours.next_back().unwrap_or(first);
-            let neighbouring = Line::new(first.node, last.node, !command.target.side);
-            self.change_connections(
-                neighbouring,
+            self.change_sentinel_links(
+                *sentinel.to_sentinel_links(),
                 Some(command.target),
                 Some(Line::new(Tile(id), Tile(id), command.target.side)),
             );
-            Some(neighbouring)
+            None
+        } else {
+            let target = self.to(command.target);
+            let neighbouring_line = Line::new(
+                target
+                    .to_end(Negative)
+                    .to_neighbours()
+                    .into_iter()
+                    .next()
+                    .unwrap()
+                    .node,
+                target
+                    .to_end(Positive)
+                    .to_neighbours()
+                    .into_iter()
+                    .next_back()
+                    .unwrap()
+                    .node,
+                !command.target.side,
+            );
+            self.change_neighbours(
+                neighbouring_line,
+                Some(command.target),
+                Some(Line::new(Tile(id), Tile(id), command.target.side)),
+            );
+            Some(neighbouring_line)
         };
-        self.change_connections(
+        self.change_neighbours(
             command.target,
             neighbouring_line,
             Some(Line::new(Tile(id), Tile(id), !command.target.side)),

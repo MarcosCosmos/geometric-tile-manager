@@ -1,15 +1,15 @@
-use crate::StandardizableQuery;
 use crate::command::UncheckedCommandExecutor;
-use crate::command::transform::surface::SurfaceShape;
+use crate::command::transform::surface::{validate, SurfaceShape};
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::graph::{Graph, NeighbourhoodGroup};
 use crate::query::KeyResolver;
-use crate::query::{Qry, Query, QueryFactory};
+use crate::query::{Qry, Query, QueryKinds};
 use crate::surface::Surface;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::error::Error;
+use crate::command::transform::{InvertedBoundsSnafu, TransformError};
 
 // todo: expand the concept of the guide to include both a line and an axis bounds?
 /// A simple selection for injecting a new tile along a line.
@@ -20,33 +20,15 @@ use std::error::Error;
 #[fmt("AddSurface({:?})")]
 pub struct AddSurface(pub SurfaceShape);
 
-impl<'a> StandardizableQuery for Qry<'a, AddSurface> {
-    type Error = KeyedError<AddSurface, <Qry<'a, SurfaceShape> as StandardizableQuery>::Error>;
-
-    fn to_normalized(mut self) -> Self {
-        self.0 = *self.to(self.0).to_normalized();
-        self
-    }
-
-    fn to_validated(self) -> Result<Self, Self::Error> {
-        self.to(self.0)
-            .to_validated()
-            .with_context(|_| KeyedSnafu { key: *self })?;
-        Ok(self)
-    }
-}
-
-impl<C, E> KeyResolver<AddSurface> for C
+impl<C> KeyResolver<AddSurface> for C
 where
-    E: Error + 'static,
-    for<'a> &'a C: QueryFactory<Query<AddSurface>: StandardizableQuery<Error = E>>,
 {
     type Resolved = AddSurface;
 
-    type Error = E;
+    type Error = KeyedError<AddSurface, KeyedError<SurfaceShape, TransformError>>;
 
     fn resolve(&self, key: AddSurface) -> Result<Self::Resolved, Self::Error> {
-        Ok(*self.to(key).to_normalized().to_validated()?)
+        Ok(AddSurface(validate(key.0).with_context(|_| KeyedSnafu { key })?))
     }
 }
 

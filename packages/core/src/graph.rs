@@ -9,10 +9,13 @@ use crate::navigation::{IterExt, MapWith};
 use crate::line::{Line, LineQuery};
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
 use crate::node::{Node, NodeKey};
-use crate::query::{BoundedQuery, GroupInformation, Qry, Query, QueryFactory};
-use crate::surface::{Surface, SurfaceQuery};
+use crate::query::{BoundedInformation, GroupInformation, Qry, Qryz, Query, QueryKinds};
+use crate::surface::{DirectedInteriorQuery, Surface, SurfaceInformation, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, SentinelQuery, ToEnumQuery, ToVariantsQuery};
+use crate::{
+    CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, KeyResolver, QueryFactory,
+    SentinelQuery, ToEnumQuery, ToVariantsQuery,
+};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
@@ -128,11 +131,11 @@ impl Graph {
         node_id: Uuid,
         axis: Axis,
         new_bounds: AxisBounds,
-        new_gap: i32,
+        old_gap_tax: Option<i32>,
         packing_tiebreaker: Sign,
     ) {
         self.bounds.get_mut(&node_id).unwrap()[axis] = new_bounds;
-        if let Some(surface) = self.to(node_id).variants().surface()
+        if let Some(surface) = self.resolve_unchecked(node_id).variants().surface()
             && let Some(interior) = surface.to_interior()
         {
             let segments = interior.to_segmented(axis);
@@ -142,7 +145,7 @@ impl Graph {
                 segments,
                 interior.to_lines(axis).collect::<Vec<_>>()
             );
-            self.transform_area(&segments, new_bounds, new_gap, packing_tiebreaker);
+            self.transform_area(&segments, new_bounds, old_gap_tax, packing_tiebreaker);
         }
     }
 
@@ -150,20 +153,22 @@ impl Graph {
         &self,
         container: &SegmentedArea,
         new_bounds: AxisBounds,
-        new_gap: i32,
-        packing_tiebreaker: Sign,
+        old_gap_tax: Option<i32>,
+        packing_sign: Sign,
     ) -> Vec<AxisBounds> {
+        debug_assert!(new_bounds[Negative] <= new_bounds[Positive]);
+
         // todo: move this into a query maybe?
         if container.segments.len() == 1 {
             return vec![new_bounds];
         }
-        let old_gap = self.gaps[self.to(container.segments[0]).to_surface().as_ref()];
+        let new_gap = self.to(container.segments[0]).to_surface().gap();
         let old_container_bounds = self.to(container.area()).bounds()[container.axis];
-        let old_gap_tax = old_gap * (container.segments.len() as i32 - 1);
         let new_gap_tax = new_gap * (container.segments.len() as i32 - 1);
+        let old_gap_tax = old_gap_tax.unwrap_or(new_gap_tax);
         let old_container_size = i32::max(0, old_container_bounds.extent() - old_gap_tax);
         let new_container_size = i32::max(0, new_bounds.extent() - new_gap_tax);
-        let (mut result, repairs): (Vec<AxisBounds>, Vec<AxisBounds>) = container
+        let (mut extents, repairs): (Vec<i32>, Vec<AxisBounds>) = container
             .segments
             .iter()
             .map(|&segment| {
@@ -173,80 +178,99 @@ impl Graph {
                     original[Negative] - clamped[Negative],
                     original[Positive] - clamped[Positive],
                 );
-                (clamped, repair)
+                (clamped.extent(), repair)
             })
             .unzip();
 
         if old_container_size > 0 {
             let scale = new_container_size as f64 / old_container_size as f64;
-            for segment_bounds in result.iter_mut() {
-                segment_bounds[Positive] = segment_bounds[Negative]
-                    + f64::floor(segment_bounds.extent() as f64 * scale) as i32;
+            for extent in extents.iter_mut() {
+                *extent = ((*extent as f64) * scale) as i32;
+                debug_assert!(*extent >= 0);
             }
         } else {
             let portion =
                 f64::floor(new_container_size as f64 / container.segments.len() as f64) as i32;
-            for segment_bounds in result.iter_mut() {
-                segment_bounds[Positive] = segment_bounds[Negative] + portion;
+            for extent in extents.iter_mut() {
+                *extent = portion;
+                debug_assert!(*extent >= 0);
             }
         };
 
-        let estimated_total: i32 = result.iter().map(|bounds| bounds.extent()).sum();
+        let estimated_total: i32 = extents.iter().sum();
         let mut remainder = new_container_size - estimated_total;
         let signum = remainder.signum();
-        if remainder as usize >= container.segments.len() {
-            let excess_remainder = remainder / container.segments.len() as i32;
-            for bounds in result.iter_mut() {
-                bounds[Positive] += excess_remainder;
-            }
-            remainder = (remainder.abs() % (container.segments.len() as i32)) * remainder.signum();
-        }
-        if remainder != 0 {
-            match packing_tiebreaker {
+        while remainder > 0 {
+            match packing_sign {
                 Negative => {
-                    for bounds in result.iter_mut().take(remainder as usize) {
-                        bounds[Positive] += signum
+                    for extent in extents.iter_mut() {
+                        if *extent + signum > 0 {
+                            *extent += signum;
+                            remainder -= signum;
+                        }
+                        if remainder == 0 {
+                            break;
+                        }
                     }
                 }
                 Positive => {
-                    for bounds in result.iter_mut().rev().take(remainder as usize) {
-                        bounds[Positive] += signum;
+                    for extent in extents.iter_mut().rev() {
+                        if *extent + signum > 0 {
+                            *extent += signum;
+                            remainder -= signum;
+                        }
+                        if remainder == 0 {
+                            break;
+                        }
                     }
                 }
             }
         }
 
-        let mut next_origin = new_bounds[Negative];
-
-        for segment_bounds in result.iter_mut() {
-            let size = segment_bounds.extent();
-            segment_bounds[Negative] = next_origin;
-            segment_bounds[Positive] = next_origin + size;
-            next_origin = i32::min(new_bounds[Positive], next_origin + size + new_gap);
-        }
-
-        for (segment_bounds, repair) in result.iter_mut().zip(repairs.iter()) {
-            segment_bounds[Negative] += repair[Negative];
-            segment_bounds[Positive] += repair[Positive];
-        }
-        println!(
-            "{new_gap}, {new_gap_tax}, {}, {old_container_bounds}, {new_container_size}, {:#?}",
-            container.segments.len(),
+        let mut next_origin = new_bounds[!packing_sign];
+        let construct_bound = |(extent, repair): (i32, AxisBounds)| {
+            let mut result = AxisBounds::default();
+            result[!packing_sign] = next_origin;
+            result[packing_sign] = (!packing_sign).select(
+                new_bounds[packing_sign],
+                next_origin + (packing_sign * extent),
+            );
+            println!("{}", next_origin + (packing_sign * extent));
+            debug_assert!(result[Negative] <= result[Positive]);
+            next_origin = (!packing_sign).select(
+                new_bounds[packing_sign],
+                result[packing_sign] + (packing_sign * new_gap),
+            );
+            result[Negative] += repair[Negative];
+            result[Positive] += repair[Positive];
             result
-        );
-
-        debug_assert_eq!(
-            result.iter().last().unwrap()[Positive],
-            new_bounds[Positive]
-        );
-        result
+        };
+        // notice that the order is different to the remainder match:
+        // we construct from the opposite end to the packing sign, such that with a positive sign we construct left-to-right
+        match packing_sign {
+            Positive => extents
+                .into_iter()
+                .zip(repairs)
+                .map(construct_bound)
+                .collect_vec(),
+            Negative => {
+                let mut result = extents
+                    .into_iter()
+                    .zip(repairs)
+                    .rev()
+                    .map(construct_bound)
+                    .collect_vec();
+                result.reverse();
+                result
+            }
+        }
     }
 
     pub(crate) fn transform_area(
         &mut self,
         container: &SegmentedArea,
         intended_bounds: AxisBounds,
-        old_gap: i32,
+        old_gap_tax: Option<i32>,
         packing_tiebreaker: Sign,
     ) {
         if let Some(tile) = self.to(container.area()).to_singular() {
@@ -254,14 +278,14 @@ impl Graph {
                 tile.0,
                 container.axis,
                 intended_bounds,
-                old_gap,
+                old_gap_tax,
                 packing_tiebreaker,
             );
             return;
         }
 
         let new_segment_bounds =
-            self.compute_new_bounds(container, intended_bounds, old_gap, packing_tiebreaker);
+            self.compute_new_bounds(container, intended_bounds, old_gap_tax, packing_tiebreaker);
 
         for (segment, segment_bounds) in container.segments.iter().zip(new_segment_bounds) {
             for cross_segment in self
@@ -271,7 +295,12 @@ impl Graph {
                 .collect::<Vec<_>>()
             {
                 let subcontainer = self.to(cross_segment).to_segmented(container.axis);
-                self.transform_area(&subcontainer, segment_bounds, old_gap, packing_tiebreaker);
+                self.transform_area(
+                    &subcontainer,
+                    segment_bounds,
+                    old_gap_tax,
+                    packing_tiebreaker,
+                );
             }
         }
     }
@@ -282,7 +311,7 @@ impl Graph {
         N: NodeKey,
         M: NodeKey,
         Self: NeighbourIndexMut<L>,
-        for<'a> Qry<'a, L>: LinksQuery<Owner = N, Neighbour = M, Context = &'a Graph>,
+        for<'a> Qry<'a, L>: LinksQuery<Owner = N, Neighbour = M, Kinds = Qryz<'a>>,
         for<'a> Qry<'a, Caret<M>>: Ord,
     {
         let destination = self.to(destination);
@@ -312,7 +341,7 @@ impl Graph {
     where
         N: NodeKey,
         Self: NeighbourIndexMut<Neighbours<N>>,
-        for<'a> Qry<'a, Neighbours<N>>: LinksQuery<Owner = N, Neighbour = N, Context = &'a Graph>,
+        for<'a> Qry<'a, Neighbours<N>>: LinksQuery<Owner = N, Neighbour = N, Kinds = Qryz<'a>>,
         for<'a> Qry<'a, Caret<N>>: Ord,
     {
         debug_assert_ne!(a.node, b.node);
@@ -331,41 +360,39 @@ impl Graph {
         self.remove_connection(Neighbours(b), a);
     }
 
-    pub(crate) fn change_connections(
+    pub(crate) fn change_neighbours(
         &mut self,
         target: Line,
         remove: Option<Line>,
-        replacement: Option<Line>,
+        add: Option<Line>,
     ) {
         debug_assert!(self.to(target).is_connected());
         let target = self.to(target);
+        let gap = target.to_surface().gap();
 
         let targets: Vec<_> = target.into_iter().map(|c| *c).collect();
 
-        let removes: Vec<Caret<Tile>> = remove
+        let removals: Vec<Caret<Tile>> = remove
             .iter()
             .flat_map(|&remove| self.to(remove).into_iter().map(|qry| *qry))
             .collect();
 
-        let replacements = replacement
+        let replacements = add
             .iter()
             .flat_map(|&replacement| self.to(replacement).into_iter().map(|c| *c))
             .collect::<Vec<_>>();
 
         for &target_caret in &targets {
-            let target_bounds = self.to(target_caret).gapped_bounds();
-            for &remove_caret in &removes {
+            let target_bounds = self.to(target_caret).bounds().axis_bounds;
+            for &remove_caret in &removals {
                 debug_assert_ne!(target_caret.side, remove_caret.side);
                 self.disconnect(target_caret, remove_caret);
             }
             for &replacement_caret in &replacements {
-                let replacement_bounds = self.to(replacement_caret).gapped_bounds();
-                match replacement_bounds.alignment(&target_bounds) {
-                    BoundsAlignment::Before | BoundsAlignment::After => {}
-                    _ => {
-                        debug_assert_ne!(target_caret.side, replacement_caret.side);
-                        self.connect(target_caret, replacement_caret);
-                    }
+                debug_assert_ne!(target_caret.side, replacement_caret.side);
+                let replacement_bounds = self.to(replacement_caret).bounds().axis_bounds;
+                if target_bounds.distance_between(&replacement_bounds) < gap {
+                    self.connect(target_caret, replacement_caret);
                 }
             }
         }
@@ -375,10 +402,8 @@ impl Graph {
     pub(crate) fn refresh_tile_connections(&mut self, target: Line) {
         debug_assert!(self.to(target).is_connected());
         let target = self.to(target);
-        println!("{:?}", target.into_iter());
+        let gap = target.to_surface().gap();
         let targets: Vec<_> = target.into_iter().map(|c| *c).collect();
-
-        println!("{:?}", targets);
 
         let opposites: Vec<_> = targets
             .iter()
@@ -387,18 +412,15 @@ impl Graph {
 
         if !opposites.is_empty() {
             for target_caret in targets {
-                let target_bounds = self.to(target_caret).gapped_bounds();
+                let target_bounds = self.to(target_caret).bounds().axis_bounds;
 
                 for &opposing_caret in &opposites {
                     debug_assert_ne!(target_caret.side, opposing_caret.side);
                     let opposing_bounds = self.to(opposing_caret).bounds().axis_bounds;
-                    match target_bounds.alignment(&opposing_bounds) {
-                        BoundsAlignment::Before | BoundsAlignment::After => {
-                            self.disconnect(target_caret, opposing_caret);
-                        }
-                        _ => {
-                            self.connect(target_caret, opposing_caret);
-                        }
+                    if target_bounds.distance_between(&opposing_bounds) < gap {
+                        self.connect(target_caret, opposing_caret);
+                    } else {
+                        self.disconnect(target_caret, opposing_caret);
                     }
                 }
             }
@@ -432,43 +454,51 @@ impl Graph {
         }
     }
 
-    pub(crate) fn replace_sentinels(
+    pub(crate) fn change_sentinel_links(
         &mut self,
-        sentinel: Caret<Surface>,
-        remove: Line,
-        replacement: Line,
+        sentinel: SentinelLinks,
+        remove: Option<Line>,
+        add: Option<Line>,
     ) {
-        let sentinel = SentinelLinks(sentinel);
-        let originals: HashSet<_> = self.to(remove).into_iter().map(|c| c.node.0).collect();
-        let replacements: Vec<_> = self
-            .to(replacement)
+        let removals: HashSet<_> = remove
             .into_iter()
-            .map(|caret| *caret)
+            .flat_map(|line| self.to(line).into_iter().map(|c| c.node.0))
+            .collect();
+        let replacements: Vec<_> = add
+            .into_iter()
+            .flat_map(|line| self.to(line).into_iter().map(|c| *c))
             .collect();
         self.neighbours_mut(sentinel)
-            .retain(|id| !originals.contains(id));
+            .retain(|id| !removals.contains(id));
         for replacement_caret in replacements {
             self.add_connection(sentinel, replacement_caret);
         }
     }
 
+    /// panics if there no node for the Uuid
+    pub(crate) fn resolve_unchecked(&self, id: Uuid) -> Qry<Node> {
+        self.to(if self.containing_surfaces.contains_key(&id) {
+            Node::Tile(Tile(id))
+        } else {
+            Node::Surface(Surface(id))
+        })
+    }
+
     pub fn iter(&self) -> Iter<'_> {
         self.bounds
             .keys()
-            .map_with(self, |graph, id| graph.to(*id).wrap())
+            .map_with(self, |graph, id| graph.resolve_unchecked(*id))
     }
 }
 
-impl<'a> QueryFactory for &'a Graph {
-    type Query<K>
-        = Qry<'a, K>
-    where
-        K: Copy;
+impl QueryFactory for Graph {
+    fn graph(&self) -> &Graph {
+        self
+    }
 
-    fn to<Q>(self, key: Q) -> Qry<'a, Q>
+    fn to<Q>(&self, key: Q) -> Qry<Q>
     where
         Q: Copy,
-        Qry<'a, Q>: Query,
     {
         Qry::new(self, key)
     }

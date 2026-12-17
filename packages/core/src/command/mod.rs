@@ -57,17 +57,17 @@ where
     fn try_execute(&mut self, command: C) -> Result<Self::Response, Self::Error>;
 }
 
-impl<C, R, O> CommandExecutor<C> for Graph
+impl<C, K, R, O> CommandExecutor<K> for C
 where
+    K: Copy + Display + Debug,
     R: Copy + Serialize,
     O: Serialize,
-    C: Copy + Display + Debug,
-    Self: KeyResolver<C, Resolved = R> + UncheckedCommandExecutor<R, Outcome = O>,
+    Self: KeyResolver<K, Resolved = R> + UncheckedCommandExecutor<R, Outcome = O>
 {
     type Response = Response<R, O>;
-    type Error = <Self as KeyResolver<C>>::Error;
+    type Error = <Self as KeyResolver<K>>::Error;
 
-    fn try_execute(&mut self, command: C) -> Result<Self::Response, Self::Error> {
+    fn try_execute(&mut self, command: K) -> Result<Self::Response, Self::Error> {
         let resolved = (*self).resolve(command)?;
         Ok(Response::new(resolved, self.execute(resolved)))
     }

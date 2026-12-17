@@ -15,6 +15,7 @@ pub mod query;
 pub mod surface;
 pub mod tile;
 pub mod wrap;
+pub mod integrity;
 
 pub use area::Area;
 pub use caret::Caret;

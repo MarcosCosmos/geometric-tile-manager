@@ -22,7 +22,7 @@ where
 
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub))]
-pub enum EitherError<T, U>
+pub enum EithErr<T, U>
 where
     T: Error + 'static,
     U: Error + 'static,

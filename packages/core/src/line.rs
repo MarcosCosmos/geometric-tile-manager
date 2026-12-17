@@ -1,18 +1,14 @@
 use crate::area::{Area, AreaQuery};
 use crate::caret::{Caret, CaretQuery};
-use crate::error::{
-    KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu,
-};
+use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::navigation::{IterableQuery, NavIter, Navigation, RangeIter};
-use crate::query::KeyResolver;
-use crate::query::SidedQuery;
-use crate::query::{
-    BoundedQuery, GroupInformation, GroupQuery, Qry, Query, QueryFactory, StandardizableQuery,
-};
+use crate::query::{KeyResolver, Qryz};
+use crate::query::{BoundedInformation, GroupInformation, GroupQuery, Qry, Query, QueryKinds};
 
-use crate::LinksQuery;
-use crate::surface::{InteriorQuery, Surface};
+use crate::{Graph, QueryFactory};
+use crate::integrity::Validate;
+use crate::surface::{DirectedInteriorQuery, InteriorQuery, Surface};
 use crate::tile::Tile;
 use geotm_macros::Shorthand;
 use itertools::Itertools;
@@ -74,7 +70,7 @@ impl<N> IndexMut<Sign> for Line<N> {
 }
 
 pub trait LineQuery: Query + Sized + IterableQuery {
-    fn to_end(self, sign: Sign) -> <Self::Context as QueryFactory>::Query<Caret<Tile>>;
+    fn to_end(self, sign: Sign) -> <Self::Kinds as QueryKinds>::Query<Caret<Tile>>;
 
     /// Opposable as in is facing towards an opposing line.
     /// That is, a line with the same axis-bounds, on the inverse side of the opposing tile(s).
@@ -82,14 +78,11 @@ pub trait LineQuery: Query + Sized + IterableQuery {
 
     fn to_opposing(self) -> Option<Self>;
 
-    /// a special case of to opposing that obtains the sentinel side of the containing surface is this line is touching it.
-    fn to_sentinel(self) -> Option<<Self::Context as QueryFactory>::Query<Caret<Surface>>>;
-
     /// This method finds the line that includes at least one of the existing ends but where both ends have the same `bounds().side_location`, if any exists.
     /// It will use given sign to choose which direction to scan towards.
     fn to_straightened(self, direction: Sign) -> Option<Self>;
 
-    fn to_area<F>(self, f: F) -> Option<<Self::Context as QueryFactory>::Query<Area>>
+    fn to_area<F>(self, f: F) -> Option<<Self::Kinds as QueryKinds>::Query<Area>>
     where
         F: FnOnce(NavIter<Self>) -> Option<Self>;
 }
@@ -99,7 +92,7 @@ pub trait LineNavigationMut {
     fn set_nodes(&mut self, negative: Uuid, positive: Uuid);
 }
 
-impl BoundedQuery<LineBounds> for Qry<'_, Line> {
+impl BoundedInformation<LineBounds> for Qry<'_, Line> {
     fn bounds(&self) -> LineBounds {
         let neg_bounds = self.to_end(Negative).bounds();
         let pos_bounds = self.to_end(Positive).bounds();
@@ -126,7 +119,7 @@ impl GroupInformation for Qry<'_, Line> {
 impl GroupQuery for Qry<'_, Line> {
     type Component = Tile;
 
-    fn to_singular(self) -> Option<<Self::Context as QueryFactory>::Query<Self::Component>> {
+    fn to_singular(self) -> Option<<Self::Kinds as QueryKinds>::Query<Self::Component>> {
         let mut deduped = Sign::ALL.into_iter().map(|dir| self[dir]).dedup();
         if let Some(first) = deduped.next()
             && deduped.next().is_none()
@@ -139,57 +132,19 @@ impl GroupQuery for Qry<'_, Line> {
 }
 
 impl InteriorQuery for Qry<'_, Line> {
-    fn to_surface(self) -> <<Self as Query>::Context as QueryFactory>::Query<Surface> {
+    fn to_surface(self) -> <<Self as Query>::Kinds as QueryKinds>::Query<Surface> {
         self.to_end(Negative).to_surface()
     }
 }
 
-// todo later: implement nested key swapping reverse engineer the input that corresponded to each error.
-#[derive(Debug, Snafu)]
-pub enum LineError {
-    /// A Line cannot span multiple surfaces
-    MultipleSurfaces,
-    /// The ends of the line are arranged in the wrong order
-    WrongOrder,
-}
-
-impl StandardizableQuery for Qry<'_, Line> {
-    type Error = KeyedError<Line, LineError>;
-
-    fn to_normalized(mut self) -> Self {
-        if self.to_end(Negative).bounds().side_location
-            > self.to_end(Positive).bounds().side_location
-        {
-            let tmp = self.positive;
-            self.positive = self.negative;
-            self.negative = tmp;
-        }
-        self
-    }
-
-    /// checks and gaurantees that the ends of the line are arranged in normalised (Negative < Positive) order along the axis between them.
-    /// note that this can result in them being converted into a line over a single caret if one subsumes the other
-    fn to_validated(self) -> Result<Self, Self::Error> {
-        (|| {
-            let neg = self.to_end(Negative).to_node();
-            let pos = self.to_end(Positive).to_node();
-            ensure!(
-                neg.to_surface().deref() != pos.to_surface().deref(),
-                MultipleSurfacesSnafu
-            );
-            ensure!(
-                self.to_end(Negative).bounds().side_location
-                    > self.to_end(Positive).bounds().side_location,
-                WrongOrderSnafu
-            );
-            Ok(self)
-        })()
-        .with_context(|_| KeyedSnafu { key: *self })
+impl DirectedInteriorQuery for Qry<'_, Line> {
+    fn to_sentinel(self) -> Option<<Self::Kinds as QueryKinds>::Query<Caret<Surface>>> {
+        self.to_end(Negative).to_sentinel()
     }
 }
 
 impl LineQuery for Qry<'_, Line> {
-    fn to_end(self, sign: Sign) -> <Self::Context as QueryFactory>::Query<Caret<Tile>> {
+    fn to_end(self, sign: Sign) -> <Self::Kinds as QueryKinds>::Query<Caret<Tile>> {
         self.to(Caret::new(self[sign], self.side))
     }
 
@@ -235,16 +190,6 @@ impl LineQuery for Qry<'_, Line> {
         )
     }
 
-    fn to_sentinel(self) -> Option<<Self::Context as QueryFactory>::Query<Caret<Surface>>> {
-        let surface = self.to_end(Negative).to_node();
-        let sentinel = surface.to_side(self.side);
-        if sentinel.to_neighbours().is_empty() {
-            Some(sentinel.to_surface().to_side(self.side))
-        } else {
-            None
-        }
-    }
-
     /// This method finds the line that includes at least one of the existing ends but where both ends have the same `bounds().side_location`, if any exists.
     /// It will use given sign to choose which direction to scan towards.
     fn to_straightened(mut self, direction: Sign) -> Option<Self> {
@@ -275,11 +220,11 @@ impl LineQuery for Qry<'_, Line> {
         }
     }
 
-    fn to_area<F>(self, f: F) -> Option<<Self::Context as QueryFactory>::Query<Area>>
+    fn to_area<F>(self, f: F) -> Option<<Self::Kinds as QueryKinds>::Query<Area>>
     where
         F: FnOnce(
-            NavIter<<Self::Context as QueryFactory>::Query<Line>>,
-        ) -> Option<<Self::Context as QueryFactory>::Query<Line>>,
+            NavIter<<Self::Kinds as QueryKinds>::Query<Line>>,
+        ) -> Option<<Self::Kinds as QueryKinds>::Query<Line>>,
     {
         let opp = f(self.to_siblings(!self.side.sign))?;
         let result: Qry<Area> = self.to(Area::default());
@@ -383,28 +328,50 @@ impl<'a> IntoIterator for Qry<'a, Line> {
     }
 }
 
-impl<T, K, E, F, G> KeyResolver<Line<K>> for T
+// todo later: implement nested key swapping reverse engineer the input that corresponded to each error.
+#[derive(Debug, Snafu)]
+pub enum LineError {
+    /// A Line cannot span multiple surfaces
+    MultipleSurfaces,
+    /// The ends of the line are arranged in the wrong order
+    WrongOrder,
+}
+
+pub fn validate(qry: Qry<Line>) -> Result<Line, KeyedError<Line, LineError>>
+{
+    (|| {
+        let neg = qry.to_end(Negative).to_node();
+        let pos = qry.to_end(Positive).to_node();
+        ensure!(
+            neg.to_surface().deref() != pos.to_surface().deref(),
+            MultipleSurfacesSnafu
+        );
+        ensure!(
+            qry.to_end(Negative).bounds().side_location
+                > qry.to_end(Positive).bounds().side_location,
+            WrongOrderSnafu
+        );
+        Ok(*qry)
+    })()
+    .with_context(|_| KeyedSnafu { key: *qry })
+}
+
+impl<T, K, Q, E, F> KeyResolver<Line<K>> for T
 where
     K: Copy + Display + Debug + 'static,
     E: Error + 'static,
     F: Error + 'static,
-    G: Error + 'static,
-    Self: KeyResolver<K,Error=E>,
-    for<'a> &'a Self: QueryFactory<
-        Query<<Self as KeyResolver<K>>::Resolved>: TryInto<
-            <&'a Self as QueryFactory>::Query<Tile>,
-            Error = F,
-        >,
-        Query<Line>: StandardizableQuery<Error = G>,
-    >,
+    Self: KeyResolver<K,Resolved=Q,Error=E> + QueryFactory,
+    for<'a> Qry<'a, Q>: TryInto<Qry<'a, Tile>, Error = F>
+
 {
     type Resolved = Line;
 
-    type Error = KeyedError<Line<K>, EitherError<EitherError<E, F>, G>>;
+    type Error = KeyedError<Line<K>, EithErr<EithErr<E, F>, KeyedError<Line, LineError>>>;
 
     fn resolve(&self, key: Line<K>) -> Result<Self::Resolved, Self::Error> {
-        let qry = (|| {
-            (|| {
+        (|| {
+            let mut qry = (|| {
                 let mut line = Line {
                     side: key.side,
                     negative: Default::default(),
@@ -419,12 +386,18 @@ where
                 }
                 Ok(self.to(line))
             })()
-            .context(LeftSnafu)?
-            .to_normalized()
-            .to_validated()
-            .context(RightSnafu)
+            .context(LeftSnafu)?;
+
+            if qry.to_end(Negative).bounds().side_location
+                > qry.to_end(Positive).bounds().side_location
+            {
+                let tmp = qry.positive;
+                qry.positive = qry.negative;
+                qry.negative = tmp;
+            }
+
+            Ok(validate(qry).context(RightSnafu)?)
         })()
-        .with_context(|_| KeyedSnafu { key })?;
-        Ok(*qry)
+        .with_context(|_| KeyedSnafu { key })
     }
 }

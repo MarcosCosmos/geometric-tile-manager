@@ -1,12 +1,12 @@
-use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::command::transform::{InvertedBoundsSnafu, Transform, TransformError};
+use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Axis;
 use crate::geometry::Sign::{Negative, Positive};
 use crate::graph::Graph;
-use crate::query::{Qry, Query, StandardizableQuery, QueryFactory};
-use crate::surface::Surface;
-use crate::{AreaBounds, Cardinal, SidedQuery};
+use crate::query::{Qry, Query, QueryKinds, };
+use crate::surface::{Surface, SurfaceInformation};
+use crate::{AreaBounds, AreaQuery, BoundedInformation, Cardinal, QueryFactory, SidedQuery, SurfaceQuery};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
@@ -24,43 +24,15 @@ impl SurfaceShape {
     }
 }
 
-impl StandardizableQuery for Qry<'_, SurfaceShape> {
-    type Error = KeyedError<SurfaceShape, TransformError>;
-
-    fn to_normalized(self) -> Self {
-        self
-    }
-
-    fn to_validated(self) -> Result<Self, Self::Error> {
-        for axis in Axis::ALL {
-            if self.bounds[axis][Negative] > self.bounds[axis][Positive] {
-                InvertedBoundsSnafu
-                    .fail()
-                    .with_context(|_| KeyedSnafu { key: *self })?
-            }
+pub fn validate(shape: SurfaceShape) -> Result<SurfaceShape, KeyedError<SurfaceShape, TransformError>> {
+    for axis in Axis::ALL {
+        if shape.bounds[axis][Negative] > shape.bounds[axis][Positive] {
+            InvertedBoundsSnafu
+                .fail()
+                .with_context(|_| KeyedSnafu { key: shape })?
         }
-
-        Ok(self)
     }
-}
-
-impl<'a> StandardizableQuery for Qry<'a, Transform<Surface, SurfaceShape>> {
-    type Error = KeyedError<
-        Transform<Surface, SurfaceShape>,
-        <Qry<'a, SurfaceShape> as StandardizableQuery>::Error,
-    >;
-
-    fn to_normalized(mut self) -> Self {
-        self.shape = *self.to(self.shape).to_normalized();
-        self
-    }
-
-    fn to_validated(self) -> Result<Self, Self::Error> {
-        self.to(self.shape)
-            .to_validated()
-            .with_context(|_| KeyedSnafu { key: *self })?;
-        Ok(self)
-    }
+    Ok(shape)
 }
 
 // todo: transforming a surface should also cause a re-ordering of connections, but we only have code for tile connection refresh so far
@@ -68,30 +40,38 @@ impl UncheckedCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
     type Outcome = Nil;
 
     fn execute(&mut self, command: Transform<Surface, SurfaceShape>) -> Self::Outcome {
-        let initial_bounds = self.bounds[command.target.as_ref()];
-        let gap_changed = self.gaps.get_mut(command.target.as_ref()).unwrap() != &command.shape.gap;
+        let target = self.to(command.target);
+        let initial_bounds = target.bounds();
+        let old_gap_taxes = {
+            let old_gap = target.gap();
+            let result = if old_gap == command.shape.gap {
+                None
+            } else {
+                target.to_interior().map(|interior| {
+                    Axis::ALL.map(|axis| old_gap * interior.to_segments(axis).count() as i32)
+                })
+            };
+            *self.gaps.get_mut(command.target.as_ref()).unwrap() = command.shape.gap;
+            result
+        };
 
-        for axis in Axis::ALL {
-            if gap_changed || initial_bounds[axis] != command.shape.bounds[axis] {
+        for (i, axis) in Axis::ALL.into_iter().enumerate() {
+            if initial_bounds[axis] != command.shape.bounds[axis] || old_gap_taxes.is_some() {
                 self.transform_node(
                     command.target.0,
                     axis,
                     command.shape.bounds[axis],
-                    command.shape.gap,
+                    old_gap_taxes.map(|taxes| taxes[i]),
                     Positive,
                 );
             }
         }
 
         for dir in Cardinal::ALL {
-            // here we we are just fixing ordering; surfaces are allowed to connect arbitrarily, but we still want them to be well ordered.
+            // here we are just fixing ordering; surfaces are allowed to connect arbitrarily, but we still want them to be well ordered.
             self.refresh_surface_connections(*self.to(command.target).to_side(dir));
         }
 
-        if gap_changed {
-            *self.gaps.get_mut(command.target.as_ref()).unwrap() = command.shape.gap;
-        }
-        
         Nil
     }
 }

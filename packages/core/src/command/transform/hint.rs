@@ -1,6 +1,6 @@
 use crate::query::KeyResolver;
-use crate::query::QueryFactory;
-use crate::{Auto, StandardizableQuery};
+use crate::query::QueryKinds;
+use crate::{Auto, };
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

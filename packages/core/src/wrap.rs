@@ -1,4 +1,4 @@
-use crate::query::{Query, QueryFactory};
+use crate::query::{Query, QueryKinds};
 
 pub trait ToVariantsQuery: Query {
     type Variants;
@@ -7,5 +7,5 @@ pub trait ToVariantsQuery: Query {
 
 pub trait ToEnumQuery: Query {
     type Enum: Copy;
-    fn wrap(self) -> <Self::Context as QueryFactory>::Query<Self::Enum>;
+    fn wrap(self) -> <Self::Kinds as QueryKinds>::Query<Self::Enum>;
 }

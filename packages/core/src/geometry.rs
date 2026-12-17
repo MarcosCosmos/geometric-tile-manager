@@ -33,6 +33,16 @@ pub enum Sign {
 
 impl Sign {
     pub const ALL: [Sign; 2] = [Negative, Positive];
+
+    pub fn select<T>(&self, a: T, b: T) -> T
+    where
+        T: Ord,
+    {
+        match (self, a.cmp(&b)) {
+            (_, Ordering::Equal) | (Negative, Ordering::Less) | (Positive, Ordering::Greater) => a,
+            (Negative, Ordering::Greater) | (Positive, Ordering::Less) => b,
+        }
+    }
 }
 
 impl<T> Mul<T> for Sign
@@ -67,26 +77,12 @@ pub enum BoundsAlignment {
     After,
 }
 
-impl From<BoundsAlignment> for Ordering {
-    fn from(val: BoundsAlignment) -> Self {
-        match val {
-            BoundsAlignment::Before
-            | BoundsAlignment::PartiallyBefore
-            | BoundsAlignment::Contains => Ordering::Less,
-            BoundsAlignment::Parallel => Ordering::Equal,
-            BoundsAlignment::ContainedBy
-            | BoundsAlignment::PartiallyAfter
-            | BoundsAlignment::After => Ordering::Greater,
-        }
-    }
-}
-
 impl AxisBounds {
     pub const fn new(negative: i32, positive: i32) -> Self {
         Self { negative, positive }
     }
     pub fn extent(&self) -> i32 {
-        assert!(self.positive >= self.negative);
+        debug_assert!(self.positive >= self.negative);
         self.positive - self.negative
     }
 
@@ -121,7 +117,7 @@ impl AxisBounds {
             }
         }
     }
-
+    
     /// splits the target bounds into two portions:
     /// - the first is the portion of the bounds that lie inside these bounds, and the second is a delta that when added first results in the original.
     pub fn clamp(self, other: &AxisBounds) -> AxisBounds {
@@ -140,10 +136,20 @@ impl AxisBounds {
     }
 
     pub fn distance_to(&self, other: i32) -> i32 {
-        if other < self.negative {
-            self.negative - other
-        } else if other > self.positive {
-            other - self.positive
+        if other < self[Negative] {
+            self[Negative] - other
+        } else if other > self[Positive] {
+            other - self[Positive]
+        } else {
+            0i32
+        }
+    }
+
+    pub fn distance_between(&self, other: &AxisBounds) -> i32 {
+        if self[Positive] < other[Negative] {
+            other[Negative] - self[Positive]
+        } else if self[Negative] > other[Positive] {
+            self[Negative] - other[Positive]
         } else {
             0i32
         }
@@ -178,7 +184,19 @@ impl PartialOrd<Self> for AxisBounds {
 
 impl Ord for AxisBounds {
     fn cmp(&self, other: &Self) -> Ordering {
-        self.alignment(other).into()
+        match self.alignment(other) {
+            BoundsAlignment::Before | BoundsAlignment::PartiallyBefore => Ordering::Less,
+            BoundsAlignment::After | BoundsAlignment::PartiallyAfter => Ordering::Greater,
+            // todo: potentially split out contains into left and right cases
+            BoundsAlignment::Contains if self[Negative] < other[Negative] => Ordering::Less,
+            BoundsAlignment::Contains if self[Positive] > other[Positive] => Ordering::Greater,
+            BoundsAlignment::ContainedBy if self[Negative] > other[Negative] => Ordering::Greater,
+            BoundsAlignment::ContainedBy if self[Positive] < other[Positive] => Ordering::Less,
+            BoundsAlignment::Parallel => Ordering::Equal,
+            _ => panic!(
+                "Logic error: all possible alignment cases should have already been covered."
+            ),
+        }
     }
 }
 
@@ -449,4 +467,3 @@ impl Debug for Diagonal {
         Display::fmt(self, f)
     }
 }
-

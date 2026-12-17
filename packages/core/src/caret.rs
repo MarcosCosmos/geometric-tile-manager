@@ -2,11 +2,14 @@ use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign};
 use crate::links::Neighbours;
 use crate::node::NodeKey;
-use crate::query::{BoundedQuery, Qry, Query, SidedQuery, QueryFactory};
+use crate::query::{BoundedInformation, Qry, Qryz, Query, QueryKinds, SidedQuery};
 
+use crate::Sign::Negative;
 use crate::navigation::Navigation;
 use crate::query::KeyResolver;
+use crate::surface::DirectedInteriorQuery;
 use crate::tile::Tile;
+use crate::{AxisBounds, Graph, InteriorQuery, LinksQuery, Surface};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -32,11 +35,9 @@ impl<K> Caret<K> {
 
 pub trait CaretQuery: Query {
     type Node: Copy;
-    fn to_node(self) -> <Self::Context as QueryFactory>::Query<Self::Node>;
+    fn to_node(self) -> <Self::Kinds as QueryKinds>::Query<Self::Node>;
 
-    fn to_neighbours(
-        self,
-    ) -> <Self::Context as QueryFactory>::Query<Neighbours<Self::Node>>;
+    fn to_neighbours(self) -> <Self::Kinds as QueryKinds>::Query<Neighbours<Self::Node>>;
 }
 
 pub trait CaretNavigationMut<N> {
@@ -45,7 +46,7 @@ pub trait CaretNavigationMut<N> {
     fn set_side(&mut self, side: Cardinal);
 }
 
-impl<N> BoundedQuery<LineBounds> for Qry<'_, Caret<N>>
+impl<N> BoundedInformation<LineBounds> for Qry<'_, Caret<N>>
 where
     N: NodeKey,
 {
@@ -60,19 +61,47 @@ where
 }
 
 impl<N> CaretQuery for Qry<'_, Caret<N>>
-where
-    N: NodeKey,
+where N: NodeKey
 {
     type Node = N;
 
-    fn to_node(self) -> <Self::Context as QueryFactory>::Query<Self::Node> {
+    fn to_node(self) -> <Self::Kinds as QueryKinds>::Query<Self::Node> {
         self.to(self.node)
     }
 
-    fn to_neighbours(
-        self,
-    ) -> <Self::Context as QueryFactory>::Query<Neighbours<Self::Node>> {
+    fn to_neighbours(self) -> <Self::Kinds as QueryKinds>::Query<Neighbours<Self::Node>> {
         self.to(Neighbours(*self))
+    }
+}
+
+impl<'a, N> InteriorQuery for Qry<'a, Caret<N>>
+where
+    N: NodeKey,
+    Qry<'a, N>: InteriorQuery<Kinds=Qryz<'a>>
+{
+    fn to_surface(self) -> <<Self as Query>::Kinds as QueryKinds>::Query<Surface> {
+        self.to_node().to_surface()
+    }
+}
+
+impl<'a, N> DirectedInteriorQuery for Qry<'a, Caret<N>>
+where
+    N: NodeKey,
+    Self: InteriorQuery<Kinds=Qryz<'a>>,
+    Qry<'a, Neighbours<N>>: LinksQuery
+{
+    fn to_sentinel(self) -> Option<<Self::Kinds as QueryKinds>::Query<Caret<Surface>>> {
+        if self.to_neighbours().is_empty() {
+            Some(self.to_surface().to_side(self.side))
+        } else {
+            None
+        }
+    }
+}
+
+impl <N> Ord for Qry<'_, Caret<N>> where Self: Eq + BoundedInformation<LineBounds> {
+    fn cmp(&self, other: &Self) -> Ordering {
+        self.bounds().axis_bounds.cmp(&other.bounds().axis_bounds)
     }
 }
 
@@ -107,8 +136,8 @@ impl<C, K, R> KeyResolver<Caret<K>> for C
 where
     R: Copy,
     K: Copy + Display + Debug + 'static,
-    Self: KeyResolver<K, Resolved=R>,
-    for<'a> Qry<'a, Caret<R>>: CaretQuery
+    Self: KeyResolver<K, Resolved = R>,
+    for<'a> Qry<'a, Caret<R>>: CaretQuery,
 {
     type Resolved = Caret<R>;
     type Error = KeyedError<Caret<K>, <Self as KeyResolver<K>>::Error>;

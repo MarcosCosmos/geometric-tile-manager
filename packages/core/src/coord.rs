@@ -3,7 +3,7 @@ use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::{AreaBounds, Axis};
 use crate::node::{Node, NodeNotFound};
 use crate::prelude::*;
-use crate::query::{BoundedQuery, Qry, SidedQuery};
+use crate::query::{BoundedInformation, Qry, QueryKinds, SidedQuery};
 use crate::{Cardinal, InteriorQuery, LineBounds, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
@@ -51,17 +51,17 @@ pub fn distance(coord: Coord, bounds: AreaBounds) -> f32 {
 }
 
 pub trait CoordQuery: Query {
-    fn to_node(self) -> Option<<Self::Context as QueryFactory>::Query<Node>>;
+    fn to_node(self) -> Option<<Self::Kinds as QueryKinds>::Query<Node>>;
 }
 
 pub trait ClosestSideExt: SidedQuery {
     fn to_closest_side(
         self,
         target: Coord,
-    ) -> <Self::Context as QueryFactory>::Query<Self::Side>;
+    ) -> <Self::Kinds as QueryKinds>::Query<Self::Side>;
 }
 
-impl <C> KeyResolver<Coord> for C where for<'a> &'a C: IntoIterator<Item=Qry<'a, Node>>{
+impl <C> KeyResolver<Coord> for C where Self: QueryFactory {
     type Resolved = Node;
     type Error = KeyedError<Coord, NodeNotFound>;
 
@@ -69,7 +69,8 @@ impl <C> KeyResolver<Coord> for C where for<'a> &'a C: IntoIterator<Item=Qry<'a,
     /// For points inside surfaces, it will prefer any tiles inside the surface over the surface itself,
     /// but it otherwise targets the nearest node in general.
     fn resolve(&self, key: Coord) -> Result<Self::Resolved, Self::Error> {
-        self.into_iter()
+        self.graph()
+            .into_iter()
             .map(|node| (node, distance(key, node.bounds())))
             .min_by(|(a, dist_a), (b, dist_b)| {
                 match ((a.variants(), dist_a), (b.variants(), dist_b)) {
@@ -95,12 +96,12 @@ impl <C> KeyResolver<Coord> for C where for<'a> &'a C: IntoIterator<Item=Qry<'a,
 impl<K> ClosestSideExt for Qry<'_, K>
 where
     Self: SidedQuery + Copy,
-    <Self::Context as QueryFactory>::Query<Self::Side>: BoundedQuery<LineBounds>,
+    <Self::Kinds as QueryKinds>::Query<Self::Side>: BoundedInformation<LineBounds>,
 {
     fn to_closest_side(
         self,
         target: Coord,
-    ) -> <Self::Context as QueryFactory>::Query<Self::Side> {
+    ) -> <Self::Kinds as QueryKinds>::Query<Self::Side> {
         let (caret, _) = Cardinal::ALL
             .iter()
             .map(|&dir| {

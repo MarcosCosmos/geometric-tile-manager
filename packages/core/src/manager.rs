@@ -12,6 +12,7 @@ use snafu::ResultExt;
 use std::collections::HashMap;
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
+use crate::query::QueryFactory;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TileManager {
@@ -23,10 +24,6 @@ pub struct TileManager {
 impl TileManager {
     pub fn new() -> Self {
         Self::default()
-    }
-
-    pub fn graph(&self) -> &Graph {
-        &self.graph
     }
 
     pub fn current(&self) -> Option<&Selection> {
@@ -89,19 +86,6 @@ impl TileManager {
             self.try_navigate().unwrap()
         }
     }
-
-    pub fn iter(&self) -> crate::graph::Iter<'_> {
-        self.graph.iter()
-    }
-}
-
-impl<'a> IntoIterator for &'a TileManager {
-    type Item = Qry<'a, Node>;
-    type IntoIter = crate::graph::Iter<'a>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
-    }
 }
 
 impl AsRef<Graph> for TileManager {
@@ -110,15 +94,9 @@ impl AsRef<Graph> for TileManager {
     }
 }
 
-impl<'a> QueryFactory for &'a TileManager {
-    type Query<K>
-    = Qry<'a, K> where K: Copy;
-
-    fn to<K>(self, key: K) -> Self::Query<K>
-    where
-        K: Copy,
-    {
-        self.graph.to(key)
+impl QueryFactory for TileManager {
+    fn graph(&self) -> &Graph {
+        &self.graph
     }
 }
 
@@ -169,22 +147,6 @@ impl KeyResolver<Caret<Current>> for TileManager {
                 .node,
             key.side,
         ))
-    }
-}
-
-impl<C, R, O> CommandExecutor<C> for TileManager
-where
-    R: Copy + Serialize,
-    O: Serialize,
-    C: Copy + Display + Debug,
-    Self: KeyResolver<C, Resolved = R> + UncheckedCommandExecutor<R, Outcome = O>,
-{
-    type Response = Response<R, O>;
-    type Error = <Self as KeyResolver<C>>::Error;
-
-    fn try_execute(&mut self, command: C) -> Result<Self::Response, Self::Error> {
-        let resolved = (*self).resolve(command)?;
-        Ok(Response::new(resolved, self.execute(resolved)))
     }
 }
 

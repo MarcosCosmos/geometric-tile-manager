@@ -5,7 +5,9 @@ use crate::Cardinal;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display, Formatter};
+use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
+use std::task::Context;
 
 /// Some part of a command that should be automatically inferred
 /// The main example of this in core is the shape for [`AddTile<Caret<Surface>, Auto>`](crate::AddTile),
@@ -15,52 +17,48 @@ use std::ops::{Deref, DerefMut};
 pub struct Auto;
 
 pub trait Query: Sized + Copy {
-    type Context: QueryFactory + Deref<Target = Graph>;
-    fn graph(&self) -> Self::Context;
-    fn to<'a, K>(self, key: K) -> <Self::Context as QueryFactory>::Query<K>
+    type Kinds: QueryKinds;
+    fn graph(&self) -> &Graph;
+
+    fn to<K>(&self, key: K) -> <Self::Kinds as QueryKinds>::Query<K>
     where
         K: Copy;
 }
 
-// todo: add serialisation requirement to output the results once other testing has started.
+/// Interestingly this small amount of indirection helps the compiler to resolve the return type of trait methods (e.g. [`SidedQuery::to_side`]),
+/// I.e. such that it recognises e.g. `Qry<'a, Tile>::to_side(&self) -> Qry<'a, Caret<Tile>>`, without embedding the lifetime into the trait.
+pub trait QueryKinds {
+    type Query<K>: Query<Kinds=Self> + Deref<Target = K>
+    where
+        K: Copy;
+}
+
 pub trait QueryFactory {
-    type Query<K>: Query + Deref<Target = K>
-    where
-        K: Copy;
+    fn graph(&self) -> &Graph;
 
-    fn to<K>(self, key: K) -> Self::Query<K>
-    where
-        K: Copy;
+    fn to<K>(&self, key: K) -> Qry<K> where K: Copy {
+        self.graph().to(key)
+    }
 
-    fn try_to<K>(self, key: K) -> Result<Self::Query<<Self::Target as KeyResolver<K>>::Resolved>, <Self::Target as KeyResolver<K>>::Error> where K: Copy + Display + Debug, Self: Sized + Deref<Target:KeyResolver<K>> {
+    fn try_to<K>(
+        &self,
+        key: K,
+    ) -> Result<Qry<Self::Resolved>, Self::Error>
+    where
+        K: Copy + Display + Debug,
+        Self: KeyResolver<K>,
+    {
         let resolved = self.deref().resolve(key)?;
         Ok(self.to(resolved))
     }
 }
 
-// todo: consider moving to_normalized entirely into utils e.g. as the replacement for desugaring.
-/// Implementation details for normalization and validation to ensure that keys are safe to query.
-/// Warning: these methods may panic for outer keys e.g. Caret<Tile> whose inner keys are invalid.
-/// In general, this trait only normalizes or validates the key against requirements specific to the outermost type.
-/// [`KeyResolver::resolve`]s are the correct way to process untrusted keys, as they responsible for composing whole key standardization.
-pub trait StandardizableQuery: Sized {
-    type Error: Error;
-    fn to_normalized(self) -> Self {
-        self
-    }
-
-    fn to_validated(self) -> Result<Self, Self::Error> {
-        Ok(self)
-    }
-}
-
 pub trait SidedQuery: Query {
     type Side: Copy;
-    fn to_side(self, side: Cardinal)
-    -> <Self::Context as QueryFactory>::Query<Self::Side>;
+    fn to_side(self, side: Cardinal) -> <Self::Kinds as QueryKinds>::Query<Self::Side>;
 }
 
-pub trait BoundedQuery<B> {
+pub trait BoundedInformation<B> {
     fn bounds(&self) -> B;
 }
 
@@ -72,14 +70,12 @@ pub trait GroupQuery: Query {
     type Component: Copy;
     /// Some group queries (i.e. area, line) are re-representations of a singular, but not always.
     /// This returns false if self is not actually singular, rather than an error.
-    fn to_singular(
-        self,
-    ) -> Option<<Self::Context as QueryFactory>::Query<Self::Component>>;
+    fn to_singular(self) -> Option<<Self::Kinds as QueryKinds>::Query<Self::Component>>;
 }
 
 pub trait GroupableQuery: Query {
     type Group: Copy;
-    fn to_group(self) -> <Self::Context as QueryFactory>::Query<Self::Group>;
+    fn to_group(self) -> <Self::Kinds as QueryKinds>::Query<Self::Group>;
 }
 
 /// A transparent wrapper struct containing a key and a context that facilitates a (pure) functional query language for describing the graph.
@@ -138,19 +134,28 @@ impl<K> DerefMut for Qry<'_, K> {
     }
 }
 
+
+pub struct Qryz<'a>(PhantomData<&'a()>);
+impl <'a> QueryKinds for Qryz<'a> {
+    type Query<K>
+    = Qry<'a, K>
+    where
+        K: Copy;
+}
+
 impl<'a, K> Query for Qry<'a, K>
 where
     K: Copy,
-    &'a Graph: QueryFactory<Query<K> = Self>,
 {
-    type Context = &'a Graph;
-    fn graph(&self) -> Self::Context {
+    type Kinds = Qryz<'a>;
+
+    fn graph(&self) -> &'a Graph {
         self.graph
     }
 
-    fn to<Q>(self, key: Q) -> <Self::Context as QueryFactory>::Query<Q>
+    fn to<Q>(&self, key: Q) -> Qry<'a, Q>
     where
-        Q: Copy,
+        Q: Copy
     {
         self.graph.to(key)
     }

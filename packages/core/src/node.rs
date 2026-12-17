@@ -1,16 +1,15 @@
 use crate::caret::Caret;
-use crate::error::{
-    KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu,
-};
+use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
+use crate::integrity::Validate;
+use crate::query::{BoundedInformation, Qry, Qryz, Query, QueryKinds, SidedQuery};
 use crate::query::KeyResolver;
-use crate::query::{BoundedQuery, Qry, Query, SidedQuery, QueryFactory};
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
 use crate::wrap::ToEnumQuery;
-use crate::{CaretQuery, StandardizableQuery, ToVariantsQuery};
+use crate::ToVariantsQuery;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
@@ -95,7 +94,7 @@ impl From<Node> for Uuid {
     }
 }
 
-impl<N> BoundedQuery<AreaBounds> for Qry<'_, N>
+impl<N> BoundedInformation<AreaBounds> for Qry<'_, N>
 where
     N: NodeKey,
 {
@@ -110,26 +109,17 @@ where
 {
     type Side = Caret<N>;
 
-    fn to_side(
-        self,
-        side: Cardinal,
-    ) -> <Self::Context as QueryFactory>::Query<Self::Side> {
+    fn to_side(self, side: Cardinal) -> <Self::Kinds as QueryKinds>::Query<Self::Side> {
         self.to(Caret::new(*self, side))
     }
 }
 
 impl InteriorQuery for Qry<'_, Node> {
-    fn to_surface(self) -> <<Self as Query>::Context as QueryFactory>::Query<Surface> {
+    fn to_surface(self) -> <<Self as Query>::Kinds as QueryKinds>::Query<Surface> {
         match *self {
             Node::Tile(tile) => self.to(tile).to_surface(),
             Node::Surface(surface) => self.to(surface),
         }
-    }
-}
-
-impl InteriorQuery for Qry<'_, Caret<Node>> {
-    fn to_surface(self) -> <<Self as Query>::Context as QueryFactory>::Query<Surface> {
-        self.to_node().to_surface()
     }
 }
 
@@ -138,10 +128,8 @@ where
     T: Copy,
     U: Copy,
 {
-    type Variants = Node<
-        <Self::Context as QueryFactory>::Query<T>,
-        <Self::Context as QueryFactory>::Query<U>,
-    >;
+    type Variants =
+        Node<<Self::Kinds as QueryKinds>::Query<T>, <Self::Kinds as QueryKinds>::Query<U>>;
 
     fn variants(self) -> Self::Variants {
         match *self {
@@ -152,7 +140,8 @@ where
 }
 
 impl<'a, K> From<Qry<'a, K>> for Qry<'a, Node>
-where Qry<'a, K>: ToEnumQuery<Enum=Node, Context=&'a Graph>
+where
+    Qry<'a, K>: ToEnumQuery<Enum = Node, Kinds=Qryz<'a>>,
 {
     fn from(value: Qry<'a, K>) -> Qry<'a, Node> {
         value.wrap()
@@ -161,8 +150,8 @@ where Qry<'a, K>: ToEnumQuery<Enum=Node, Context=&'a Graph>
 
 impl ToVariantsQuery for Qry<'_, Caret<Node>> {
     type Variants = Node<
-        <Self::Context as QueryFactory>::Query<Caret<Tile>>,
-        <Self::Context as QueryFactory>::Query<Caret<Surface>>,
+        <Self::Kinds as QueryKinds>::Query<Caret<Tile>>,
+        <Self::Kinds as QueryKinds>::Query<Caret<Surface>>,
     >;
 
     fn variants(self) -> Self::Variants {
@@ -175,7 +164,8 @@ impl ToVariantsQuery for Qry<'_, Caret<Node>> {
 }
 
 impl<'a, K> From<Qry<'a, K>> for Qry<'a, Caret<Node>>
-where Qry<'a, K>: ToEnumQuery<Enum=Caret<Node>, Context=&'a Graph>
+where
+    Qry<'a, K>: ToEnumQuery<Enum = Caret<Node>, Kinds=Qryz<'a>>,
 {
     fn from(value: Qry<'a, K>) -> Qry<'a, Caret<Node>> {
         value.wrap()
@@ -187,45 +177,17 @@ where Qry<'a, K>: ToEnumQuery<Enum=Caret<Node>, Context=&'a Graph>
 #[snafu(display("No matching node could be found"))]
 pub struct NodeNotFound;
 
-impl ToEnumQuery for Qry<'_, Uuid> {
-    type Enum = Node;
-    fn wrap(self) -> <Self::Context as QueryFactory>::Query<Self::Enum> {
-        match self.variants() {
-            Node::Tile(tile) => self.to((*tile).into()),
-            Node::Surface(surface) => self.to((*surface).into()),
-        }
-    }
-}
-
-impl<'a> ToVariantsQuery for Qry<'a, Uuid> {
-    type Variants = Node<Qry<'a, Tile>, Qry<'a, Surface>>;
-    fn variants(self) -> Self::Variants {
-        if self.graph.containing_surfaces.contains_key(self.deref()) {
-            Node::Tile(self.to(Tile(*self)))
-        } else {
-            Node::Surface(self.to(Surface(*self)))
-        }
-    }
-}
-
-impl StandardizableQuery for Qry<'_, Uuid> {
+impl KeyResolver<Uuid> for Graph
+{
+    type Resolved = Node;
     type Error = KeyedError<Uuid, NodeNotFound>;
 
-    fn to_validated(self) -> Result<Self, Self::Error> {
-        if !self.graph().bounds.contains_key(&self) {
-            Err(NodeNotFound).with_context(|_| KeyedSnafu { key: *self })?
-        } else {
-            Ok(self)
-        }
-    }
-}
-
-impl KeyResolver<Uuid> for Graph {
-    type Resolved = Node;
-    type Error = <Qry<'static, Uuid> as StandardizableQuery>::Error;
-
     fn resolve(&self, key: Uuid) -> Result<Self::Resolved, Self::Error> {
-        Ok(*self.to(key).to_validated()?.wrap())
+        if !self.bounds.contains_key(&key) {
+            Err(NodeNotFound).with_context(|_| KeyedSnafu { key })?
+        } else {
+            Ok(*self.resolve_unchecked(key))
+        }
     }
 }
 
@@ -238,16 +200,13 @@ where
     type Resolved = Node<<Self as KeyResolver<K>>::Resolved, <Self as KeyResolver<Q>>::Resolved>;
     type Error = KeyedError<
         Node<K, Q>,
-        EitherError<<Self as KeyResolver<K>>::Error, <Self as KeyResolver<Q>>::Error>,
+        EithErr<<Self as KeyResolver<K>>::Error, <Self as KeyResolver<Q>>::Error>,
     >;
 
     fn resolve(&self, key: Node<K, Q>) -> Result<Self::Resolved, Self::Error> {
         match key {
             Node::Tile(tile) => self.resolve(tile).map(Node::Tile).context(LeftSnafu),
-            Node::Surface(surface) => self
-                .resolve(surface)
-                .map(Node::Surface)
-                .context(RightSnafu),
+            Node::Surface(surface) => self.resolve(surface).map(Node::Surface).context(RightSnafu),
         }
         .with_context(|_| KeyedSnafu { key })
     }

@@ -73,8 +73,9 @@ impl UncheckedCommandExecutor<Focus<Cardinal>> for TileManager {
 impl <C, K, Q> KeyResolver<Focus<K>> for C
     where K: Copy + Display + Debug + 'static,
         Q: Copy,
-        Self: KeyResolver<K, Resolved=Q>,
-        for<'a> &'a Self: QueryFactory<Query<Q>:Into<Qry<'a, Caret<Node>>>>
+        Self: KeyResolver<K, Resolved=Q> + QueryFactory,
+        for<'a> Qry<'a, Q> :Into<Qry<'a, Caret<Node>>>
+
 {
     type Resolved = Focus<Caret<Node>>;
 

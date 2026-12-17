@@ -1,11 +1,11 @@
 use crate::Sign::{Negative, Positive};
 use crate::command::{Nil, UncheckedCommandExecutor};
-use crate::error::{EitherError, KeyedError, KeyedSnafu};
+use crate::error::{EithErr, KeyedError, KeyedSnafu};
 use crate::error::{LeftSnafu, RightSnafu};
 use crate::query::KeyResolver;
-use crate::query::{Qry, Query, QueryFactory};
+use crate::query::{Qry, Query, QueryKinds};
 use crate::{
-    Axis, Cardinal, CaretQuery, Graph, SidedQuery, Sign, StandardizableQuery, Surface,
+    Axis, Cardinal, CaretQuery, Graph, InteriorQuery, QueryFactory, SidedQuery, Sign, Surface,
 };
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
@@ -31,22 +31,26 @@ pub struct Disconnect<K = Surface> {
 }
 
 #[derive(Debug, Snafu)]
-pub enum ConnectivityError {
-    /// The target surfaces are not connected.
-    NotConnected,
+pub enum ConnectError {
     /// The target surfaces are already connected.
     AlreadyConnected,
-    /// The target surfaces are not connected. Note: A similar command, with the targets swapped, would have worked
-    NotConnectedWrongOrder,
     /// The target surfaces are  already connected not connected along this access. Note: A similar command, with the targets swapped, would have worked
     AlreadyConnectedWrongOrder,
 }
 
+#[derive(Debug, Snafu)]
+pub enum DisconnectError {
+    /// The target surfaces are not connected.
+    NotConnected,
+    /// The target surfaces are not connected. Note: A similar command, with the targets swapped, would have worked
+    NotConnectedWrongOrder,
+}
+
 impl<K> Connect<K> {
-    pub fn new(a: K, b: K, axis: Axis) -> Self {
+    pub fn new(negative: K, positive: K, axis: Axis) -> Self {
         Self {
-            negative: a,
-            positive: b,
+            negative,
+            positive,
             axis,
         }
     }
@@ -102,123 +106,97 @@ impl<K> IndexMut<Sign> for Disconnect<K> {
     }
 }
 
-impl StandardizableQuery for Qry<'_, Connect<Surface>> {
-    type Error = KeyedError<Connect<Surface>, ConnectivityError>;
-
-    fn to_validated(self) -> Result<Self, Self::Error> {
-        (if !self
-            .to(self[Negative])
-            .to_side(Cardinal::new(self.axis, Positive))
-            .to_neighbours()
-            .into_iter()
-            .any(|caret| caret.node == self[Positive])
-        {
-            Ok(self)
-        } else if !self
-            .to(self[Positive])
-            .to_side(Cardinal::new(self.axis, Negative))
-            .to_neighbours()
-            .into_iter()
-            .any(|caret| caret.node == self[Negative])
-        {
-            AlreadyConnectedWrongOrderSnafu.fail()
-        } else {
-            AlreadyConnectedSnafu.fail()
-        })
-        .with_context(|_| KeyedSnafu { key: *self })
-    }
-}
-
-impl StandardizableQuery for Qry<'_, Disconnect<Surface>> {
-    type Error = KeyedError<Disconnect<Surface>, ConnectivityError>;
-
-    fn to_validated(self) -> Result<Self, Self::Error> {
-        (if self
-            .to(self[Negative])
-            .to_side(Cardinal::new(self.axis, Positive))
-            .to_neighbours()
-            .into_iter()
-            .any(|caret| caret.node == self[Positive])
-        {
-            Ok(self)
-        } else if self
-            .to(self[Positive])
-            .to_side(Cardinal::new(self.axis, Negative))
-            .to_neighbours()
-            .into_iter()
-            .any(|caret| caret.node == self[Negative])
-        {
-            NotConnectedWrongOrderSnafu.fail()
-        } else {
-            NotConnectedSnafu.fail()
-        })
-        .with_context(|_| KeyedSnafu { key: *self })
-    }
-}
-
-impl<C, K, E, F> KeyResolver<Connect<K>> for C
+impl<C, K, Q, E> KeyResolver<Connect<K>> for C
 where
     K: Copy + Display + Debug + 'static,
     E: Error + 'static,
-    F: Error + 'static,
-    Self: KeyResolver<K, Error = E>,
-    for<'a> &'a Self: QueryFactory<
-            Query<<Self as KeyResolver<K>>::Resolved>: Into<
-                <&'a Self as QueryFactory>::Query<Surface>,
-            >,
-            Query<Connect<Surface>>: StandardizableQuery<Error = F>,
-        >,
+    Self: QueryFactory + KeyResolver<K, Resolved = Q, Error = E>,
+    for<'a> Qry<'a, Q>: Into<Qry<'a, Surface>>,
 {
     type Resolved = Connect<Surface>;
-    type Error = KeyedError<Connect<K>, EitherError<E, F>>;
+    type Error = KeyedError<Connect<K>, EithErr<E, KeyedError<Connect<Surface>, ConnectError>>>;
 
     fn resolve(&self, key: Connect<K>) -> Result<Self::Resolved, Self::Error> {
-        let qry = (|| {
-            (|| {
-                Ok(self.to(Connect::new(
+        (|| {
+            let result = (|| {
+                Ok(Connect::new(
                     *self.try_to(key[Negative])?.into(),
                     *self.try_to(key[Positive])?.into(),
                     key.axis,
-                )))
-            })().context(LeftSnafu)?
-                .to_normalized()
-                .to_validated()
-                .context(RightSnafu)
-        })().with_context(|_| KeyedSnafu { key })?;
-        Ok(*qry)
+                ))
+            })()
+                .context(LeftSnafu)?;
+            (if !self
+                .to(result[Negative])
+                .to_side(Cardinal::new(result.axis, Positive))
+                .to_neighbours()
+                .into_iter()
+                .any(|caret| caret.node == result[Positive])
+            {
+                Ok(result)
+            } else if !self
+                .to(result[Positive])
+                .to_side(Cardinal::new(result.axis, Negative))
+                .to_neighbours()
+                .into_iter()
+                .any(|caret| caret.node == result[Negative])
+            {
+                AlreadyConnectedWrongOrderSnafu.fail()
+            } else {
+                AlreadyConnectedSnafu.fail()
+            })
+            .with_context(|_| KeyedSnafu { key: result })
+            .context(RightSnafu)
+        })()
+            .with_context(|_| KeyedSnafu { key })
     }
 }
 
-impl<C, K, E, F> KeyResolver<Disconnect<K>> for C
+impl<C, K, Q, E> KeyResolver<Disconnect<K>> for C
 where
     K: Copy + Display + Debug + 'static,
     E: Error + 'static,
-    F: Error + 'static,
-    Self: KeyResolver<K, Error = E>,
-    for<'a> &'a Self: QueryFactory<
-        Query<<Self as KeyResolver<K>>::Resolved>: Into<
-            <&'a Self as QueryFactory>::Query<Surface>,
-        >,
-        Query<Disconnect<Surface>>: StandardizableQuery<Error = F>,
-    >,
+    Self: QueryFactory + KeyResolver<K, Resolved = Q, Error = E>,
+    for<'a> Qry<'a, Q>: Into<Qry<'a, Surface>>,
 {
     type Resolved = Disconnect<Surface>;
-    type Error = KeyedError<Disconnect<K>, EitherError<E, F>>;
+    type Error =
+        KeyedError<Disconnect<K>, EithErr<E, KeyedError<Disconnect<Surface>, DisconnectError>>>;
 
     fn resolve(&self, key: Disconnect<K>) -> Result<Self::Resolved, Self::Error> {
-        let qry = (|| {
-            (|| {
-                Ok(self.to(Disconnect::new(
+        (|| {
+            let result = (|| {
+                Ok(Disconnect::new(
                     *self.try_to(key[Negative])?.into(),
                     *self.try_to(key[Positive])?.into(),
                     key.axis,
-                )))
-            })().context(LeftSnafu)?
-                .to_normalized()
-                .to_validated()
-                .context(RightSnafu)
-        })().with_context(|_| KeyedSnafu { key })?;
-        Ok(*qry)
+                ))
+            })()
+            .context(LeftSnafu)?;
+
+            (if self
+                .to(result[Negative])
+                .to_side(Cardinal::new(result.axis, Positive))
+                .to_neighbours()
+                .into_iter()
+                .any(|caret| caret.node == result[Positive])
+            {
+                Ok(result)
+            } else if self
+                .to(result[Positive])
+                .to_side(Cardinal::new(result.axis, Negative))
+                .to_neighbours()
+                .into_iter()
+                .any(|caret| caret.node == result[Negative])
+            {
+                NotConnectedWrongOrderSnafu.fail()
+            } else {
+                NotConnectedSnafu.fail()
+            })
+            .with_context(|_| KeyedSnafu { key: result })
+            .context(RightSnafu)
+        })()
+        .with_context(|_| KeyedSnafu { key })
     }
 }
 

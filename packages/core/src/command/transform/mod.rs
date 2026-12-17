@@ -4,13 +4,13 @@ pub mod surface;
 
 use crate::area::Area;
 use crate::command::UncheckedCommandExecutor;
-use crate::error::{KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu};
+use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Axis, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign};
 use crate::query::KeyResolver;
-use crate::query::{BoundedQuery, Qry, Query, QueryFactory};
-use crate::{Node, StandardizableQuery, ToVariantsQuery};
+use crate::query::{BoundedInformation, Qry, Query, QueryKinds};
+use crate::{Node, QueryFactory, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -116,6 +116,23 @@ impl TransformSurroundings {
     }
 }
 
+impl IntoIterator for TransformSurroundings {
+    type Item = SegmentedArea;
+    type IntoIter = std::iter::Flatten<std::array::IntoIter<Option<SegmentedArea>, 2>>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        match (self) {
+            TransformSurroundings::Negative(fragment)
+            | TransformSurroundings::Positive(fragment) => {
+                [Some(fragment), None].into_iter().flatten()
+            }
+            TransformSurroundings::Bidirectional(neg, pos) => {
+                [Some(neg), Some(pos)].into_iter().flatten()
+            }
+        }
+    }
+}
+
 // todo: when we refactor XInformation traits into structs with derived provider traits, the existing TransformDetails will become that struct for transform queries.
 pub trait TransformQuery: Query {
     fn surroundings(&self) -> Option<TransformSurroundings>;
@@ -151,37 +168,6 @@ pub enum TransformError {
     IncompatibleSurroundings,
     // There is insufficient space available for the requested size
     InsufficientSpace,
-}
-
-impl<'a, T, S, E, F> StandardizableQuery for Qry<'a, Node<T, S>>
-where
-    T: Copy,
-    S: Copy,
-    E: Error + 'static,
-    F: Error + 'static,
-    Qry<'a, T>: StandardizableQuery<Error=E>,
-    Qry<'a, S>: StandardizableQuery<Error=F>,
-{
-    type Error = EitherError<E, F>;
-
-    fn to_normalized(self) -> Self {
-        self.to(match self.variants() {
-            Node::Tile(tile) => Node::Tile(*tile.to_normalized()),
-            Node::Surface(surface) => Node::Surface(*surface.to_normalized()),
-        })
-    }
-
-    fn to_validated(self) -> Result<Self, Self::Error> {
-        match self.variants() {
-            Node::Tile(tile) => {
-                tile.to_validated().context(LeftSnafu)?;
-            }
-            Node::Surface(surface) => {
-                surface.to_validated().context(RightSnafu)?;
-            }
-        }
-        Ok(self)
-    }
 }
 
 impl<T, S> TransformQuery for Qry<'_, Node<T, S>>
@@ -229,32 +215,6 @@ where
         }
     }
 }
-impl<C, T, U, S, E> KeyResolver<Transform<T, S>> for C
-where
-    T: Copy + Display + Debug + 'static,
-    U: Copy + Display + Debug + 'static,
-    S: Copy + Debug + 'static,
-    E: Error + 'static,
-    Self: KeyResolver<T, Resolved = U>,
-    Transform<T, S>: Copy + Display,
-    for<'a> &'a Self: QueryFactory<Query<Transform<U, S>>: StandardizableQuery<Error=E>>
-{
-    type Resolved = Transform<U, S>;
-
-    type Error = KeyedError<Transform<T, S>, EitherError<<Self as KeyResolver<T>>::Error, E>>;
-
-    fn resolve(&self, key: Transform<T, S>) -> Result<Self::Resolved, Self::Error> {
-        let qry = (|| {
-            (|| Ok(self.to(Transform::new(self.resolve(key.target)?, key.shape))))()
-                .context(LeftSnafu)?
-                .to_normalized()
-                .to_validated()
-                .context(RightSnafu)
-        })()
-        .with_context(|_| KeyedSnafu { key })?;
-        Ok(*qry)
-    }
-}
 
 /// A special overload of key resolver for resolving the incomplete shape half of a transform key.
 /// Potentially mitigates various issues with multi part keys by only resolving the shape part as a utility method for the key resolvers.
@@ -266,3 +226,37 @@ where
     type Error: Error + 'static;
     fn resolve_shape(&self, key: K) -> Result<Self::Resolved, Self::Error>;
 }
+
+#[macro_export]
+macro_rules! transform_key_resolver {
+    ($command:ident) => {
+        impl<C, K, S, Q, R, E, F> KeyResolver<$command<K, S>> for C
+        where
+            K: Copy + Display + Debug + 'static,
+            S: Copy + Display + Debug + 'static,
+            Q: Copy + Display + Debug + 'static,
+            R: Copy, // note: this should be R and not a $command<Q,Z> because sometimes we need to return an enum of multiple $command variants (usually Node)
+            E: Error + 'static,
+            F: Error + 'static,
+            Self: KeyResolver<K, Resolved = Q, Error = E>
+                + ShapeResolver<$command<Q, S>, Resolved = R, Error = F>,
+        {
+            type Resolved = R;
+
+            type Error = KeyedError<$command<K, S>, EithErr<E, F>>;
+
+            fn resolve(&self, key: $command<K, S>) -> Result<Self::Resolved, Self::Error> {
+                (|| {
+                    self.resolve_shape($command::new(
+                        self.resolve(key.target).context(LeftSnafu)?,
+                        key.shape,
+                    ))
+                    .context(RightSnafu)
+                })()
+                .with_context(|_| KeyedSnafu { key })
+            }
+        }
+    };
+}
+
+transform_key_resolver!(Transform);

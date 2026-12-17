@@ -1,7 +1,5 @@
 use crate::command::transform::SegmentedArea;
-use crate::error::{
-    KeyedError, KeyedSnafu, LeftSnafu, EitherError, RightSnafu,
-};
+use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_WEST, SOUTH, Sign, WEST,
@@ -9,23 +7,23 @@ use crate::geometry::{
 use crate::navigation::RangeIter;
 use std::error::Error;
 
+use crate::integrity::Validate;
 use crate::line::Line;
 use crate::node::NodeKey;
-use crate::query::{
-    BoundedQuery, GroupInformation, GroupQuery, KeyResolver, Qry, StandardizableQuery,
-};
-use crate::query::{Query, QueryFactory, SidedQuery};
+use crate::query::{BoundedInformation, GroupInformation, GroupQuery, KeyResolver, Qry};
+use crate::query::{Query, QueryKinds, SidedQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
 use geotm_macros::Shorthand;
 use itertools::{Itertools, Tuples};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use snafu::{ResultExt, Snafu};
+use snafu::{ResultExt, Snafu, ensure};
 use std::fmt::{Debug, Display};
 use std::iter::Map;
 use std::ops::{Index, IndexMut};
 use uuid::Uuid;
+use crate::{line, Graph, QueryFactory};
 
 /// Generally dividers will be clean lines that don't intersect any tiles,
 /// but the start or end may or may not result in cutting through some tiles
@@ -132,8 +130,8 @@ where
 }
 
 pub trait AreaQuery: Query {
-    type SegmentIter: Iterator<Item = <Self::Context as QueryFactory>::Query<Area>>;
-    fn to_corner(self, corner: Diagonal) -> <Self::Context as QueryFactory>::Query<Tile>;
+    type SegmentIter: Iterator<Item = <Self::Kinds as QueryKinds>::Query<Area>>;
+    fn to_corner(self, corner: Diagonal) -> <Self::Kinds as QueryKinds>::Query<Tile>;
 
     fn to_segmented(self, axis: Axis) -> SegmentedArea;
 
@@ -142,19 +140,19 @@ pub trait AreaQuery: Query {
     /// Useful for constraining selection areas e.g. delete selections cannot include the deleted tile, and generally need to start from a given line.
     /// Note: the resulting area may become invalid. If not pre-asserted, check with into_validated!
     fn with_side(self, constraint: Line) -> Self;
-    fn to_lines(self, axis: Axis) -> RangeIter<<Self::Context as QueryFactory>::Query<Line>, Sign>;
+    fn to_lines(self, axis: Axis) -> RangeIter<<Self::Kinds as QueryKinds>::Query<Line>, Sign>;
 }
 
 impl SidedQuery for Qry<'_, Area> {
     type Side = Line;
 
-    fn to_side(self, side: Cardinal) -> <Self::Context as QueryFactory>::Query<Self::Side> {
+    fn to_side(self, side: Cardinal) -> <Self::Kinds as QueryKinds>::Query<Self::Side> {
         let [neg, pos] = side.to_diagonals();
         self.to(Line::new(self[neg], self[pos], side))
     }
 }
 
-impl BoundedQuery<AreaBounds> for Qry<'_, Area> {
+impl BoundedInformation<AreaBounds> for Qry<'_, Area> {
     fn bounds(&self) -> AreaBounds {
         AreaBounds::new(
             AxisBounds::new(
@@ -180,7 +178,7 @@ impl GroupInformation for Qry<'_, Area> {
 impl GroupQuery for Qry<'_, Area> {
     type Component = Tile;
 
-    fn to_singular(self) -> Option<<Self::Context as QueryFactory>::Query<Self::Component>> {
+    fn to_singular(self) -> Option<<Self::Kinds as QueryKinds>::Query<Self::Component>> {
         let mut deduped = Diagonal::ALL.into_iter().map(|dir| self[dir]).dedup();
         if let Some(first) = deduped.next()
             && deduped.next().is_none()
@@ -203,21 +201,21 @@ pub enum AreaError {
 impl AreaQuery for Qry<'_, Area> {
     type SegmentIter = Map<
         Tuples<
-            RangeIter<<Self::Context as QueryFactory>::Query<Line>, Sign>,
+            RangeIter<<Self::Kinds as QueryKinds>::Query<Line>, Sign>,
             (
-                <Self::Context as QueryFactory>::Query<Line>,
-                <Self::Context as QueryFactory>::Query<Line>,
+                <Self::Kinds as QueryKinds>::Query<Line>,
+                <Self::Kinds as QueryKinds>::Query<Line>,
             ),
         >,
         fn(
             (
-                <Self::Context as QueryFactory>::Query<Line>,
-                <Self::Context as QueryFactory>::Query<Line>,
+                <Self::Kinds as QueryKinds>::Query<Line>,
+                <Self::Kinds as QueryKinds>::Query<Line>,
             ),
-        ) -> <Self::Context as QueryFactory>::Query<Area>,
+        ) -> <Self::Kinds as QueryKinds>::Query<Area>,
     >;
 
-    fn to_corner(self, corner: Diagonal) -> <Self::Context as QueryFactory>::Query<Tile> {
+    fn to_corner(self, corner: Diagonal) -> <Self::Kinds as QueryKinds>::Query<Tile> {
         self.to(self[corner])
     }
 
@@ -242,69 +240,33 @@ impl AreaQuery for Qry<'_, Area> {
         self
     }
 
-    fn to_lines(self, axis: Axis) -> RangeIter<<Self::Context as QueryFactory>::Query<Line>, Sign> {
+    fn to_lines(self, axis: Axis) -> RangeIter<<Self::Kinds as QueryKinds>::Query<Line>, Sign> {
         let [start, end] = axis.to_cardinals().map(|direction| self.to_side(direction));
         RangeIter::new(start, end, Positive)
     }
 }
 
 impl InteriorQuery for Qry<'_, Area> {
-    fn to_surface(self) -> <<Self as Query>::Context as QueryFactory>::Query<Surface> {
+    fn to_surface(self) -> <<Self as Query>::Kinds as QueryKinds>::Query<Surface> {
         self.to_corner(NORTH_WEST).to_surface()
     }
 }
 
-impl StandardizableQuery for Qry<'_, Area> {
-    type Error = KeyedError<Area, AreaError>;
-
-    fn to_validated(self) -> Result<Self, Self::Error> {
-        (|| {
-            if Diagonal::ALL
-                .map(|diagonal| self.to_corner(diagonal).to_surface().0)
-                .iter()
-                .dedup()
-                .count()
-                != 1
-            {
-                MultipleSurfacesSnafu.fail()?
-            } else {
-                let bad_sides: Vec<Cardinal> = Cardinal::ALL
-                    .into_iter()
-                    .filter(|&side| self.to_side(side).to_validated().is_err())
-                    .collect();
-                if !bad_sides.is_empty() {
-                    WrongOrderSnafu { bad_sides }.fail()
-                } else {
-                    Ok(self)
-                }
-            }
-        })()
-        .with_context(|_| KeyedSnafu { key: *self })
-    }
-}
-
-impl<C, K, E, F, G> KeyResolver<Area<K>> for C
+impl<C, K, Q, E, F> KeyResolver<Area<K>> for C
 where
     K: Copy + Display + Debug + 'static,
     E: Error + 'static,
     F: Error + 'static,
-    G: Error + 'static,
-    Self: KeyResolver<K, Error=E>,
-    for<'a> &'a Self: QueryFactory<
-            Query<<Self as KeyResolver<K>>::Resolved>: TryInto<
-                <&'a Self as QueryFactory>::Query<Tile>,
-                Error = F,
-            >,
-            Query<Area>: StandardizableQuery<Error = G>,
-        >,
+    Self: QueryFactory + KeyResolver<K, Resolved=Q, Error = E>,
+    for<'a> Qry<'a, Q>: TryInto<Qry<'a, Tile>, Error = F>
 {
     type Resolved = Area;
 
-    type Error = KeyedError<Area<K>, EitherError<EitherError<E, F>, G>>;
+    type Error = KeyedError<Area<K>, EithErr<EithErr<E, F>, KeyedError<Area, AreaError>>>;
 
     fn resolve(&self, key: Area<K>) -> Result<Self::Resolved, Self::Error> {
-        let qry = (|| {
-            (|| {
+        (|| {
+            let qry = (|| {
                 let mut result = Area::<Tile>::default();
                 for dir in Diagonal::ALL {
                     result[dir] = *self
@@ -315,12 +277,30 @@ where
                 }
                 Ok(self.to(result))
             })()
-            .context(LeftSnafu)?
-            .to_normalized()
-            .to_validated()
+            .context(LeftSnafu)?;
+
+            (|| {
+                ensure!(
+                    Diagonal::ALL
+                        .map(|diagonal| qry.to_corner(diagonal).to_surface().0)
+                        .iter()
+                        .dedup()
+                        .count()
+                        == 1,
+                    MultipleSurfacesSnafu
+                );
+
+                let bad_sides: Vec<Cardinal> = Cardinal::ALL
+                    .into_iter()
+                    .filter(|&side| line::validate(qry.to_side(side)).is_err())
+                    .collect();
+                ensure!(bad_sides.is_empty(), WrongOrderSnafu { bad_sides });
+
+                Ok(*qry)
+            })()
+            .with_context(|_| KeyedSnafu { key: *qry })
             .context(RightSnafu)
         })()
-        .with_context(|_| KeyedSnafu { key })?;
-        Ok(*qry)
+        .with_context(|_| KeyedSnafu { key })
     }
 }
