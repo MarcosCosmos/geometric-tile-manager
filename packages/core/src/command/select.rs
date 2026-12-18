@@ -20,11 +20,7 @@ pub struct Selection {
 impl Selection {
     /// The side of the selected area (if any) corresponding to the selected caret 
     pub fn line(&self) -> Option<Line> {
-        if let Some(area) = self.area {
-            Some(area.side(self.caret.side))
-        } else {
-            None
-        }
+        self.area.map(|area| area.side(self.caret.side))
     }
 }
 

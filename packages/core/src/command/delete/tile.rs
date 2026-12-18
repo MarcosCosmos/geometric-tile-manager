@@ -1,17 +1,17 @@
 use crate::Sign::{Negative, Positive};
 use crate::command::transform::hint::Hint;
 use crate::command::transform::{
-    IncompatibleSurroundingsSnafu, SegmentedArea, ShapeResolver, TransformError,
+    IncompatibleSurroundingsSnafu, ShapeResolver, TransformError,
     TransformSurroundings,
 };
 use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::query::KeyResolver;
-use crate::query::{Qry, Query, QueryKinds};
+use crate::query::{Qry, Query};
 use crate::{
-    AreaBounds, AreaQuery, Auto, Axis, AxisShape, BoundedInformation, Cardinal, Caret, CaretQuery,
-    DirectedInteriorQuery, Graph, GroupableQuery, Line, LineQuery, LinksQuery, Neighbours,
-    QueryFactory, SentinelLinks, SentinelQuery, SidedQuery, Sign, Tile, Transform, TransformQuery,
+    AreaBounds, AreaQuery, Auto, Axis, BoundedInformation, Cardinal, Caret, CaretQuery,
+    DirectedInteriorQuery, Graph, GroupableQuery, Line, LineQuery, LinksQuery,
+    QueryFactory, SentinelQuery, SidedQuery, Sign, Tile, TransformQuery,
     transform_key_resolver,
 };
 use geotm_macros::Shorthand;
@@ -287,7 +287,7 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
                     )
                 }
                 TransformSurroundings::Bidirectional(mut neg, pos) => {
-                    neg.segments.extend(pos.segments.into_iter());
+                    neg.segments.extend(pos.segments);
                     let area = self.to(neg.area());
                     (
                         [

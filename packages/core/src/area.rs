@@ -7,7 +7,6 @@ use crate::geometry::{
 use crate::iter::RangeIter;
 use std::error::Error;
 
-use crate::integrity::Validate;
 use crate::line::Line;
 use crate::node::NodeKey;
 use crate::query::{BoundedInformation, GroupInformation, GroupQuery, KeyResolver, Qry};
@@ -23,7 +22,7 @@ use std::fmt::{Debug, Display};
 use std::iter::Map;
 use std::ops::{Index, IndexMut};
 use uuid::Uuid;
-use crate::{line, Graph, QueryFactory};
+use crate::{line, QueryFactory};
 
 /// Generally dividers will be clean lines that don't intersect any tiles,
 /// but the start or end may or may not result in cutting through some tiles

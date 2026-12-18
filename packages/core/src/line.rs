@@ -4,12 +4,11 @@ use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::iter::{IterableQuery, NavIter, Navigation, RangeIter};
 use crate::query::{BoundedInformation, GroupInformation, GroupQuery, Qry, Query, QueryKinds};
-use crate::query::{KeyResolver, Qryz};
+use crate::query::KeyResolver;
 
-use crate::integrity::Validate;
 use crate::surface::{DirectedInteriorQuery, InteriorQuery, Surface};
 use crate::tile::Tile;
-use crate::{Graph, QueryFactory};
+use crate::QueryFactory;
 use geotm_macros::Shorthand;
 use itertools::Itertools;
 use serde::de::DeserializeOwned;
@@ -416,7 +415,7 @@ where
                 qry.negative = tmp;
             }
 
-            Ok(validate(qry).context(RightSnafu)?)
+            validate(qry).context(RightSnafu)
         })()
         .with_context(|_| KeyedSnafu { key })
     }

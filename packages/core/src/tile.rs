@@ -5,7 +5,6 @@ use crate::error::{
     KeyedError, KeyedSnafu, LeftSnafu, RightSnafu, WrongKindError,
     WrongKindSnafu,
 };
-use crate::integrity::Validate;
 use crate::line::Line;
 use crate::node::{Node, NodeKey};
 use crate::prelude::GroupableQuery;
@@ -123,7 +122,7 @@ impl ToEnumQuery for Qry<'_, Tile> {
     }
 }
 
-fn resolve(qry: Qry<Tile>) -> Result<Tile, KeyedError<Tile, WrongKindError<Surface>>> {
+fn _resolve(qry: Qry<Tile>) -> Result<Tile, KeyedError<Tile, WrongKindError<Surface>>> {
     (|| {
         ensure!(
                 qry.graph.containing_surfaces.contains_key(qry.as_ref()),

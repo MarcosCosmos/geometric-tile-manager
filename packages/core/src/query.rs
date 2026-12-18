@@ -7,7 +7,6 @@ use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display, Formatter};
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
-use std::task::Context;
 
 /// Some part of a command that should be automatically inferred
 /// The main example of this in core is the shape for [`AddTile<Caret<Surface>, Auto>`](crate::AddTile),
@@ -36,19 +35,19 @@ pub trait QueryKinds {
 pub trait QueryFactory {
     fn graph(&self) -> &Graph;
 
-    fn to<K>(&self, key: K) -> Qry<K> where K: Copy {
+    fn to<K>(&self, key: K) -> Qry<'_, K> where K: Copy {
         self.graph().to(key)
     }
 
     fn try_to<K>(
         &self,
         key: K,
-    ) -> Result<Qry<Self::Resolved>, Self::Error>
+    ) -> Result<Qry<'_, Self::Resolved>, Self::Error>
     where
         K: Copy + Display + Debug,
         Self: KeyResolver<K>,
     {
-        let resolved = self.deref().resolve(key)?;
+        let resolved = self.resolve(key)?;
         Ok(self.to(resolved))
     }
 }

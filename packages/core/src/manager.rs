@@ -4,7 +4,7 @@ use crate::error::{KeyedError, KeyedSnafu};
 use crate::prelude::*;
 use crate::{
     AddSurface, AddTile, Area, Auto, AxisBounds, AxisShape, Cardinal, Caret, DeleteSurface,
-    DeleteTile, Diagonal, EAST, Graph, HistoryCursor, Line, Node, Qry, Response, Selection,
+    DeleteTile, Diagonal, EAST, Graph, HistoryCursor, Line, Node, Selection,
     Surface, SurfaceShape, Tile, Transform, UncheckedCommandExecutor, WEST,
 };
 use serde::{Deserialize, Serialize};

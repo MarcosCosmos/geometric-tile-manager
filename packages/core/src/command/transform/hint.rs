@@ -1,10 +1,7 @@
-use crate::query::KeyResolver;
-use crate::query::QueryKinds;
 use crate::{Auto, };
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
-use std::fmt::{Debug, Display};
 
 /// Mostly a clone of Option that we can implement display for,
 /// but it also maps semantically to [`crate::Auto`] which similarly shadows `()`.

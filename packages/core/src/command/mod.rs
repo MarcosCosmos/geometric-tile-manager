@@ -1,4 +1,3 @@
-use crate::graph::Graph;
 use crate::query::KeyResolver;
 use geotm_macros::Shorthand;
 use serde::Serialize;

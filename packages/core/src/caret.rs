@@ -4,12 +4,11 @@ use crate::links::Neighbours;
 use crate::node::NodeKey;
 use crate::query::{BoundedInformation, Qry, Qryz, Query, QueryKinds, SidedQuery};
 
-use crate::Sign::Negative;
 use crate::iter::Navigation;
 use crate::query::KeyResolver;
 use crate::surface::DirectedInteriorQuery;
 use crate::tile::Tile;
-use crate::{AxisBounds, Graph, InteriorQuery, LinksQuery, Surface};
+use crate::{InteriorQuery, LinksQuery, Surface};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

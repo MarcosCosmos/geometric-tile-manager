@@ -3,9 +3,9 @@ use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::error::{EithErr, KeyedError, KeyedSnafu};
 use crate::error::{LeftSnafu, RightSnafu};
 use crate::query::KeyResolver;
-use crate::query::{Qry, Query, QueryKinds};
+use crate::query::{Qry};
 use crate::{
-    Axis, Cardinal, CaretQuery, Graph, InteriorQuery, QueryFactory, SidedQuery, Sign, Surface,
+    Axis, Cardinal, CaretQuery, Graph, QueryFactory, SidedQuery, Sign, Surface,
 };
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};

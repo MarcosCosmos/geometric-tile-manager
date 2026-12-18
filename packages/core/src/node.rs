@@ -3,7 +3,6 @@ use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
-use crate::integrity::Validate;
 use crate::query::{BoundedInformation, Qry, Qryz, Query, QueryKinds, SidedQuery};
 use crate::query::KeyResolver;
 use crate::surface::{InteriorQuery, Surface};
@@ -14,7 +13,6 @@ use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
 use std::fmt::{Debug, Display};
-use std::ops::Deref;
 use uuid::Uuid;
 
 pub trait NodeKey: Copy + AsRef<Uuid> + Into<Uuid> + Eq + Display + Debug + 'static {}

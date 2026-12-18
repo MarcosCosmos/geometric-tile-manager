@@ -242,9 +242,9 @@ impl eframe::App for Playground {
 
 
 
-                    if let Some(delete) = self.manager.try_to(DeleteTile::new(selection.caret, Auto)).ok() {
-                        if let Some(surroundings) = delete.surroundings() {
-                            let mut area = self.manager.to(surroundings.area());
+                    if let Ok(delete) = self.manager.try_to(DeleteTile::new(selection.caret, Auto))
+                        && let Some(surroundings) = delete.surroundings() {
+                            let area = self.manager.to(surroundings.area());
 
                             for sign in Sign::ALL {
                                 painter.add(Shape::dashed_line(
@@ -257,7 +257,6 @@ impl eframe::App for Playground {
                                 ));
                             }
                         }
-                    }
 
                     if let Some(surround_line) = surround_line {
                         let mut area = self
@@ -350,7 +349,7 @@ impl Playground {
             )))
             .log();
 
-        return result;
+        result
     }
 
     fn on_input(&mut self, input: &InputState) {

@@ -5,8 +5,6 @@ use crate::error::{
     WrongKindSnafu,
 };
 use crate::geometry::{EAST, WEST};
-use crate::graph::Graph;
-use crate::integrity::Validate;
 use crate::line::Line;
 use crate::links::SentinelLinks;
 use crate::node::{Node, NodeKey};
@@ -150,7 +148,7 @@ impl SurfaceInformation for Qry<'_, Surface> {
     }
 }
 
-fn resolve(qry: Qry<Surface>) -> Result<Surface, KeyedError<Surface, WrongKindError<Tile>>>{
+fn _resolve(qry: Qry<Surface>) -> Result<Surface, KeyedError<Surface, WrongKindError<Tile>>>{
     (|| {
         ensure!(
                 !qry.graph.containing_surfaces.contains_key(qry.as_ref()),

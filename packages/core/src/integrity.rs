@@ -1,6 +1,6 @@
 use crate::Sign::{Negative, Positive};
 use crate::surface::SurfaceInformation;
-use crate::{Axis, BoundedInformation, BoundsAlignment, Cardinal, CaretQuery, GapBoundedQuery, Graph, InteriorQuery, Node, SentinelQuery, SidedQuery, ToVariantsQuery};
+use crate::{Axis, BoundedInformation, Cardinal, CaretQuery, Graph, InteriorQuery, Node, SentinelQuery, SidedQuery, ToVariantsQuery};
 use std::error::Error;
 
 
@@ -19,7 +19,7 @@ pub fn assert_graph_integrity(graph: &Graph) {
     for node in graph {
         let bounds = node.bounds();
         for axis in Axis::ALL {
-            if (bounds[axis][Negative] > bounds[axis][Positive]) {
+            if bounds[axis][Negative] > bounds[axis][Positive] {
                 eprintln!("Integrity failure @ {}.bounds()[{axis}] is inverted. {}", *node, bounds[axis]);
             }
         }
@@ -32,7 +32,7 @@ pub fn assert_graph_integrity(graph: &Graph) {
                 }
             }
             for (current, next) in neighbours.into_iter().zip(neighbours.into_iter().skip(1)) {
-                if (current > next) {
+                if current > next {
                     eprintln!("Integrity failure @ {}: {} and {} are arranged in the wrong order.", *caret.to_neighbours(), *current, *next);
                 }
             }
@@ -80,7 +80,7 @@ pub fn assert_graph_integrity(graph: &Graph) {
                         }
                     }
                     for (current, next) in sentinel_links.into_iter().zip(sentinel_links.into_iter().skip(1)) {
-                        if (current > next) {
+                        if current > next {
                             eprintln!("Integrity failure @ {}: {} and {} are arranged in the wrong order.", *sentinel_links, *current, *next);
                         }
                     }

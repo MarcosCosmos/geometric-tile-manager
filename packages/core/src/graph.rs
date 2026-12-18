@@ -2,19 +2,19 @@ use crate::area::AreaQuery;
 use crate::caret::Caret;
 use crate::command::transform::SegmentedArea;
 use crate::geometry::{
-    AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*,
+    AreaBounds, Axis, Axis::*, AxisBounds, Cardinal, Sign, Sign::*,
 };
 use crate::iter::{IterExt, MapWith};
 
-use crate::line::{Line, LineQuery};
+use crate::line::Line;
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
 use crate::node::{Node, NodeKey};
-use crate::query::{BoundedInformation, GroupInformation, Qry, Qryz, Query, QueryKinds};
-use crate::surface::{DirectedInteriorQuery, Surface, SurfaceInformation, SurfaceQuery};
+use crate::query::{BoundedInformation, GroupInformation, Qry, Qryz};
+use crate::surface::{Surface, SurfaceInformation, SurfaceQuery};
 use crate::tile::Tile;
 use crate::{
-    CaretQuery, GapBoundedQuery, GroupQuery, InteriorQuery, KeyResolver, QueryFactory,
-    SentinelQuery, ToEnumQuery, ToVariantsQuery,
+    CaretQuery, GroupQuery, InteriorQuery, QueryFactory,
+    ToVariantsQuery,
 };
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
@@ -477,7 +477,7 @@ impl Graph {
     }
 
     /// panics if there no node for the Uuid
-    pub(crate) fn resolve_unchecked(&self, id: Uuid) -> Qry<Node> {
+    pub(crate) fn resolve_unchecked(&self, id: Uuid) -> Qry<'_, Node> {
         self.to(if self.containing_surfaces.contains_key(&id) {
             Node::Tile(Tile(id))
         } else {
@@ -497,7 +497,7 @@ impl QueryFactory for Graph {
         self
     }
 
-    fn to<Q>(&self, key: Q) -> Qry<Q>
+    fn to<Q>(&self, key: Q) -> Qry<'_, Q>
     where
         Q: Copy,
     {

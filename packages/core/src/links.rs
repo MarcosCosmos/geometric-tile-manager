@@ -8,7 +8,7 @@ use crate::query::{Qry, Query, QueryKinds};
 use crate::surface::Surface;
 use crate::tile::Tile;
 use crate::wrap::ToEnumQuery;
-use crate::{CaretQuery, InteriorQuery, Line, SidedQuery, ToVariantsQuery};
+use crate::{CaretQuery, SidedQuery, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::de::{DeserializeOwned, Error};
 use serde::{Deserialize, Serialize};
@@ -30,7 +30,6 @@ mod private {
     }
 }
 
-use crate::Sign::{Negative, Positive};
 use private::LinksImpl;
 
 /// todo: note: this ends up nesting poorly making it hard to look up e.g. Neighbours<Current> via a single command, although for now there aren't really good single-command use cases for neighbours anyway.

@@ -11,10 +11,10 @@ use crate::graph::Graph;
 use crate::line::LineQuery;
 use crate::iter::IterableQuery;
 use crate::query::{
-    BoundedInformation, GroupInformation, Qry, Qryz, Query, QueryKinds, SidedQuery,
+    BoundedInformation, GroupInformation, Qry, Query, SidedQuery,
 };
 use crate::surface::SurfaceInformation;
-use crate::{Axis, AxisBounds, Caret, InteriorQuery, LineBounds, QueryFactory, ShapeResolver, Tile};
+use crate::{Axis, AxisBounds, InteriorQuery, QueryFactory, ShapeResolver};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;

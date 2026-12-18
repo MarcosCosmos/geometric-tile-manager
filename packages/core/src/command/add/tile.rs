@@ -11,7 +11,7 @@ use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, AxisBounds, Cardinal, EAST, NORTH, SOUTH, Sign, WEST};
 use crate::graph::Graph;
 use crate::iter::IterableQuery;
-use crate::query::{Auto, Query, QueryKinds};
+use crate::query::{Auto, Query};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::error::Error;
@@ -25,7 +25,7 @@ use crate::query::KeyResolver;
 use crate::query::{GroupInformation, Qry, };
 use crate::surface::{DirectedInteriorQuery, Surface, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{transform_key_resolver, Axis, CaretQuery, GroupableQuery, InteriorQuery, Node, QueryFactory, SentinelLinks, SentinelQuery, SidedQuery, ToVariantsQuery};
+use crate::{transform_key_resolver, Axis, GroupableQuery, InteriorQuery, Node, QueryFactory, SentinelQuery, SidedQuery, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use snafu::{ensure, ResultExt};
 
@@ -247,7 +247,7 @@ impl ShapeResolver<AddTile<Line, Auto>> for Graph {
     type Error = <Self as ShapeResolver<AddTile<Line, AxisBounds>>>::Error;
 
     fn resolve_shape(&self, key: AddTile<Line, Auto>) -> Result<Self::Resolved, Self::Error> {
-        let mut line = self.to(key.target);
+        let line = self.to(key.target);
         let surroundings = self.to(key).surroundings().unwrap();
         let (size, count): (i32, i32) = Sign::ALL
             .into_iter()
@@ -264,7 +264,7 @@ impl ShapeResolver<AddTile<Line, Auto>> for Graph {
             })
             .reduce(|(size_acc, count_acc), (size, count)| (size_acc + size, count_acc + count))
             .unwrap();
-        let extent = (size / (count + 1) );
+        let extent = size / (count + 1);
         let small_half = extent / 2;
         let large_half = extent - small_half;
         let location = line.bounds().side_location;

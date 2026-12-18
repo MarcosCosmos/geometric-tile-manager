@@ -9,7 +9,7 @@ use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Axis, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign};
 use crate::query::KeyResolver;
-use crate::query::{BoundedInformation, Qry, Query, QueryKinds};
+use crate::query::{BoundedInformation, Qry, Query};
 use crate::{Node, QueryFactory, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
@@ -121,7 +121,7 @@ impl IntoIterator for TransformSurroundings {
     type IntoIter = std::iter::Flatten<std::array::IntoIter<Option<SegmentedArea>, 2>>;
 
     fn into_iter(self) -> Self::IntoIter {
-        match (self) {
+        match self {
             TransformSurroundings::Negative(fragment)
             | TransformSurroundings::Positive(fragment) => {
                 [Some(fragment), None].into_iter().flatten()

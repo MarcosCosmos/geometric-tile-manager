@@ -3,13 +3,11 @@ use crate::command::transform::surface::{validate, SurfaceShape};
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::graph::{Graph, NeighbourhoodGroup};
 use crate::query::KeyResolver;
-use crate::query::{Qry, Query, QueryKinds};
 use crate::surface::Surface;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
-use std::error::Error;
-use crate::command::transform::{InvertedBoundsSnafu, TransformError};
+use crate::command::transform::TransformError;
 
 // todo: expand the concept of the guide to include both a line and an axis bounds?
 /// A simple selection for injecting a new tile along a line.
