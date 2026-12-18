@@ -20,7 +20,7 @@ pub trait Query: Sized + Copy {
     type Kinds: QueryKinds;
     fn graph(&self) -> &Graph;
 
-    fn to<K>(&self, key: K) -> <Self::Kinds as QueryKinds>::Query<K>
+    fn to<K>(self, key: K) -> <Self::Kinds as QueryKinds>::Query<K>
     where
         K: Copy;
 }
@@ -55,7 +55,7 @@ pub trait QueryFactory {
 
 pub trait SidedQuery: Query {
     type Side: Copy;
-    fn to_side(self, side: Cardinal) -> <Self::Kinds as QueryKinds>::Query<Self::Side>;
+    fn to_side(self, direction: Cardinal) -> <Self::Kinds as QueryKinds>::Query<Self::Side>;
 }
 
 pub trait BoundedInformation<B> {
@@ -153,7 +153,7 @@ where
         self.graph
     }
 
-    fn to<Q>(&self, key: Q) -> Qry<'a, Q>
+    fn to<Q>(self, key: Q) -> Qry<'a, Q>
     where
         Q: Copy
     {

@@ -8,7 +8,7 @@ pub mod graph;
 pub mod line;
 pub mod links;
 pub mod manager;
-pub mod navigation;
+pub mod iter;
 pub mod node;
 pub mod prelude;
 pub mod query;

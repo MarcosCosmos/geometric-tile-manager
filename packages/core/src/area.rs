@@ -4,7 +4,7 @@ use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_WEST, SOUTH, Sign, WEST,
 };
-use crate::navigation::RangeIter;
+use crate::iter::RangeIter;
 use std::error::Error;
 
 use crate::integrity::Validate;
@@ -76,6 +76,11 @@ impl<K> Area<K> {
             south_east,
         }
     }
+
+    pub fn side(&self, direction: Cardinal) -> Line<K> where K: Copy {
+        let [neg, pos] = direction.to_diagonals();
+        Line::new(self[neg], self[pos], direction)
+    }
 }
 
 impl<K> Index<Diagonal> for Area<K> {
@@ -146,9 +151,8 @@ pub trait AreaQuery: Query {
 impl SidedQuery for Qry<'_, Area> {
     type Side = Line;
 
-    fn to_side(self, side: Cardinal) -> <Self::Kinds as QueryKinds>::Query<Self::Side> {
-        let [neg, pos] = side.to_diagonals();
-        self.to(Line::new(self[neg], self[pos], side))
+    fn to_side(self, direction: Cardinal) -> <Self::Kinds as QueryKinds>::Query<Self::Side> {
+        self.to(self.side(direction))
     }
 }
 

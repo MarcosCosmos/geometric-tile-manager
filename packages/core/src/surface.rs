@@ -13,7 +13,7 @@ use crate::node::{Node, NodeKey};
 use crate::query::{KeyResolver, Qryz};
 use crate::query::{Qry, Query, QueryKinds, SidedQuery};
 use crate::tile::Tile;
-use crate::{QueryFactory, ToEnumQuery};
+use crate::{Cardinal, QueryFactory, ToEnumQuery};
 use geotm_macros::Shorthand;
 use itertools::Itertools;
 use serde::de::{DeserializeOwned};
@@ -28,6 +28,13 @@ use uuid::Uuid;
 #[fmt("%{:?}")]
 #[repr(transparent)]
 pub struct Surface<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K);
+
+
+impl<K> Surface<K> {
+    pub fn side(&self, direction: Cardinal) -> Caret<Self> where K: Copy {
+        Caret::new(*self, direction)
+    }
+}
 
 impl NodeKey for Surface {}
 

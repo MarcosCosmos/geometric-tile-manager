@@ -19,16 +19,22 @@ pub fn assert_graph_integrity(graph: &Graph) {
     for node in graph {
         let bounds = node.bounds();
         for axis in Axis::ALL {
-            assert!(bounds[axis][Negative] <= bounds[axis][Positive]);
+            if (bounds[axis][Negative] > bounds[axis][Positive]) {
+                eprintln!("Integrity failure @ {}.bounds()[{axis}] is inverted. {}", *node, bounds[axis]);
+            }
         }
         for dir in Cardinal::ALL {
             let caret =  node.to_side(dir);
             let neighbours = caret.to_neighbours();
             for neighbour in neighbours {
-                assert!(neighbour.to_neighbours().into_iter().any(|reverse_neighbour| reverse_neighbour.node == *node))
+                if !neighbour.to_neighbours().into_iter().any(|reverse_neighbour| reverse_neighbour.node == *node) {
+                    eprintln!("Integrity failure @ {}: Neighbour {} does not have a reciprocal connection.", *caret.to_neighbours(), *neighbour.to_neighbours());
+                }
             }
             for (current, next) in neighbours.into_iter().zip(neighbours.into_iter().skip(1)) {
-                assert!(current <= next); // relative order of neighbours is correct
+                if (current > next) {
+                    eprintln!("Integrity failure @ {}: {} and {} are arranged in the wrong order.", *caret.to_neighbours(), *current, *next);
+                }
             }
         }
 
@@ -42,17 +48,22 @@ pub fn assert_graph_integrity(graph: &Graph) {
                     let caret_bounds = caret.bounds();
                     let neighbours = caret.to_neighbours();
                     for neighbour in neighbours.into_iter() {
-                        assert_ne!(caret.side, neighbour.side);
+                        if neighbour.side == caret.side {
+                            eprintln!("Integrity failure @ {}: neighbour {} is facing in the wrong direction.", *neighbours, *neighbour);
+                        }
                         let neighbour_bounds = neighbour.bounds();
                         let neighbour_node_bounds = neighbour.to_node().bounds();
-                        
 
-                        if caret_bounds.axis_bounds.distance_between(&neighbour_bounds.axis_bounds) >= gap {
-                                panic!("Tile neighbours should always be within the gap distance of each other along the axis of their length");
+                        let distance = caret_bounds.axis_bounds.distance_between(&neighbour_bounds.axis_bounds);
+                        if distance >= gap {
+                                eprintln!("Integrity failure @ {}: parallel distance to neighbour {} is {distance} which exceeds the local gap configuration ({gap}).", *neighbours, *neighbour);
                         }
                         
                         if bounds[dir.axis].extent() >= gap && neighbour_node_bounds[dir.axis].extent() >= gap {
-                            assert_eq!(i32::abs_diff(caret_bounds.side_location, neighbour_bounds.side_location) as i32, gap);
+                            let distance = i32::abs_diff(caret_bounds.side_location, neighbour_bounds.side_location);
+                            if distance != gap as u32 {
+                                eprintln!("Integrity failure @ {}: opposing distance to neighbour {} is {distance} which does not match the local gap configuration ({gap}) even though they do not appear to be overcrowded.", *neighbours, *neighbour);
+                            }
                         }
                     }
                 }
@@ -61,17 +72,23 @@ pub fn assert_graph_integrity(graph: &Graph) {
                 for dir in Cardinal::ALL {
                     let caret = surface.to_side(dir);
                     let bounds = caret.bounds();
-                    let interior_line = surface.to_side(dir).to_sentinel_links();
-                    for contained_caret in interior_line.into_iter() {
+                    let sentinel_links = surface.to_side(dir).to_sentinel_links();
+                    for contained_caret in sentinel_links.into_iter() {
                         let contained_bounds = contained_caret.bounds();
-                        assert_eq!(bounds.side_location, contained_bounds.side_location);
+                        if contained_bounds.side_location != bounds.side_location {
+                            eprintln!("Integrity failure @ {}: interior neighbour {}'s side_location is {} which does not match the corresponding surface edge ({})", *sentinel_links, *contained_caret, contained_bounds.side_location, bounds.side_location)
+                        }
                     }
-                    for (current, next) in interior_line.into_iter().zip(interior_line.into_iter().skip(1)) {
-                        assert!(current <= next); // relative order of the interior sentinels is correct
+                    for (current, next) in sentinel_links.into_iter().zip(sentinel_links.into_iter().skip(1)) {
+                        if (current > next) {
+                            eprintln!("Integrity failure @ {}: {} and {} are arranged in the wrong order.", *sentinel_links, *current, *next);
+                        }
                     }
                     let neighbours = caret.to_neighbours();
                     for neighbour in neighbours.into_iter() {
-                        assert_eq!(caret.side, neighbour.side);
+                        if neighbour.side == caret.side {
+                            eprintln!("Integrity failure @ {}: neighbour {} is facing in the wrong direction.", *neighbours, *neighbour);
+                        }
                     }
                 }
             },

@@ -1,7 +1,7 @@
 use crate::caret::Caret;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Cardinal;
-use crate::navigation::{IterExt, MapWith};
+use crate::iter::{IterExt, MapWith};
 use crate::node::{Node, NodeKey};
 use crate::query::KeyResolver;
 use crate::query::{Qry, Query, QueryKinds};

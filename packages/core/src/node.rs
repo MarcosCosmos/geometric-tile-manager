@@ -109,8 +109,8 @@ where
 {
     type Side = Caret<N>;
 
-    fn to_side(self, side: Cardinal) -> <Self::Kinds as QueryKinds>::Query<Self::Side> {
-        self.to(Caret::new(*self, side))
+    fn to_side(self, direction: Cardinal) -> <Self::Kinds as QueryKinds>::Query<Self::Side> {
+        self.to(Caret::new(*self, direction))
     }
 }
 

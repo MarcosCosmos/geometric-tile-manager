@@ -48,7 +48,7 @@ impl TransformQuery for Qry<'_, DeleteTile<Tile, Cardinal>> {
         let [maybe_neg, maybe_pos] = Sign::ALL.map(|sign| {
             tile.to_side(Cardinal { axis, sign })
                 .to_group()
-                .to_opposing()
+                .to_parallel_opposing()
                 .map(|start| {
                     start
                         .to_area(|iter| iter.last())
@@ -67,9 +67,9 @@ impl TransformQuery for Qry<'_, DeleteTile<Tile, Cardinal>> {
                 let result = tile
                     .to_side(self.shape)
                     .to_group()
-                    .to_opposable()
+                    .to_parallel_opposable()
                     .unwrap()
-                    .to_opposing()
+                    .to_parallel_opposing()
                     .unwrap()
                     .to_area(|iter| iter.last())
                     .unwrap()
@@ -104,8 +104,8 @@ impl ShapeResolver<DeleteTile<Tile, Cardinal>> for Graph {
         if self
             .to(Caret::new(key.target, key.shape))
             .to_group()
-            .to_opposable()
-            .and_then(LineQuery::to_opposing)
+            .to_parallel_opposable()
+            .and_then(LineQuery::to_parallel_opposing)
             .is_some()
             || Cardinal::ALL.into_iter().all(|dir| {
                 self.to(Caret::new(key.target, dir))
@@ -137,39 +137,52 @@ impl ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>> for Graph {
             Hint::Auto => Cardinal::ALL[0],
         };
 
-       let caret = target.to_side(initial_direction);
+        let caret = target.to_side(initial_direction);
 
-        let direction = if caret.to_group().to_opposing().is_some() {
+        let direction = if caret.to_group().to_parallel_opposing().is_some() {
             Some(initial_direction)
         } else {
             let reverse = target.to_side(!initial_direction);
 
-            if reverse.to_group().to_opposing().is_some() {
+            if reverse.to_group().to_parallel_opposing().is_some() {
                 Some(!initial_direction)
             } else {
-                println!("{:?}", (!caret.side.axis)
-                    .to_cardinals()
-                    .into_iter()
-                    .map(|dir| (target, dir, target.to_side(dir).to_group().to_opposing())));
-                (!caret.side.axis)
-                    .to_cardinals()
-                    .into_iter()
-                    .find(|&dir| target.to_side(dir).to_group().to_opposing().is_some())
+                println!(
+                    "{:?}",
+                    (!caret.side.axis).to_cardinals().into_iter().map(|dir| (
+                        target,
+                        dir,
+                        target.to_side(dir).to_group().to_parallel_opposing()
+                    ))
+                );
+                (!caret.side.axis).to_cardinals().into_iter().find(|&dir| {
+                    target
+                        .to_side(dir)
+                        .to_group()
+                        .to_parallel_opposing()
+                        .is_some()
+                })
             }
         };
 
         let direction = direction.unwrap_or_else(|| {
-            if caret.to_group().to_opposable().is_some() {
+            if caret.to_group().to_parallel_opposable().is_some() {
                 initial_direction
             } else {
                 let reverse = target.to_side(!initial_direction);
-                if reverse.to_group().to_opposable().is_some() {
+                if reverse.to_group().to_parallel_opposable().is_some() {
                     !initial_direction
                 } else {
                     (!caret.side.axis)
                         .to_cardinals()
                         .into_iter()
-                        .find(|&dir| target.to_side(dir).to_group().to_opposable().is_some())
+                        .find(|&dir| {
+                            target
+                                .to_side(dir)
+                                .to_group()
+                                .to_parallel_opposable()
+                                .is_some()
+                        })
                         .unwrap_or(initial_direction)
                 }
             }
@@ -220,7 +233,75 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
     type Outcome = Nil;
 
     fn execute(&mut self, command: DeleteTile<Tile, Cardinal>) -> Self::Outcome {
-        // first remove cross-axis connections
+        // first gather repair data for the eventual transform and connection refresh
+        let surrounding_data = self.to(command).surroundings().map(|surroundings| {
+            let bounds = self.to(command).total_bounds();
+            let [cross_neg, cross_pos] = (!command.shape.axis).to_cardinals();
+            match surroundings {
+                TransformSurroundings::Negative(segmented) => {
+                    let [neg_corner, pos_corner] =
+                        Cardinal::new(command.shape.axis, Negative).to_diagonals();
+                    (
+                        [
+                            self.to(Line::new(
+                                segmented.segments[0][neg_corner],
+                                command.target,
+                                cross_neg,
+                            ))
+                            .to_all_opposing()
+                            .map(|qry| *qry),
+                            self.to(Line::new(
+                                segmented.segments.iter().last().unwrap()[pos_corner],
+                                command.target,
+                                cross_pos,
+                            ))
+                            .to_all_opposing()
+                            .map(|qry| *qry),
+                        ],
+                        bounds,
+                        segmented,
+                    )
+                }
+                TransformSurroundings::Positive(segmented) => {
+                    let [neg_corner, pos_corner] =
+                        Cardinal::new(command.shape.axis, Positive).to_diagonals();
+                    (
+                        [
+                            self.to(Line::new(
+                                command.target,
+                                segmented.segments[0][neg_corner],
+                                cross_neg,
+                            ))
+                            .to_all_opposing()
+                            .map(|qry| *qry),
+                            self.to(Line::new(
+                                command.target,
+                                segmented.segments.iter().last().unwrap()[pos_corner],
+                                cross_pos,
+                            ))
+                            .to_all_opposing()
+                            .map(|qry| *qry),
+                        ],
+                        bounds,
+                        segmented,
+                    )
+                }
+                TransformSurroundings::Bidirectional(mut neg, pos) => {
+                    neg.segments.extend(pos.segments.into_iter());
+                    let area = self.to(neg.area());
+                    (
+                        [
+                            area.to_side(cross_neg).to_all_opposing().map(|qry| *qry),
+                            area.to_side(cross_pos).to_all_opposing().map(|qry| *qry),
+                        ],
+                        bounds,
+                        neg,
+                    )
+                }
+            }
+        });
+
+        // then remove cross-axis connections
         for dir in (!command.shape.axis).to_cardinals() {
             let caret = self.to(command.target).to_side(dir);
             if let Some(sentinel) = caret.to_sentinel() {
@@ -241,19 +322,6 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
                 }
             }
         }
-        let total_bounds = self.to(command).total_bounds();
-        let full_area = self
-            .to(command)
-            .surroundings()
-            .map(|surroundings| {
-                surroundings
-                    .into_iter()
-                    .reduce(|mut a, b| {
-                        a.segments.extend(b.segments.into_iter());
-                        a
-                    })
-                    .unwrap()
-            });
 
         let target = self.to(command.target);
         let surrounding_lines = Sign::ALL.map(|sign| {
@@ -306,13 +374,22 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
         self.bounds.remove(command.target.as_ref());
 
         println!("intermediiate: {:#?}", self);
-        if let Some(full_area) = full_area {
+        if let Some((opposing_lines, bounds, segmented)) = surrounding_data {
             self.transform_area(
-                &full_area,
-                total_bounds[command.shape.axis],
+                &segmented,
+                bounds[command.shape.axis],
                 None,
                 command.shape.sign,
             );
+
+            let area = segmented.area();
+
+            for opposing_line in opposing_lines.into_iter().flatten() {
+                self.refresh_tile_connections(
+                    *self.to(area).to_side(!opposing_line.side),
+                    opposing_line,
+                )
+            }
         }
 
         Nil

@@ -10,7 +10,7 @@ use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, AxisBounds, Cardinal, EAST, NORTH, SOUTH, Sign, WEST};
 use crate::graph::Graph;
-use crate::navigation::IterableQuery;
+use crate::iter::IterableQuery;
 use crate::query::{Auto, Query, QueryKinds};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -65,7 +65,7 @@ where
 
         // we don't need to force the opposing line here
         let mut maybe_pos = destination
-            .to_opposing()
+            .to_parallel_opposing()
             .and_then(|opposing_guide| opposing_guide.to_area(|iter| iter.last()))
             .map(|area| area.to_segmented(destination.side.axis));
 
@@ -128,7 +128,7 @@ impl ShapeResolver<AddTile<Line, AxisBounds>> for Graph {
                     let start = if sign != target.side.sign {
                         Some(target)
                     } else {
-                        target.to_opposing()
+                        target.to_parallel_opposing()
                     };
                     if let Some(start) = start {
                         if let Some(end) = start.to_siblings(!sign).inclusive().last() {
@@ -248,7 +248,6 @@ impl ShapeResolver<AddTile<Line, Auto>> for Graph {
 
     fn resolve_shape(&self, key: AddTile<Line, Auto>) -> Result<Self::Resolved, Self::Error> {
         let mut line = self.to(key.target);
-        line = line.to_opposable().unwrap_or(line);
         let surroundings = self.to(key).surroundings().unwrap();
         let (size, count): (i32, i32) = Sign::ALL
             .into_iter()
@@ -299,8 +298,8 @@ impl UncheckedCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
             .insert(id, crate::graph::NeighbourhoodGroup::new());
         self.bounds.insert(id, initial_bounds);
 
-        let destination = self.to(command.target);
-        let neighbouring_line = if let Some(sentinel) = destination.to_sentinel() {
+        let target = self.to(command.target);
+        let neighbouring_line = if let Some(sentinel) = target.to_sentinel() {
             self.change_sentinel_links(
                 *sentinel.to_sentinel_links(),
                 Some(command.target),
@@ -308,30 +307,13 @@ impl UncheckedCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
             );
             None
         } else {
-            let target = self.to(command.target);
-            let neighbouring_line = Line::new(
-                target
-                    .to_end(Negative)
-                    .to_neighbours()
-                    .into_iter()
-                    .next()
-                    .unwrap()
-                    .node,
-                target
-                    .to_end(Positive)
-                    .to_neighbours()
-                    .into_iter()
-                    .next_back()
-                    .unwrap()
-                    .node,
-                !command.target.side,
-            );
+            let all_opposing = *target.to_all_opposing().unwrap();
             self.change_neighbours(
-                neighbouring_line,
+                all_opposing,
                 Some(command.target),
                 Some(Line::new(Tile(id), Tile(id), command.target.side)),
             );
-            Some(neighbouring_line)
+            Some(all_opposing)
         };
         self.change_neighbours(
             command.target,
@@ -340,14 +322,21 @@ impl UncheckedCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
         );
 
         for sign in Sign::ALL {
-            let mut cross_side = Line::new(
-                Tile(id),
-                Tile(id),
-                Cardinal::new(!command.target.side.axis, sign),
-            );
-            cross_side[!command.target.side.sign] = command.target[sign];
-            self.refresh_tile_connections(cross_side);
+            let cross_dir = Cardinal::new(!command.target.side.axis, sign);
+            let cross_end = self.to(Caret::new(command.target[sign], cross_dir));
+            let mut cross_side = cross_end.to_group();
+            if let Some(cross_opposing) = cross_side.to_all_opposing() {
+                cross_side[command.target.side.sign] = Tile(id);
+                self.refresh_tile_connections(*cross_side, *cross_opposing);
+            } else {
+                self.add_connection(
+                    *cross_end.to_sentinel().unwrap().to_sentinel_links(),
+                    Caret::new(Tile(id), cross_dir)
+                )
+            }
         }
+
+        println!("intermediate: {:#?}", self);
 
         self.execute(Transform::new(
             *self.to(Tile(id)).to_group(),

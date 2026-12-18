@@ -2,14 +2,14 @@ use crate::area::{Area, AreaQuery};
 use crate::caret::{Caret, CaretQuery};
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
-use crate::navigation::{IterableQuery, NavIter, Navigation, RangeIter};
-use crate::query::{KeyResolver, Qryz};
+use crate::iter::{IterableQuery, NavIter, Navigation, RangeIter};
 use crate::query::{BoundedInformation, GroupInformation, GroupQuery, Qry, Query, QueryKinds};
+use crate::query::{KeyResolver, Qryz};
 
-use crate::{Graph, QueryFactory};
 use crate::integrity::Validate;
 use crate::surface::{DirectedInteriorQuery, InteriorQuery, Surface};
 use crate::tile::Tile;
+use crate::{Graph, QueryFactory};
 use geotm_macros::Shorthand;
 use itertools::Itertools;
 use serde::de::DeserializeOwned;
@@ -18,6 +18,7 @@ use snafu::{ResultExt, Snafu, ensure};
 use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt::{Debug, Display};
+use std::iter::{Chain, Once};
 use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
 
@@ -47,6 +48,10 @@ impl<K> Line<K> {
             side,
         }
     }
+    
+    pub fn end(&self, sign: Sign) -> Caret<K> where K: Copy {
+        Caret::new(self[sign], self.side)
+    }
 }
 
 impl<K> Index<Sign> for Line<K> {
@@ -74,9 +79,11 @@ pub trait LineQuery: Query + Sized + IterableQuery {
 
     /// Opposable as in is facing towards an opposing line.
     /// That is, a line with the same axis-bounds, on the inverse side of the opposing tile(s).
-    fn to_opposable(self) -> Option<Self>;
+    fn to_parallel_opposable(self) -> Option<Self>;
 
-    fn to_opposing(self) -> Option<Self>;
+    fn to_parallel_opposing(self) -> Option<Self>;
+
+    fn to_all_opposing(self) -> Option<Self>;
 
     /// This method finds the line that includes at least one of the existing ends but where both ends have the same `bounds().side_location`, if any exists.
     /// It will use given sign to choose which direction to scan towards.
@@ -84,7 +91,7 @@ pub trait LineQuery: Query + Sized + IterableQuery {
 
     fn to_area<F>(self, f: F) -> Option<<Self::Kinds as QueryKinds>::Query<Area>>
     where
-        F: FnOnce(NavIter<Self>) -> Option<Self>;
+    F: FnOnce(Chain<Once<Self>,NavIter<Self>>) -> Option<Self>;
 }
 
 pub trait LineNavigationMut {
@@ -145,12 +152,12 @@ impl DirectedInteriorQuery for Qry<'_, Line> {
 
 impl LineQuery for Qry<'_, Line> {
     fn to_end(self, sign: Sign) -> <Self::Kinds as QueryKinds>::Query<Caret<Tile>> {
-        self.to(Caret::new(self[sign], self.side))
+        self.to(self.end(sign))
     }
 
     /// Opposable as in is facing towards an opposing line.
     /// That is, a line with the same axis-bounds, on the inverse side of the opposing tile(s).
-    fn to_opposable(mut self) -> Option<Self> {
+    fn to_parallel_opposable(mut self) -> Option<Self> {
         let [cross_neg, cross_pos] = self.side.to_perpendiculars();
         self[Negative] = self
             .to_end(Negative)
@@ -175,7 +182,7 @@ impl LineQuery for Qry<'_, Line> {
         Some(self)
     }
 
-    fn to_opposing(self) -> Option<Self> {
+    fn to_parallel_opposing(self) -> Option<Self> {
         let [cross_neg, cross_pos] = self.side.to_perpendiculars();
         Some(
             self.to(Line::new(
@@ -188,6 +195,23 @@ impl LineQuery for Qry<'_, Line> {
                 !self.side,
             )),
         )
+    }
+
+    fn to_all_opposing(mut self) -> Option<Self> {
+        self[Negative] = self
+            .to_end(Negative)
+            .to_neighbours()
+            .into_iter()
+            .next()?
+            .node;
+        self[Positive] = self
+            .to_end(Positive)
+            .to_neighbours()
+            .into_iter()
+            .next_back()?
+            .node;
+        self.side = !self.side;
+        Some(self)
     }
 
     /// This method finds the line that includes at least one of the existing ends but where both ends have the same `bounds().side_location`, if any exists.
@@ -222,11 +246,9 @@ impl LineQuery for Qry<'_, Line> {
 
     fn to_area<F>(self, f: F) -> Option<<Self::Kinds as QueryKinds>::Query<Area>>
     where
-        F: FnOnce(
-            NavIter<<Self::Kinds as QueryKinds>::Query<Line>>,
-        ) -> Option<<Self::Kinds as QueryKinds>::Query<Line>>,
+        F: FnOnce(Chain<Once<Self>, NavIter<Self>>) -> Option<Self>
     {
-        let opp = f(self.to_siblings(!self.side.sign))?;
+        let opp = f(self.to_siblings(!self.side.sign).inclusive())?;
         let result: Qry<Area> = self.to(Area::default());
         Some(result.with_side(*self).with_side(*opp))
     }
@@ -337,8 +359,7 @@ pub enum LineError {
     WrongOrder,
 }
 
-pub fn validate(qry: Qry<Line>) -> Result<Line, KeyedError<Line, LineError>>
-{
+pub fn validate(qry: Qry<Line>) -> Result<Line, KeyedError<Line, LineError>> {
     (|| {
         let neg = qry.to_end(Negative).to_node();
         let pos = qry.to_end(Positive).to_node();
@@ -361,9 +382,8 @@ where
     K: Copy + Display + Debug + 'static,
     E: Error + 'static,
     F: Error + 'static,
-    Self: KeyResolver<K,Resolved=Q,Error=E> + QueryFactory,
-    for<'a> Qry<'a, Q>: TryInto<Qry<'a, Tile>, Error = F>
-
+    Self: KeyResolver<K, Resolved = Q, Error = E> + QueryFactory,
+    for<'a> Qry<'a, Q>: TryInto<Qry<'a, Tile>, Error = F>,
 {
     type Resolved = Line;
 

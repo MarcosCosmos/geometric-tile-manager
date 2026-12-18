@@ -1,7 +1,9 @@
 use eframe::emath::{Rect, Vec2};
 use eframe::epaint::{CornerRadius, Stroke};
 use egui::epaint::{CircleShape, RectShape};
-use egui::{Color32, Key, Modifiers, PointerButton, Pos2, Rangef, Sense, Shape, StrokeKind};
+use egui::{
+    Color32, InputState, Key, Modifiers, PointerButton, Pos2, Rangef, Sense, Shape, StrokeKind,
+};
 use geotm_core::Axis::*;
 use geotm_core::Sign::*;
 use geotm_core::prelude::*;
@@ -16,8 +18,11 @@ pub const TILE_STROKE: Stroke = Stroke {
 };
 pub const SURFACE_STROKE: Stroke = Stroke {
     width: 2f32,
-    color: Color32::RED,
+    color: Color32::LIGHT_GRAY,
 };
+
+pub const SURFACE_DASH_LENGTH: f32 = 10f32;
+pub const SURFACE_GAP_LENGTH: f32 = 5f32;
 
 pub const CROSSHAIR_EXTENT: i32 = 10;
 pub const CROSSHAIR_STROKE: Stroke = Stroke {
@@ -32,28 +37,35 @@ pub const DOT_STROKE: Stroke = Stroke {
     color: Color32::LIGHT_BLUE,
 };
 
-pub const FOCUS_STROKE: Stroke = Stroke {
+pub const SELECTED_STROKE: Stroke = Stroke {
     width: 2f32,
     color: Color32::LIGHT_BLUE,
 };
 
+pub const NEIGHBOUR_STROKE: Stroke = Stroke {
+    width: 2f32,
+    color: Color32::GREEN,
+};
+
+pub const PREDICION_WRAP_DIST: i32 = 50;
+pub const TRANSFORM_PREDICTION_STROKE: Stroke = Stroke {
+    width: 2f32,
+    color: Color32::MAGENTA,
+};
+pub const TRANSFORM_PREDICTION_DASH_LENGTH: f32 = 10f32;
+pub const TRANSORM_PREDICTION_GAP_LENGTH: f32 = 20f32;
+
+pub const DELETE_PREDICTION_STROKE: Stroke = Stroke {
+    width: 2f32,
+    color: Color32::RED,
+};
+
+pub const SELECTED_LINE_DASH_LENGTH: f32 = 10f32;
+pub const SELECTED_GAP_LENGTH: f32 = 5f32;
+
 #[derive(Default)]
 pub struct Playground {
     manager: TileManager,
-    frames: Vec<Box<dyn FnOnce(&mut Playground)>>,
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::app::Playground;
-
-    #[test]
-    fn run_commands() {
-        let mut playground = Playground::new_with_frames();
-        while let Some(task) = playground.frames.pop() {
-            task(&mut playground);
-        }
-    }
 }
 
 pub trait LogExt<T, E> {
@@ -88,167 +100,40 @@ where
     }
 }
 
-impl Playground {
-    pub(crate) fn new_with_frames() -> Self {
-        // Customize egui here with cc.egui_ctx.set_fonts and cc.egui_ctx.set_global_style.
-        // Restore app state using cc.storage (requires the "persistence" feature).
-        // Use the cc.gl (a glow::Context) to create graphics shaders and buffers that you can use
-        // for e.g. egui::PaintCallback.
-        let mut result = Playground {
-            frames: vec![
-                Box::new(|state| {
-                    state
-                        .manager
-                        .try_execute(AddSurface(SurfaceShape::new(
-                            10,
-                            AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
-                        )))
-                        .log()
-                }),
-                Box::new(|state| {
-                    state
-                        .manager
-                        .try_execute(
-                            AddTile::new(Caret::new(Current, WEST), Auto)
-                        )
-                        .log()
-                }),
-                Box::new(|state| {
-                    state
-                        .manager
-                        .try_execute(AddTile::new(Caret::new(Current, WEST), Auto))
-                        .log()
-                }),
-                Box::new(|state| {
-                    state
-                        .manager
-                        .try_execute(AddTile::new(Caret::new(Current, WEST), Auto))
-                        .log()
-                }),
-                Box::new(|state| {
-                    state
-                        .manager
-                        .try_execute(AddTile::new(Caret::new(Current, NORTH), Auto))
-                        .log()
-                }),
-                Box::new(|state| state.manager.try_execute(Focus(EAST)).log()),
-                Box::new(|state| {
-                    state
-                        .manager
-                        .try_execute(DeleteTile::new(Current, Auto))
-                        .log()
-                }),
-                // Box::new(|state| {
-                //     let surface = state
-                //         .graph
-                //         .iter()
-                //         .find_map(|node| node.variants().surface())
-                //         .unwrap();
-                //     let east_side = *surface.to_side(EAST).to_interior().unwrap();
-                //
-                //     state
-                //         .graph
-                //         .try_execute(AddTile::new(east_side, AxisBounds::new(380, 450)))
-                //         .unwrap();
-                // }),
-                // Box::new(|state| {
-                //     let surface = state
-                //         .graph
-                //         .iter()
-                //         .find_map(|node| node.variants().surface())
-                //         .unwrap();
-                //     let east_side = *surface.to_side(EAST).to_interior().unwrap();
-                //
-                //     state
-                //         .graph
-                //         .try_execute(AddTile::new(east_side, AxisBounds::new(380, 450)))
-                //         .unwrap();
-                // }),
-                // Box::new(|state| {
-                //     let surface = state
-                //         .graph
-                //         .iter()
-                //         .find_map(|node| node.variants().surface())
-                //         .unwrap();
-                //     let east_side = *surface.to_side(EAST).to_interior().unwrap();
-                //
-                //     state
-                //         .graph
-                //         .try_execute(AddTile::new(east_side, AxisBounds::new(380, 450)))
-                //         .unwrap();
-                // }),
-                // Box::new(|state| {
-                //     let surface = state
-                //         .graph
-                //         .iter()
-                //         .find_map(|node| node.variants().surface())
-                //         .unwrap();
-                //
-                //     let north_side = *surface.to_side(NORTH).to_interior().unwrap();
-                //
-                //     state
-                //         .graph
-                //         .try_execute(AddTile::new(north_side, AxisBounds::new(50, 150)))
-                //         .unwrap();
-                // }),
-                // Box::new(|state| {
-                //     let surface = state
-                //         .graph
-                //         .iter()
-                //         .find_map(|node| node.variants().surface())
-                //         .unwrap();
-                //
-                //     let north_side = *surface.to_side(NORTH).to_interior().unwrap();
-                //     state
-                //         .graph
-                //         .try_execute(AddTile::new(north_side, AxisBounds::new(50, 200)))
-                //         .unwrap();
-                // }),
-                // Box::new(|state| {
-                //     let surface = state
-                //         .graph
-                //         .iter()
-                //         .find_map(|node| node.variants().surface())
-                //         .unwrap();
-                //
-                //     state
-                //         .graph
-                //         .try_execute(Transform::new(
-                //             *surface,
-                //             SurfaceShape::new(30, surface.bounds()),
-                //         ))
-                //         .unwrap();
-                // }),
-                // Box::new(|state| {
-                //     let surface = state
-                //         .graph
-                //         .iter()
-                //         .find_map(|node| node.variants().surface())
-                //         .unwrap();
-                //     let bottom_left_tile = surface
-                //         .to_side(SOUTH)
-                //         .to_sentinel_links()
-                //         .into_iter()
-                //         .next()
-                //         .unwrap()
-                //         .to_node();
-                //
-                //     println!("{}", *bottom_left_tile);
-                //
-                //     state
-                //         .graph
-                //         .try_execute(DeleteTile::new(*bottom_left_tile.to_side(EAST)))
-                //         .unwrap();
-                // }),
-            ],
-            ..Default::default()
-        };
-        result.frames.reverse();
-        result
+trait CoordExt {
+    fn into_pos2(self) -> Pos2;
+}
+
+impl CoordExt for Coord {
+    fn into_pos2(self) -> Pos2 {
+        Pos2::new(self[Horizontal] as f32, self[Vertical] as f32)
     }
-    pub(crate) fn new(_cc: &eframe::CreationContext<'_>) -> Self {
-        Self::new_with_frames()
+}
+
+trait LineBoundsExt {
+    fn into_path(self) -> [Pos2; 2];
+}
+
+impl LineBoundsExt for LineBounds {
+    fn into_path(self) -> [Pos2; 2] {
+        let mut start =
+            Coord::new(self.side_location, self.side_location);
+        start[!self.side.axis] = self.axis_bounds[Negative];
+        let mut end =
+            Coord::new(self.side_location, self.side_location);
+        end[!self.side.axis] = self.axis_bounds[Positive];
+        [start, end].map(CoordExt::into_pos2)
     }
+}
+
+macro_rules! debug_assert_integrity {
+    ($self:ident) => {
+        debug_assert!({
+            use geotm_core::integrity::assert_graph_integrity;
+            assert_graph_integrity($self.manager.graph());
+            true
+        })
+    };
 }
 
 impl eframe::App for Playground {
@@ -264,95 +149,7 @@ impl eframe::App for Playground {
                 let pixels_per_point = ui.pixels_per_point();
                 let _pixel_size = 1.0 / pixels_per_point;
 
-                if let Some(task) = self.frames.pop() {
-                    task(self);
-                    println!("result: {:#?}", self.manager.graph());
-                } else {
-                    ui.ctx().input(|input| {
-                        for event in &input.events {
-                            match event {
-                                egui::Event::Key {
-                                    key,
-                                    modifiers,
-                                    pressed: true,
-                                    ..
-                                } if matches!(
-                                    key,
-                                    Key::ArrowLeft
-                                        | Key::ArrowRight
-                                        | Key::ArrowUp
-                                        | Key::ArrowDown
-                                ) =>
-                                {
-                                    let direction = match key {
-                                        Key::ArrowLeft => WEST,
-                                        Key::ArrowRight => EAST,
-                                        Key::ArrowUp => NORTH,
-                                        Key::ArrowDown => SOUTH,
-                                        _ => panic!("impossible"),
-                                    };
-
-                                    if matches!(modifiers, Modifiers { ctrl: true, .. }) {
-                                        self.manager
-                                            .try_execute(Focus(Caret::new(Current, direction)))
-                                            .log();
-                                    } else {
-                                        self.manager.try_execute(Focus(direction)).log();
-                                    }
-
-                                    break;
-                                }
-                                egui::Event::Key {
-                                    key: Key::Enter,
-                                    modifiers: _,
-                                    pressed: true,
-                                    ..
-                                } => {
-                                    self.manager.try_execute(AddTile::new(Current, Auto)).log();
-                                    println!("result: {:#?}", self.manager.graph());
-                                    #[cfg(debug_assertions)]
-                                    {
-                                        use geotm_core::integrity::assert_graph_integrity;
-                                        assert_graph_integrity(self.manager.graph())
-                                    }
-                                    break;
-                                }
-                                egui::Event::Key {
-                                    key: Key::Delete,
-                                    modifiers: _,
-                                    pressed: true,
-                                    ..
-                                } => {
-                                    self.manager
-                                        .try_execute(DeleteTile::new(Current, Auto))
-                                        .log();
-                                    println!("result: {:#?}", self.manager.graph());
-                                    #[cfg(debug_assertions)]
-                                    {
-                                        use geotm_core::integrity::assert_graph_integrity;
-                                        assert_graph_integrity(self.manager.graph())
-                                    }
-                                    break;
-                                }
-                                egui::Event::PointerButton {
-                                    pos: Pos2 { x, y },
-                                    button: PointerButton::Primary,
-                                    pressed: true,
-                                    ..
-                                } => {
-                                    self.manager
-                                        .try_execute(Focus(Coord {
-                                            x: *x as i32,
-                                            y: *y as i32,
-                                        }))
-                                        .log();
-                                    break;
-                                }
-                                _ => {}
-                            }
-                        }
-                    })
-                }
+                ui.ctx().input(|input| self.on_input(input));
 
                 for node in self
                     .manager
@@ -361,23 +158,29 @@ impl eframe::App for Playground {
                     .filter_map(|node| node.variants().surface())
                 {
                     let bounds = node.bounds();
-                    let shape = RectShape::new(
-                        Rect::from_x_y_ranges(
-                            Rangef::new(
-                                bounds[Horizontal][Negative] as f32,
-                                bounds[Horizontal][Positive] as f32,
-                            ),
-                            Rangef::new(
-                                bounds[Vertical][Negative] as f32,
-                                bounds[Vertical][Positive] as f32,
-                            ),
+                    let rect = Rect::from_x_y_ranges(
+                        Rangef::new(
+                            bounds[Horizontal][Negative] as f32,
+                            bounds[Horizontal][Positive] as f32,
                         ),
-                        CornerRadius::ZERO,
-                        Color32::BLACK,
-                        SURFACE_STROKE,
-                        StrokeKind::Outside,
+                        Rangef::new(
+                            bounds[Vertical][Negative] as f32,
+                            bounds[Vertical][Positive] as f32,
+                        ),
                     );
-                    painter.add(shape);
+                    let surface_line = egui::Shape::dashed_line(
+                        &[
+                            rect.left_top(),
+                            rect.right_top(),
+                            rect.right_bottom(),
+                            rect.left_bottom(),
+                            rect.left_top(),
+                        ],
+                        SURFACE_STROKE,
+                        SURFACE_DASH_LENGTH,
+                        SURFACE_GAP_LENGTH,
+                    );
+                    painter.add(surface_line);
                 }
                 for node in self
                     .manager
@@ -405,38 +208,222 @@ impl eframe::App for Playground {
                     painter.add(shape);
                 }
 
+                // first draw out the neighbour carets, then the maximal transform container, and then the selected area, the selected line, the selected caret, and finally the crosshair.
                 if let Some(selection) = self.manager.current() {
-                    let caret_bounds = self.manager.to(selection.caret).bounds();
+                    let caret = self.manager.to(selection.caret);
+                    let caret_bounds = caret.bounds();
+
+                    for neighbour_caret in caret.to_neighbours() {
+                        let neighour_bounds = neighbour_caret.bounds();
+
+                        painter.add(Shape::LineSegment {
+                            points: Sign::ALL.map(|sign: Sign| {
+                                let mut coord = Coord::new(
+                                    neighour_bounds.side_location,
+                                    neighour_bounds.side_location,
+                                );
+                                coord[!selection.caret.side.axis] =
+                                    neighour_bounds.axis_bounds[sign];
+                                let Coord { x, y } = coord;
+                                Pos2::new(x as f32, y as f32)
+                            }),
+                            stroke: NEIGHBOUR_STROKE,
+                        });
+                    }
+
+                    let selected_line = selection.line();
+                    let surround_line =
+                        selected_line.map(|line| self.manager.to(line)).or_else(|| {
+                            match caret.variants() {
+                                Node::Tile(tile_caret) => Some(tile_caret.to_group()),
+                                _ => None,
+                            }
+                        });
+
+
+
+                    if let Some(delete) = self.manager.try_to(DeleteTile::new(selection.caret, Auto)).ok() {
+                        if let Some(surroundings) = delete.surroundings() {
+                            let mut area = self.manager.to(surroundings.area());
+
+                            for sign in Sign::ALL {
+                                painter.add(Shape::dashed_line(
+                                    &area.to_side(Cardinal::new(delete.shape.axis, sign))
+                                        .bounds()
+                                        .into_path(),
+                                    DELETE_PREDICTION_STROKE,
+                                    TRANSFORM_PREDICTION_DASH_LENGTH,
+                                    TRANSORM_PREDICTION_GAP_LENGTH,
+                                ));
+                            }
+                        }
+                    }
+
+                    if let Some(surround_line) = surround_line {
+                        let mut area = self
+                            .manager
+                            .to(surround_line)
+                            .to_area(|iter| iter.last())
+                            .unwrap();
+                        area = area.with_side(
+                            *surround_line
+                                .to_siblings(surround_line.side.sign)
+                                .inclusive()
+                                .last()
+                                .unwrap(),
+                        );
+
+                        for sign in Sign::ALL {
+                            painter.add(Shape::dashed_line(
+                                &area.to_side(Cardinal::new(surround_line.side.axis, sign))
+                                    .bounds()
+                                    .into_path(),
+                                TRANSFORM_PREDICTION_STROKE,
+                                TRANSFORM_PREDICTION_DASH_LENGTH,
+                                TRANSORM_PREDICTION_GAP_LENGTH,
+                            ));
+                        }
+                    }
+
+                    if let Some(line) = selected_line {
+                        let area = selection.area.unwrap();
+                        // now paint the selection
+                        let path = self.manager.to(line).bounds().into_path();
+                        let far_path = self.manager.to(area.side(!line.side)).bounds().into_path();
+
+                        painter.add(Shape::dotted_line(
+                            &[path[0], far_path[0], far_path[1], path[1]],
+                            SELECTED_STROKE.color,
+                            SELECTED_GAP_LENGTH,
+                            SELECTED_STROKE.width,
+                        ));
+                        painter.add(Shape::dashed_line(
+                            &path,
+                            SELECTED_STROKE,
+                            SELECTED_LINE_DASH_LENGTH,
+                            SELECTED_GAP_LENGTH,
+                        ));
+                    }
+
+                    painter.add(Shape::LineSegment {
+                        points: Sign::ALL.map(|sign: Sign| {
+                            let mut coord =
+                                Coord::new(caret_bounds.side_location, caret_bounds.side_location);
+                            coord[!selection.caret.side.axis] = caret_bounds.axis_bounds[sign];
+                            coord.into_pos2()
+                        }),
+                        stroke: SELECTED_STROKE,
+                    });
+
                     let cursor = self.manager.current_cursor().unwrap();
                     for axis in Axis::ALL {
                         painter.add(Shape::LineSegment {
                             points: Sign::ALL.map(|sign: Sign| {
                                 let mut coord = cursor.coord;
                                 coord[axis] += sign * CROSSHAIR_EXTENT;
-                                let Coord { x, y } = coord;
-                                Pos2::new(x as f32, y as f32)
+                                coord.into_pos2()
                             }),
                             stroke: CROSSHAIR_STROKE,
                         });
                     }
                     painter.add(CircleShape {
-                        center: Pos2::new(cursor.coord.x as f32, cursor.coord.y as f32),
+                        center: cursor.coord.into_pos2(),
                         radius: DOT_RADIUS,
                         fill: DOT_FILL,
                         stroke: CROSSHAIR_STROKE,
                     });
-                    painter.add(Shape::LineSegment {
-                        points: Sign::ALL.map(|sign: Sign| {
-                            let mut coord =
-                                Coord::new(caret_bounds.side_location, caret_bounds.side_location);
-                            coord[!selection.caret.side.axis] = caret_bounds.axis_bounds[sign];
-                            let Coord { x, y } = coord;
-                            Pos2::new(x as f32, y as f32)
-                        }),
-                        stroke: FOCUS_STROKE,
-                    });
                 }
             });
         });
+    }
+}
+
+
+impl Playground {
+    pub(crate) fn new(_cc: &eframe::CreationContext<'_>) -> Self {
+        let mut result = Self::default();
+        result
+            .manager
+            .try_execute(AddSurface(SurfaceShape::new(
+                10,
+                AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
+            )))
+            .log();
+
+        return result;
+    }
+
+    fn on_input(&mut self, input: &InputState) {
+        for event in &input.events {
+            match event {
+                egui::Event::Key {
+                    key,
+                    modifiers,
+                    pressed: true,
+                    ..
+                } if matches!(
+                    key,
+                    Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown
+                ) =>
+                {
+                    let direction = match key {
+                        Key::ArrowLeft => WEST,
+                        Key::ArrowRight => EAST,
+                        Key::ArrowUp => NORTH,
+                        Key::ArrowDown => SOUTH,
+                        _ => panic!("impossible"),
+                    };
+
+                    if matches!(modifiers, Modifiers { ctrl: true, .. }) {
+                        self.manager
+                            .try_execute(Focus(Caret::new(Current, direction)))
+                            .log();
+                    } else {
+                        self.manager.try_execute(Focus(direction)).log();
+                    }
+
+                    break;
+                }
+                egui::Event::Key {
+                    key: Key::Enter,
+                    modifiers: _,
+                    pressed: true,
+                    ..
+                } => {
+                    self.manager.try_execute(AddTile::new(Current, Auto)).log();
+                    println!("result: {:#?}", self.manager.graph());
+                    debug_assert_integrity!(self);
+                    break;
+                }
+                egui::Event::Key {
+                    key: Key::Delete,
+                    modifiers: _,
+                    pressed: true,
+                    ..
+                } => {
+                    self.manager
+                        .try_execute(DeleteTile::new(Current, Auto))
+                        .log();
+                    println!("result: {:#?}", self.manager.graph());
+                    debug_assert_integrity!(self);
+                    break;
+                }
+                egui::Event::PointerButton {
+                    pos: Pos2 { x, y },
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    ..
+                } => {
+                    self.manager
+                        .try_execute(Focus(Coord {
+                            x: *x as i32,
+                            y: *y as i32,
+                        }))
+                        .log();
+                    break;
+                }
+                _ => {}
+            }
+        }
     }
 }

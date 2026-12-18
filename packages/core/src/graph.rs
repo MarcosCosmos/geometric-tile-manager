@@ -4,7 +4,7 @@ use crate::command::transform::SegmentedArea;
 use crate::geometry::{
     AreaBounds, Axis, Axis::*, AxisBounds, BoundsAlignment, Cardinal, Sign, Sign::*,
 };
-use crate::navigation::{IterExt, MapWith};
+use crate::iter::{IterExt, MapWith};
 
 use crate::line::{Line, LineQuery};
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
@@ -399,38 +399,39 @@ impl Graph {
     }
 
     /// note: this method is not as simple as re-ordering links; it revolves the situation where two lines are internally connected but the connections between the lines are arbitrarily broken (generally during a transform).
-    pub(crate) fn refresh_tile_connections(&mut self, target: Line) {
+    /// For this to work, at most one of the two lines must be change (always the target, if any)
+    pub(crate) fn refresh_tile_connections(&mut self, target: Line, opposite: Line) {
         debug_assert!(self.to(target).is_connected());
         let target = self.to(target);
         let gap = target.to_surface().gap();
         let targets: Vec<_> = target.into_iter().map(|c| *c).collect();
+        
+        let opposite = self.to(opposite);
+        let opposites: Vec<_> = opposite.into_iter().map(|c| *c).collect();
 
-        let opposites: Vec<_> = targets
-            .iter()
-            .flat_map(|&caret| self.to(Neighbours(caret)).into_iter().map(|query| *query))
-            .collect();
+        for target_caret in targets {
+            let target_bounds = self.to(target_caret).bounds().axis_bounds;
 
-        if !opposites.is_empty() {
-            for target_caret in targets {
-                let target_bounds = self.to(target_caret).bounds().axis_bounds;
-
-                for &opposing_caret in &opposites {
-                    debug_assert_ne!(target_caret.side, opposing_caret.side);
-                    let opposing_bounds = self.to(opposing_caret).bounds().axis_bounds;
-                    if target_bounds.distance_between(&opposing_bounds) < gap {
-                        self.connect(target_caret, opposing_caret);
-                    } else {
-                        self.disconnect(target_caret, opposing_caret);
-                    }
+            for &opposing_caret in &opposites {
+                debug_assert_ne!(target_caret.side, opposing_caret.side);
+                let opposing_bounds = self.to(opposing_caret).bounds().axis_bounds;
+                if target_bounds.distance_between(&opposing_bounds) < gap {
+                    self.connect(target_caret, opposing_caret);
+                } else {
+                    self.disconnect(target_caret, opposing_caret);
                 }
             }
-        } else if let Some(sentinel) = target.to_sentinel() {
-            let sentinel = *sentinel.to_sentinel_links();
-            for target_caret in targets {
-                debug_assert_eq!(target_caret.side, sentinel.0.side);
-                self.add_connection(sentinel, target_caret);
-            }
         }
+
+        // if !opposites.is_empty() {
+        //     
+        // } else if let Some(sentinel) = target.to_sentinel() {
+        //     let sentinel = *sentinel.to_sentinel_links();
+        //     for target_caret in targets {
+        //         debug_assert_eq!(target_caret.side, sentinel.0.side);
+        //         self.add_connection(sentinel, target_caret);
+        //     }
+        // }
     }
 
     pub(crate) fn refresh_surface_connections(&mut self, target: Caret<Surface>) {

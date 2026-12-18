@@ -5,7 +5,7 @@ use crate::node::NodeKey;
 use crate::query::{BoundedInformation, Qry, Qryz, Query, QueryKinds, SidedQuery};
 
 use crate::Sign::Negative;
-use crate::navigation::Navigation;
+use crate::iter::Navigation;
 use crate::query::KeyResolver;
 use crate::surface::DirectedInteriorQuery;
 use crate::tile::Tile;

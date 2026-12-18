@@ -1,7 +1,7 @@
 use crate::coord::Coord;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::manager::TileManager;
-use crate::{prelude::*, Area, Axis, Cardinal, Caret, Graph, Node, Qry, UncheckedCommandExecutor};
+use crate::{prelude::*, Area, Axis, Cardinal, Caret, Graph, Node, Qry, UncheckedCommandExecutor, Line};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
@@ -18,11 +18,13 @@ pub struct Selection {
 }
 
 impl Selection {
-    pub fn effective_area(&self) -> Option<Area> {
-        self.area.or_else(|| match self.caret.node {
-            Node::Tile(tile) => Some(tile.into()),
-            Node::Surface(_) => None,
-        })
+    /// The side of the selected area (if any) corresponding to the selected caret 
+    pub fn line(&self) -> Option<Line> {
+        if let Some(area) = self.area {
+            Some(area.side(self.caret.side))
+        } else {
+            None
+        }
     }
 }
 
@@ -230,10 +232,7 @@ impl NavigationMut for FocusNavigator<'_> {
         let target = self.peek(direction)?;
         *self.selection = Some(Selection {
             caret: target,
-            area: match target.node {
-                Node::Tile(tile) => Some(tile.into()),
-                Node::Surface(_) => None,
-            },
+            area:self.selection.take().and_then(|selection| selection.area),
         });
         // this is the history for the new target now!
         let target = self.graph.to(target);
@@ -268,10 +267,7 @@ impl NavigationMut for FocusNavigator<'_> {
         if self.selection.is_none() || target != **self {
             *self.selection = Some(Selection {
                 caret: target,
-                area: match target.node {
-                    Node::Tile(tile) => Some(tile.into()),
-                    Node::Surface(_) => None,
-                },
+                area: self.selection.take().and_then(|selection| selection.area),
             });
             let target = self.graph.to(target);
             let bounds = target.bounds();

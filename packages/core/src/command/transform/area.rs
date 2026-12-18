@@ -9,12 +9,12 @@ use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Cardinal, Sign};
 use crate::graph::Graph;
 use crate::line::LineQuery;
-use crate::navigation::IterableQuery;
+use crate::iter::IterableQuery;
 use crate::query::{
     BoundedInformation, GroupInformation, Qry, Qryz, Query, QueryKinds, SidedQuery,
 };
 use crate::surface::SurfaceInformation;
-use crate::{Axis, AxisBounds, InteriorQuery, LineBounds, QueryFactory, ShapeResolver};
+use crate::{Axis, AxisBounds, Caret, InteriorQuery, LineBounds, QueryFactory, ShapeResolver, Tile};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
@@ -61,7 +61,7 @@ impl TransformQuery for Qry<'_, Transform<Area, AxisShape>> {
             } else {
                 target
                     .to_side(Cardinal::new(self.shape.axis, sign))
-                    .to_opposing()
+                    .to_parallel_opposing()
                     .map(|start| {
                         start
                             .to_area(|iter| iter.last())
@@ -102,7 +102,7 @@ impl ShapeResolver<Transform<Area, AxisShape>> for Graph {
                 if key.shape.bounds[sign] != initial_bounds[sign] {
                     let direction = Cardinal::new(key.shape.axis, sign);
                     // todo: this can probably be improved by outscanning in a more complex way but for now it's not that important.
-                    if let Some(updated_side) = target.to_side(direction).to_opposable() {
+                    if let Some(updated_side) = target.to_side(direction).to_parallel_opposable() {
                         target = target.with_side(*updated_side);
                     }
                 }
@@ -115,7 +115,7 @@ impl ShapeResolver<Transform<Area, AxisShape>> for Graph {
                 if key.shape.bounds[sign] != initial_bounds[sign] {
                     if let Some(start) = target
                         .to_side(Cardinal::new(key.shape.axis, sign))
-                        .to_opposing()
+                        .to_parallel_opposing()
                         && let Some(end) = start.to_siblings(sign).last()
                     {
                         debug_assert_eq!(end.side, !start.side);
@@ -169,11 +169,12 @@ impl UncheckedCommandExecutor<Transform<Area, AxisShape>> for Graph {
             Positive,
         );
         for sign in Sign::ALL {
-            self.refresh_tile_connections(
-                *self
-                    .to(surrounding_area)
-                    .to_side(Cardinal::new(!command.shape.axis, sign)),
-            );
+            let cross_side = self
+                .to(surrounding_area)
+                .to_side(Cardinal::new(!command.shape.axis, sign));
+            if let Some(cross_opposing) = cross_side.to_all_opposing() {
+                self.refresh_tile_connections(*cross_side, *cross_opposing);
+            }
         }
 
         Nil
