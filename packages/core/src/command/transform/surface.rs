@@ -6,8 +6,8 @@ use crate::geometry::Sign::{Negative, Positive};
 use crate::graph::Graph;
 use crate::surface::{Surface, SurfaceInformation};
 use crate::{
-    AddSurface, AreaBounds, AreaQuery, BoundedInformation, Cardinal, KeyResolver, QueryFactory,
-    ShapeResolver, SidedQuery, SurfaceQuery, transform_key_resolver,
+    AreaBounds, AreaQuery, BoundedInformation, Cardinal, QueryFactory,
+    ShapeResolver, SidedQuery, SurfaceQuery,
 };
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};

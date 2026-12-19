@@ -10,7 +10,6 @@ use crate::query::{Qry, Query, QueryKinds, SidedQuery};
 use crate::tile::Tile;
 use crate::{Cardinal, QueryFactory, ToEnumQuery};
 use geotm_macros::Shorthand;
-use itertools::Itertools;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, ensure};

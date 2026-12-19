@@ -6,7 +6,7 @@ fn main() {
     eframe::run_native(
         "My egui App",
         native_options,
-        Box::new(|cc| Ok(Box::new(Playground::new()))),
+        Box::new(|_cc| Ok(Box::new(Playground::new()))),
     )
     .unwrap();
 }

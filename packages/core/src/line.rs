@@ -17,7 +17,6 @@ use snafu::{ResultExt, Snafu, ensure};
 use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt::{Debug, Display};
-use std::iter::{Chain, Once};
 use std::ops::{Deref, Index, IndexMut};
 use uuid::Uuid;
 

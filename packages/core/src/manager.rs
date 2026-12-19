@@ -5,13 +5,13 @@ use crate::prelude::*;
 use crate::query::QueryFactory;
 use crate::{
     AddSurface, AddTile, Area, Auto, AxisBounds, AxisShape, Cardinal, Caret, DeleteSurface,
-    DeleteTile, Diagonal, EAST, Graph, HistoryCursor, Line, Node, Selection, Surface, SurfaceShape,
+    DeleteTile, Diagonal, Graph, HistoryCursor, Line, Node, Selection, Surface, SurfaceShape,
     Tile, Transform, UncheckedCommandExecutor, WEST,
 };
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::collections::HashMap;
-use std::fmt::{Debug, Display};
+use std::fmt::Debug;
 use uuid::Uuid;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]

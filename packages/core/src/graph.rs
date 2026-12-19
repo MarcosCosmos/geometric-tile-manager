@@ -18,7 +18,6 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::ops::{Index, IndexMut};
 use uuid::Uuid;
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct NeighbourhoodGroup {
     north: Vec<Uuid>,
@@ -301,6 +300,7 @@ impl Graph {
         }
     }
 
+    #[expect(private_bounds, reason = "it's a Self bound for self-use only")]
     pub(crate) fn add_connection<N, M, L>(&mut self, destination: L, target: Caret<M>)
     where
         L: Copy,
@@ -323,6 +323,7 @@ impl Graph {
         }
     }
 
+    #[expect(private_bounds, reason = "it's a Self bound for self-use only")]
     pub(crate) fn remove_connection<N, L>(&mut self, destination: L, target: Caret<N>)
     where
         L: Copy,
@@ -333,6 +334,7 @@ impl Graph {
             .retain(|id| id != target.node.as_ref());
     }
 
+    #[expect(private_bounds, reason = "it's a Self bound for self-use only")]
     pub(crate) fn connect<N>(&mut self, a: Caret<N>, b: Caret<N>)
     where
         N: NodeKey,
@@ -346,6 +348,7 @@ impl Graph {
         self.add_connection(Neighbours(b), a);
     }
 
+    #[expect(private_bounds, reason = "it's a Self bound for self-use only")]
     pub(crate) fn disconnect<N>(&mut self, a: Caret<N>, b: Caret<N>)
     where
         N: NodeKey,
