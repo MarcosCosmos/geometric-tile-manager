@@ -1,9 +1,7 @@
 use crate::area::AreaQuery;
 use crate::caret::Caret;
 use crate::command::transform::SegmentedArea;
-use crate::geometry::{
-    AreaBounds, Axis, Axis::*, AxisBounds, Cardinal, Sign, Sign::*,
-};
+use crate::geometry::{AreaBounds, Axis, Axis::*, AxisBounds, Cardinal, Sign, Sign::*};
 use crate::iter::{IterExt, MapWith};
 
 use crate::line::Line;
@@ -12,10 +10,7 @@ use crate::node::{Node, NodeKey};
 use crate::query::{BoundedInformation, GroupInformation, Qry, Qryz};
 use crate::surface::{Surface, SurfaceInformation, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{
-    CaretQuery, GroupQuery, InteriorQuery, QueryFactory,
-    ToVariantsQuery,
-};
+use crate::{CaretQuery, GroupQuery, InteriorQuery, QueryFactory, SidedQuery, ToVariantsQuery};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
@@ -139,12 +134,6 @@ impl Graph {
             && let Some(interior) = surface.to_interior()
         {
             let segments = interior.to_segmented(axis);
-            println!(
-                "interior: {:#?}, {:#?}, {:#?}",
-                interior,
-                segments,
-                interior.to_lines(axis).collect::<Vec<_>>()
-            );
             self.transform_area(&segments, new_bounds, old_gap_tax, packing_tiebreaker);
         }
     }
@@ -235,7 +224,6 @@ impl Graph {
                 new_bounds[packing_sign],
                 next_origin + (packing_sign * extent),
             );
-            println!("{}", next_origin + (packing_sign * extent));
             debug_assert!(result[Negative] <= result[Positive]);
             next_origin = (!packing_sign).select(
                 new_bounds[packing_sign],
@@ -273,6 +261,14 @@ impl Graph {
         old_gap_tax: Option<i32>,
         packing_tiebreaker: Sign,
     ) {
+        debug_assert!({
+            let area = self.to(container.area());
+            area.has_valid_bounds() &&
+            Sign::ALL.into_iter().all(|sign| {
+                area.to_side(Cardinal::new(!container.axis, sign))
+                    .is_connected()
+            })
+        });
         if let Some(tile) = self.to(container.area()).to_singular() {
             self.transform_node(
                 tile.0,
@@ -366,7 +362,8 @@ impl Graph {
         remove: Option<Line>,
         add: Option<Line>,
     ) {
-        debug_assert!(self.to(target).is_connected());
+        debug_assert!(self.to(target).has_valid_bounds());
+        debug_assert!(self.to(target).has_valid_bounds());
         let target = self.to(target);
         let gap = target.to_surface().gap();
 
@@ -385,11 +382,11 @@ impl Graph {
         for &target_caret in &targets {
             let target_bounds = self.to(target_caret).bounds().axis_bounds;
             for &remove_caret in &removals {
-                debug_assert_ne!(target_caret.side, remove_caret.side);
+                debug_assert_ne!(target_caret.direction, remove_caret.direction);
                 self.disconnect(target_caret, remove_caret);
             }
             for &replacement_caret in &replacements {
-                debug_assert_ne!(target_caret.side, replacement_caret.side);
+                debug_assert_ne!(target_caret.direction, replacement_caret.direction);
                 let replacement_bounds = self.to(replacement_caret).bounds().axis_bounds;
                 if target_bounds.distance_between(&replacement_bounds) < gap {
                     self.connect(target_caret, replacement_caret);
@@ -401,11 +398,12 @@ impl Graph {
     /// note: this method is not as simple as re-ordering links; it revolves the situation where two lines are internally connected but the connections between the lines are arbitrarily broken (generally during a transform).
     /// For this to work, at most one of the two lines must be change (always the target, if any)
     pub(crate) fn refresh_tile_connections(&mut self, target: Line, opposite: Line) {
-        debug_assert!(self.to(target).is_connected());
+        debug_assert!(self.to(target).has_valid_bounds());
+        debug_assert!(self.to(opposite).has_valid_bounds());
         let target = self.to(target);
         let gap = target.to_surface().gap();
         let targets: Vec<_> = target.into_iter().map(|c| *c).collect();
-        
+
         let opposite = self.to(opposite);
         let opposites: Vec<_> = opposite.into_iter().map(|c| *c).collect();
 
@@ -413,7 +411,7 @@ impl Graph {
             let target_bounds = self.to(target_caret).bounds().axis_bounds;
 
             for &opposing_caret in &opposites {
-                debug_assert_ne!(target_caret.side, opposing_caret.side);
+                debug_assert_ne!(target_caret.direction, opposing_caret.direction);
                 let opposing_bounds = self.to(opposing_caret).bounds().axis_bounds;
                 if target_bounds.distance_between(&opposing_bounds) < gap {
                     self.connect(target_caret, opposing_caret);
@@ -422,16 +420,6 @@ impl Graph {
                 }
             }
         }
-
-        // if !opposites.is_empty() {
-        //     
-        // } else if let Some(sentinel) = target.to_sentinel() {
-        //     let sentinel = *sentinel.to_sentinel_links();
-        //     for target_caret in targets {
-        //         debug_assert_eq!(target_caret.side, sentinel.0.side);
-        //         self.add_connection(sentinel, target_caret);
-        //     }
-        // }
     }
 
     pub(crate) fn refresh_surface_connections(&mut self, target: Caret<Surface>) {
@@ -448,7 +436,7 @@ impl Graph {
 
         if !opposites.is_empty() {
             for &opposing in &opposites {
-                debug_assert_ne!(target.side, opposing.side);
+                debug_assert_ne!(target.direction, opposing.direction);
                 self.disconnect(target, opposing);
                 self.connect(target, opposing);
             }
@@ -529,7 +517,7 @@ impl NeighbourIndexMut<Neighbours<Tile>> for Graph {
         &mut self
             .tile_neighbourhoods
             .get_mut(index.0.node.as_ref())
-            .unwrap()[index.0.side]
+            .unwrap()[index.0.direction]
     }
 }
 
@@ -538,7 +526,7 @@ impl NeighbourIndexMut<Neighbours<Surface>> for Graph {
         &mut self
             .surface_neighbourhoods
             .get_mut(index.0.node.as_ref())
-            .unwrap()[index.0.side]
+            .unwrap()[index.0.direction]
     }
 }
 
@@ -547,6 +535,6 @@ impl NeighbourIndexMut<SentinelLinks> for Graph {
         &mut self
             .sentinel_neighbourhoods
             .get_mut(index.0.node.as_ref())
-            .unwrap()[index.0.side]
+            .unwrap()[index.0.direction]
     }
 }

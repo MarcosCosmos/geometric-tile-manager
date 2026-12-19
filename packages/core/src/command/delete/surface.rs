@@ -1,4 +1,3 @@
-use std::error::Error;
 use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::query::KeyResolver;
@@ -7,12 +6,15 @@ use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
+use std::error::Error;
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("DeleteSurface({:?})")]
-pub struct DeleteSurface<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub Surface<K>);
+pub struct DeleteSurface<K = Uuid>(
+    #[serde(bound = "K: Serialize + DeserializeOwned")] pub Surface<K>,
+);
 
 impl<C, K, E> KeyResolver<DeleteSurface<K>> for C
 where
@@ -22,7 +24,7 @@ where
 {
     type Resolved = DeleteSurface;
     type Error = KeyedError<DeleteSurface<K>, E>;
-    
+
     fn resolve(&self, key: DeleteSurface<K>) -> Result<Self::Resolved, Self::Error> {
         Ok(DeleteSurface(
             self.resolve(key.0).with_context(|_| KeyedSnafu { key })?,
@@ -58,7 +60,7 @@ impl UncheckedCommandExecutor<DeleteSurface> for Graph {
         self.sentinel_neighbourhoods.remove(command.0.as_ref());
         self.bounds.remove(command.0.as_ref());
         self.gaps.remove(command.0.as_ref());
-        
+
         Nil
     }
 }

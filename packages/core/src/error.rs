@@ -40,7 +40,10 @@ where
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub(crate)))]
 #[snafu(display("Wrong element kind. Expected {expected:?} but found {found}"))]
-pub struct WrongKindError<T> where T: Display + Debug {
+pub struct WrongKindError<T>
+where
+    T: Display + Debug,
+{
     expected: TypeId,
     found: T,
 }

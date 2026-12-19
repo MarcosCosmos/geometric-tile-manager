@@ -1,6 +1,6 @@
 use crate::area::{Area, AreaQuery};
 use crate::command::transform::{
-    IncompatibleSurroundingsSnafu, InsufficientSpaceSnafu, InvertedBoundsSnafu, NotConnectedSnafu,
+    IncompatibleSurroundingsSnafu, InsufficientSpaceSnafu, InvertedBoundsSnafu, MalformedSnafu,
     Transform, TransformError, TransformQuery, TransformSurroundings,
 };
 use crate::command::{Nil, UncheckedCommandExecutor};
@@ -8,11 +8,9 @@ use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Cardinal, Sign};
 use crate::graph::Graph;
-use crate::line::LineQuery;
 use crate::iter::IterableQuery;
-use crate::query::{
-    BoundedInformation, GroupInformation, Qry, Query, SidedQuery,
-};
+use crate::line::LineQuery;
+use crate::query::{BoundedInformation, GroupInformation, Qry, Query, SidedQuery};
 use crate::surface::SurfaceInformation;
 use crate::{Axis, AxisBounds, InteriorQuery, QueryFactory, ShapeResolver};
 use geotm_macros::Shorthand;
@@ -83,7 +81,10 @@ impl TransformQuery for Qry<'_, Transform<Area, AxisShape>> {
     }
 }
 
-impl ShapeResolver<Transform<Area, AxisShape>> for Graph {
+impl<C> ShapeResolver<Transform<Area, AxisShape>> for C
+where
+    Self: QueryFactory,
+{
     type Resolved = Transform<Area, AxisShape>;
     type Error = KeyedError<Transform<Area, AxisShape>, TransformError>;
 
@@ -107,8 +108,14 @@ impl ShapeResolver<Transform<Area, AxisShape>> for Graph {
                     }
                 }
             }
-            if !target.is_connected() {
-                NotConnectedSnafu.fail()?
+            // we actually only need the non-transformed lines to be well connected and the transform axis to be non-inverted
+            if !target.has_valid_bounds() || !Sign::ALL.into_iter().all(|sign| {
+                target
+                    .to_side(Cardinal::new(!key.shape.axis, sign))
+                    .is_connected()
+            })
+            {
+                MalformedSnafu.fail()?
             };
 
             for sign in Sign::ALL {
@@ -118,7 +125,7 @@ impl ShapeResolver<Transform<Area, AxisShape>> for Graph {
                         .to_parallel_opposing()
                         && let Some(end) = start.to_siblings(sign).last()
                     {
-                        debug_assert_eq!(end.side, !start.side);
+                        debug_assert_eq!(end.direction, !start.direction);
                         let end_location = end.bounds().side_location;
                         match sign {
                             Negative if key.shape.bounds[sign] >= end_location => {}
@@ -153,8 +160,11 @@ impl UncheckedCommandExecutor<Transform<Area, AxisShape>> for Graph {
                     let area = self.to(part.area());
                     let old_bounds = area.bounds()[command.shape.axis];
                     let mut new_bounds = old_bounds;
-                    new_bounds[!sign] = (!sign).select(total_bounds[sign], command.shape.bounds[sign] + (sign * gap));
-                    self.transform_area(part, new_bounds, None, sign);
+                    new_bounds[!sign] = (!sign).select(
+                        total_bounds[sign],
+                        command.shape.bounds[sign] + (sign * gap),
+                    );
+                    self.transform_area(part, new_bounds, None, Positive);
                     let area = self.to(part.area());
                     surrounding_area = *self
                         .to(surrounding_area)

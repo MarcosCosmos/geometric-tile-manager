@@ -57,7 +57,10 @@ pub trait LinksQuery: Query {
 
 impl<K> Neighbours<K> {
     pub fn new(node: K, side: Cardinal) -> Self {
-        Self(Caret { node, side })
+        Self(Caret {
+            node,
+            direction: side,
+        })
     }
 }
 
@@ -187,7 +190,7 @@ impl<'a> LinksImpl for Qry<'a, Neighbours<Tile>> {
         self.graph
             .tile_neighbourhoods
             .get(self.0.node.as_ref())
-            .map(|group| group[self.0.side].as_slice())
+            .map(|group| group[self.0.direction].as_slice())
             .unwrap_or_default()
     }
 
@@ -203,7 +206,7 @@ impl<'a> LinksImpl for Qry<'a, Neighbours<Surface>> {
         self.graph
             .surface_neighbourhoods
             .get(self.0.node.as_ref())
-            .map(|group| group[self.0.side].as_slice())
+            .map(|group| group[self.0.direction].as_slice())
             .unwrap_or_default()
     }
 
@@ -219,7 +222,7 @@ impl<'a> LinksImpl for Qry<'a, SentinelLinks> {
         self.graph
             .sentinel_neighbourhoods
             .get(self.0.node.as_ref())
-            .map(|group| group[self.0.side].as_slice())
+            .map(|group| group[self.0.direction].as_slice())
             .unwrap_or_default()
     }
 
@@ -256,7 +259,7 @@ where
     fn to_iter(self) -> Self::ToIter {
         self.items()
             .iter()
-            .map_with(self.to(self.to_owner().side), Self::to_item)
+            .map_with(self.to(self.to_owner().direction), Self::to_item)
     }
 }
 
@@ -288,7 +291,7 @@ impl<'a> LinksQuery for Qry<'a, Neighbours<Node>> {
     }
 
     fn to_iter(self) -> Self::ToIter {
-        let context = self.to(self.to_owner().side);
+        let context = self.to(self.to_owner().direction);
         match self.variants() {
             Node::Tile(neighbours) => neighbours.items().iter().map_with(context, |ctx, id| {
                 Qry::<'a, Neighbours<Tile>>::to_item(ctx, id).wrap()
@@ -324,7 +327,7 @@ impl<'a> LinksQuery for Qry<'a, SentinelLinks> {
     fn to_iter(self) -> Self::ToIter {
         self.items()
             .iter()
-            .map_with(self.to(self.to_owner().side), Self::to_item)
+            .map_with(self.to(self.to_owner().direction), Self::to_item)
     }
 }
 
@@ -364,7 +367,7 @@ impl<'a> LinksQuery for Qry<'a, Links> {
             Links::Sentinel(sentinel) => sentinel
                 .items()
                 .iter()
-                .map_with(self.to(self.to_owner().side), |ctx, id| {
+                .map_with(self.to(self.to_owner().direction), |ctx, id| {
                     Qry::<'a, SentinelLinks>::to_item(ctx, id).wrap()
                 }),
         }

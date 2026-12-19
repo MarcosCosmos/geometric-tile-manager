@@ -1,14 +1,14 @@
+use crate::ToVariantsQuery;
 use crate::caret::Caret;
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::AreaBounds;
 use crate::geometry::Cardinal;
 use crate::graph::Graph;
-use crate::query::{BoundedInformation, Qry, Qryz, Query, QueryKinds, SidedQuery};
 use crate::query::KeyResolver;
+use crate::query::{BoundedInformation, Qry, Qryz, Query, QueryKinds, SidedQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
 use crate::wrap::ToEnumQuery;
-use crate::ToVariantsQuery;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
@@ -139,7 +139,7 @@ where
 
 impl<'a, K> From<Qry<'a, K>> for Qry<'a, Node>
 where
-    Qry<'a, K>: ToEnumQuery<Enum = Node, Kinds=Qryz<'a>>,
+    Qry<'a, K>: ToEnumQuery<Enum = Node, Kinds = Qryz<'a>>,
 {
     fn from(value: Qry<'a, K>) -> Qry<'a, Node> {
         value.wrap()
@@ -154,16 +154,16 @@ impl ToVariantsQuery for Qry<'_, Caret<Node>> {
 
     fn variants(self) -> Self::Variants {
         match self.node {
-            Node::Tile(tile) => Node::Tile(self.to(Caret::new(tile, self.side))),
+            Node::Tile(tile) => Node::Tile(self.to(Caret::new(tile, self.direction))),
 
-            Node::Surface(surface) => Node::Surface(self.to(Caret::new(surface, self.side))),
+            Node::Surface(surface) => Node::Surface(self.to(Caret::new(surface, self.direction))),
         }
     }
 }
 
 impl<'a, K> From<Qry<'a, K>> for Qry<'a, Caret<Node>>
 where
-    Qry<'a, K>: ToEnumQuery<Enum = Caret<Node>, Kinds=Qryz<'a>>,
+    Qry<'a, K>: ToEnumQuery<Enum = Caret<Node>, Kinds = Qryz<'a>>,
 {
     fn from(value: Qry<'a, K>) -> Qry<'a, Caret<Node>> {
         value.wrap()
@@ -175,8 +175,7 @@ where
 #[snafu(display("No matching node could be found"))]
 pub struct NodeNotFound;
 
-impl KeyResolver<Uuid> for Graph
-{
+impl KeyResolver<Uuid> for Graph {
     type Resolved = Node;
     type Error = KeyedError<Uuid, NodeNotFound>;
 

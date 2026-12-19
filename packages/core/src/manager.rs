@@ -2,17 +2,17 @@ use crate::command::select::{Current, FocusNavigator, NoFocusError, NoFocusSnafu
 use crate::coord::ClosestSideExt;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::prelude::*;
+use crate::query::QueryFactory;
 use crate::{
     AddSurface, AddTile, Area, Auto, AxisBounds, AxisShape, Cardinal, Caret, DeleteSurface,
-    DeleteTile, Diagonal, EAST, Graph, HistoryCursor, Line, Node, Selection,
-    Surface, SurfaceShape, Tile, Transform, UncheckedCommandExecutor, WEST,
+    DeleteTile, Diagonal, EAST, Graph, HistoryCursor, Line, Node, Selection, Surface, SurfaceShape,
+    Tile, Transform, UncheckedCommandExecutor, WEST,
 };
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
 use std::collections::HashMap;
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
-use crate::query::QueryFactory;
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct TileManager {
@@ -109,19 +109,6 @@ impl KeyResolver<Uuid> for TileManager {
     }
 }
 
-impl<K> ShapeResolver<K> for TileManager
-where
-    K: Display + Debug,
-    Graph: ShapeResolver<K>,
-{
-    type Resolved = <Graph as ShapeResolver<K>>::Resolved;
-    type Error = <Graph as ShapeResolver<K>>::Error;
-
-    fn resolve_shape(&self, key: K) -> Result<Self::Resolved, Self::Error> {
-        self.graph.resolve_shape(key)
-    }
-}
-
 // todo: current will be generic with 4 types: node, caret, area, line.
 impl KeyResolver<Current> for TileManager {
     type Resolved = Caret<Node>;
@@ -145,8 +132,25 @@ impl KeyResolver<Caret<Current>> for TileManager {
             self.resolve(Current)
                 .with_context(|_| KeyedSnafu { key })?
                 .node,
-            key.side,
+            key.direction,
         ))
+    }
+}
+
+impl ShapeResolver<AddTile<Caret<Surface>, Auto>> for TileManager {
+    type Resolved = AddTile<Caret<Surface>, Auto>;
+
+    type Error = <Graph as ShapeResolver<AddTile<Surface, Auto>>>::Error;
+
+    fn resolve_shape(
+        &self,
+        mut key: AddTile<Caret<Surface>, Auto>,
+    ) -> Result<Self::Resolved, Self::Error> {
+        key.target.node = self
+            .graph
+            .resolve_shape(AddTile::new(key.target, key.shape))?
+            .target;
+        Ok(key)
     }
 }
 
@@ -159,23 +163,13 @@ impl UncheckedCommandExecutor<AddSurface> for TileManager {
     }
 }
 
-impl UncheckedCommandExecutor<AddTile<Surface, Auto>> for TileManager {
-    type Outcome = <Graph as UncheckedCommandExecutor<AddTile<Surface, Auto>>>::Outcome;
-    fn execute(&mut self, command: AddTile<Surface, Auto>) -> Self::Outcome {
-        let outcome = self.graph.execute(command);
-        let destination = *self.graph.to(Caret::new(outcome, EAST)).wrap();
-        self.navigate_or_set(destination).set_target(destination);
-        outcome
-    }
-}
-
 impl UncheckedCommandExecutor<AddTile<Caret<Surface>, Auto>> for TileManager {
     type Outcome = <Graph as UncheckedCommandExecutor<AddTile<Surface, Auto>>>::Outcome;
     fn execute(&mut self, command: AddTile<Caret<Surface>, Auto>) -> Self::Outcome {
         let outcome = self.graph.execute(AddTile::new(command.target.node, Auto));
         let destination = *self
             .graph
-            .to(Caret::new(outcome, command.target.side))
+            .to(Caret::new(outcome, command.target.direction))
             .wrap();
         self.navigate_or_set(destination).set_target(destination);
         outcome
@@ -188,7 +182,7 @@ impl UncheckedCommandExecutor<AddTile<Line, AxisBounds>> for TileManager {
         let outcome = self.graph.execute(command);
         let destination = *self
             .graph
-            .to(Caret::new(outcome, command.target.side))
+            .to(Caret::new(outcome, command.target.direction))
             .wrap();
         self.navigate_or_set(destination).set_target(destination);
         outcome

@@ -13,6 +13,7 @@ use crate::query::{BoundedInformation, GroupInformation, GroupQuery, KeyResolver
 use crate::query::{Query, QueryKinds, SidedQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
+use crate::{QueryFactory, line};
 use geotm_macros::Shorthand;
 use itertools::{Itertools, Tuples};
 use serde::de::DeserializeOwned;
@@ -22,7 +23,6 @@ use std::fmt::{Debug, Display};
 use std::iter::Map;
 use std::ops::{Index, IndexMut};
 use uuid::Uuid;
-use crate::{line, QueryFactory};
 
 /// Generally dividers will be clean lines that don't intersect any tiles,
 /// but the start or end may or may not result in cutting through some tiles
@@ -76,7 +76,10 @@ impl<K> Area<K> {
         }
     }
 
-    pub fn side(&self, direction: Cardinal) -> Line<K> where K: Copy {
+    pub fn side(&self, direction: Cardinal) -> Line<K>
+    where
+        K: Copy,
+    {
         let [neg, pos] = direction.to_diagonals();
         Line::new(self[neg], self[pos], direction)
     }
@@ -176,6 +179,18 @@ impl GroupInformation for Qry<'_, Area> {
             .iter()
             .all(|&dir| self.to_side(dir).is_connected())
     }
+
+    fn is_straight(&self) -> bool {
+        Cardinal::ALL
+            .iter()
+            .all(|&dir| self.to_side(dir).is_straight())
+    }
+
+    fn has_valid_bounds(&self) -> bool {
+        Cardinal::ALL
+            .iter()
+            .all(|&dir| self.to_side(dir).has_valid_bounds())
+    }
 }
 
 impl GroupQuery for Qry<'_, Area> {
@@ -227,7 +242,7 @@ impl AreaQuery for Qry<'_, Area> {
     }
 
     fn to_segments(self, axis: Axis) -> Self::SegmentIter {
-        debug_assert!(self.is_connected());
+        debug_assert!(self.is_connected()); // is connected should hold even though we do allow non-straight lines.
         self.to_lines(axis)
             .tuples()
             .map(|(start, end)| start.to(Area::default()).with_side(*start).with_side(*end))
@@ -237,7 +252,7 @@ impl AreaQuery for Qry<'_, Area> {
     /// Useful for constraining selection areas e.g. delete selections cannot include the deleted tile, and generally need to start from a given line.
     /// Note: the resulting area may become invalid. If not pre-asserted, check with into_validated!
     fn with_side(mut self, side: Line) -> Self {
-        for (dir, sign) in side.side.to_diagonals().into_iter().zip(Sign::ALL) {
+        for (dir, sign) in side.direction.to_diagonals().into_iter().zip(Sign::ALL) {
             self[dir] = side[sign]
         }
         self
@@ -255,13 +270,21 @@ impl InteriorQuery for Qry<'_, Area> {
     }
 }
 
+impl<'a, K> TryInto<Qry<'a, Tile>> for Qry<'a, Area<Area<K>>> {
+    type Error = !;
+
+    fn try_into(self) -> Result<Qry<'a, Tile>, !> {
+        panic!()
+    }
+}
+
 impl<C, K, Q, E, F> KeyResolver<Area<K>> for C
 where
     K: Copy + Display + Debug + 'static,
     E: Error + 'static,
     F: Error + 'static,
-    Self: QueryFactory + KeyResolver<K, Resolved=Q, Error = E>,
-    for<'a> Qry<'a, Q>: TryInto<Qry<'a, Tile>, Error = F>
+    Self: QueryFactory + KeyResolver<K, Resolved = Q, Error = E>,
+    for<'a> Qry<'a, Q>: TryInto<Qry<'a, Tile>, Error = F>,
 {
     type Resolved = Area;
 

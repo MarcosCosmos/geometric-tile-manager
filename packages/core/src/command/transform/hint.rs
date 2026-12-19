@@ -1,4 +1,4 @@
-use crate::{Auto, };
+use crate::Auto;
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

@@ -1,8 +1,7 @@
 use crate::Sign::{Negative, Positive};
 use crate::command::transform::hint::Hint;
 use crate::command::transform::{
-    IncompatibleSurroundingsSnafu, ShapeResolver, TransformError,
-    TransformSurroundings,
+    IncompatibleSurroundingsSnafu, ShapeResolver, TransformError, TransformSurroundings,
 };
 use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
@@ -10,9 +9,8 @@ use crate::query::KeyResolver;
 use crate::query::{Qry, Query};
 use crate::{
     AreaBounds, AreaQuery, Auto, Axis, BoundedInformation, Cardinal, Caret, CaretQuery,
-    DirectedInteriorQuery, Graph, GroupableQuery, Line, LineQuery, LinksQuery,
-    QueryFactory, SentinelQuery, SidedQuery, Sign, Tile, TransformQuery,
-    transform_key_resolver,
+    DirectedInteriorQuery, Graph, GroupableQuery, Line, LineQuery, LinksQuery, QueryFactory,
+    SentinelQuery, SidedQuery, Sign, Tile, TransformQuery, transform_key_resolver,
 };
 use geotm_macros::Shorthand;
 use itertools::Itertools;
@@ -93,7 +91,10 @@ impl TransformQuery for Qry<'_, DeleteTile<Tile, Cardinal>> {
 
 transform_key_resolver!(DeleteTile);
 
-impl ShapeResolver<DeleteTile<Tile, Cardinal>> for Graph {
+impl<C> ShapeResolver<DeleteTile<Tile, Cardinal>> for C
+where
+    Self: QueryFactory,
+{
     type Resolved = DeleteTile<Tile, Cardinal>;
     type Error = KeyedError<DeleteTile<Tile, Cardinal>, TransformError>;
 
@@ -122,9 +123,14 @@ impl ShapeResolver<DeleteTile<Tile, Cardinal>> for Graph {
     }
 }
 
-impl ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>> for Graph {
-    type Resolved = DeleteTile<Tile, Cardinal>;
-    type Error = <Self as ShapeResolver<Self::Resolved>>::Error;
+impl<C, R, E> ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>> for C
+where
+    R: Copy,
+    E: Error + 'static,
+    C: QueryFactory + ShapeResolver<DeleteTile<Tile, Cardinal>, Resolved = R, Error = E>,
+{
+    type Resolved = R;
+    type Error = E;
 
     fn resolve_shape(
         &self,
@@ -147,21 +153,16 @@ impl ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>> for Graph {
             if reverse.to_group().to_parallel_opposing().is_some() {
                 Some(!initial_direction)
             } else {
-                println!(
-                    "{:?}",
-                    (!caret.side.axis).to_cardinals().into_iter().map(|dir| (
-                        target,
-                        dir,
-                        target.to_side(dir).to_group().to_parallel_opposing()
-                    ))
-                );
-                (!caret.side.axis).to_cardinals().into_iter().find(|&dir| {
-                    target
-                        .to_side(dir)
-                        .to_group()
-                        .to_parallel_opposing()
-                        .is_some()
-                })
+                (!caret.direction.axis)
+                    .to_cardinals()
+                    .into_iter()
+                    .find(|&dir| {
+                        target
+                            .to_side(dir)
+                            .to_group()
+                            .to_parallel_opposing()
+                            .is_some()
+                    })
             }
         };
 
@@ -173,7 +174,7 @@ impl ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>> for Graph {
                 if reverse.to_group().to_parallel_opposable().is_some() {
                     !initial_direction
                 } else {
-                    (!caret.side.axis)
+                    (!caret.direction.axis)
                         .to_cardinals()
                         .into_iter()
                         .find(|&dir| {
@@ -192,26 +193,31 @@ impl ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>> for Graph {
     }
 }
 
-impl ShapeResolver<DeleteTile<Tile, Auto>> for Graph {
-    type Resolved = <Self as ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>>>::Resolved;
-    type Error = <Self as ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>>>::Error;
+impl<C, R, E> ShapeResolver<DeleteTile<Tile, Auto>> for C
+where
+    R: Copy,
+    E: Error + 'static,
+    Self: ShapeResolver<DeleteTile<Tile, Hint<Auto>>, Resolved = R, Error = E>,
+{
+    type Resolved = R;
+    type Error = E;
 
     fn resolve_shape(&self, key: DeleteTile<Tile, Auto>) -> Result<Self::Resolved, Self::Error> {
         self.resolve_shape(DeleteTile::new(key.target, Hint::Auto))
     }
 }
 
-impl<K, E> ShapeResolver<DeleteTile<Caret<K>, Auto>> for Graph
+impl<C, K, R, E, F> ShapeResolver<DeleteTile<Caret<K>, Auto>> for C
 where
     K: Copy + Display + Debug + 'static,
+    R: Copy,
     E: Error + 'static,
+    F: Error + 'static,
     for<'a> Qry<'a, K>: TryInto<Qry<'a, Tile>, Error = E>,
+    Self: QueryFactory + ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>, Resolved = R, Error = F>,
 {
-    type Resolved = DeleteTile<Tile, Cardinal>;
-    type Error = KeyedError<
-        DeleteTile<Caret<K>, Auto>,
-        EithErr<E, <Self as ShapeResolver<DeleteTile<Tile, Hint<Cardinal>>>>::Error>,
-    >;
+    type Resolved = R;
+    type Error = KeyedError<DeleteTile<Caret<K>, Auto>, EithErr<E, F>>;
 
     fn resolve_shape(
         &self,
@@ -220,7 +226,7 @@ where
         let result = (|| {
             self.resolve_shape(DeleteTile::new(
                 *TryInto::<Qry<Tile>>::try_into(self.to(key.target.node)).context(LeftSnafu)?,
-                Hint::Maybe(key.target.side),
+                Hint::Maybe(key.target.direction),
             ))
             .context(RightSnafu)
         })()
@@ -373,20 +379,14 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
         self.tile_neighbourhoods.remove(command.target.as_ref());
         self.bounds.remove(command.target.as_ref());
 
-        println!("intermediiate: {:#?}", self);
         if let Some((opposing_lines, bounds, segmented)) = surrounding_data {
-            self.transform_area(
-                &segmented,
-                bounds[command.shape.axis],
-                None,
-                command.shape.sign,
-            );
+            self.transform_area(&segmented, bounds[command.shape.axis], None, Positive);
 
             let area = segmented.area();
 
             for opposing_line in opposing_lines.into_iter().flatten() {
                 self.refresh_tile_connections(
-                    *self.to(area).to_side(!opposing_line.side),
+                    *self.to(area).to_side(!opposing_line.direction),
                     opposing_line,
                 )
             }

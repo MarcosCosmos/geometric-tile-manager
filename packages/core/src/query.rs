@@ -27,7 +27,7 @@ pub trait Query: Sized + Copy {
 /// Interestingly this small amount of indirection helps the compiler to resolve the return type of trait methods (e.g. [`SidedQuery::to_side`]),
 /// I.e. such that it recognises e.g. `Qry<'a, Tile>::to_side(&self) -> Qry<'a, Caret<Tile>>`, without embedding the lifetime into the trait.
 pub trait QueryKinds {
-    type Query<K>: Query<Kinds=Self> + Deref<Target = K>
+    type Query<K>: Query<Kinds = Self> + Deref<Target = K>
     where
         K: Copy;
 }
@@ -35,14 +35,14 @@ pub trait QueryKinds {
 pub trait QueryFactory {
     fn graph(&self) -> &Graph;
 
-    fn to<K>(&self, key: K) -> Qry<'_, K> where K: Copy {
+    fn to<K>(&self, key: K) -> Qry<'_, K>
+    where
+        K: Copy,
+    {
         self.graph().to(key)
     }
 
-    fn try_to<K>(
-        &self,
-        key: K,
-    ) -> Result<Qry<'_, Self::Resolved>, Self::Error>
+    fn try_to<K>(&self, key: K) -> Result<Qry<'_, Self::Resolved>, Self::Error>
     where
         K: Copy + Display + Debug,
         Self: KeyResolver<K>,
@@ -62,7 +62,10 @@ pub trait BoundedInformation<B> {
 }
 
 pub trait GroupInformation {
+    /// is_connected is usually implied by is_straight and has_valid_bounds, but it's tested via actual iteration for soundness reasons. 
     fn is_connected(&self) -> bool;
+    fn is_straight(&self) -> bool;
+    fn has_valid_bounds(&self) -> bool;
 }
 
 pub trait GroupQuery: Query {
@@ -133,11 +136,10 @@ impl<K> DerefMut for Qry<'_, K> {
     }
 }
 
-
-pub struct Qryz<'a>(PhantomData<&'a()>);
-impl <'a> QueryKinds for Qryz<'a> {
+pub struct Qryz<'a>(PhantomData<&'a ()>);
+impl<'a> QueryKinds for Qryz<'a> {
     type Query<K>
-    = Qry<'a, K>
+        = Qry<'a, K>
     where
         K: Copy;
 }
@@ -154,7 +156,7 @@ where
 
     fn to<Q>(self, key: Q) -> Qry<'a, Q>
     where
-        Q: Copy
+        Q: Copy,
     {
         self.graph.to(key)
     }

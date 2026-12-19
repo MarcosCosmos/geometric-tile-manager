@@ -117,7 +117,7 @@ impl AxisBounds {
             }
         }
     }
-    
+
     /// splits the target bounds into two portions:
     /// - the first is the portion of the bounds that lie inside these bounds, and the second is a delta that when added first results in the original.
     pub fn clamp(self, other: &AxisBounds) -> AxisBounds {

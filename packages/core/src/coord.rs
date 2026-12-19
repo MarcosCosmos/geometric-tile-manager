@@ -55,13 +55,15 @@ pub trait CoordQuery: Query {
 }
 
 pub trait ClosestSideExt: SidedQuery {
-    fn to_closest_side(
-        self,
-        target: Coord,
-    ) -> <Self::Kinds as QueryKinds>::Query<Self::Side>;
+    fn to_closest_side(self, target: Coord) -> <Self::Kinds as QueryKinds>::Query<Self::Side>;
 }
 
-impl <C> KeyResolver<Coord> for C where Self: QueryFactory {
+// todo: the existence of visible vs non-visible surfaces (for workspaces) will mean this probably shouldn't be a raw coord key; it makes the most sense as a pure iterable filter, and the default key should probably consider visibility.
+// also it turns out selecting outside of a surface might be a moot case, but the playground behaviour is not
+impl<C> KeyResolver<Coord> for C
+where
+    Self: QueryFactory,
+{
     type Resolved = Node;
     type Error = KeyedError<Coord, NodeNotFound>;
 
@@ -98,10 +100,7 @@ where
     Self: SidedQuery + Copy,
     <Self::Kinds as QueryKinds>::Query<Self::Side>: BoundedInformation<LineBounds>,
 {
-    fn to_closest_side(
-        self,
-        target: Coord,
-    ) -> <Self::Kinds as QueryKinds>::Query<Self::Side> {
+    fn to_closest_side(self, target: Coord) -> <Self::Kinds as QueryKinds>::Query<Self::Side> {
         let (caret, _) = Cardinal::ALL
             .iter()
             .map(|&dir| {

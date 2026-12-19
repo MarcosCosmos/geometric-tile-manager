@@ -1,9 +1,7 @@
 use crate::area::Area;
 use crate::caret::Caret;
 use crate::error::{
-    EithErr,
-    KeyedError, KeyedSnafu, LeftSnafu, RightSnafu, WrongKindError,
-    WrongKindSnafu,
+    EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu, WrongKindError, WrongKindSnafu,
 };
 use crate::line::Line;
 use crate::node::{Node, NodeKey};
@@ -28,7 +26,10 @@ use uuid::Uuid;
 pub struct Tile<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K);
 
 impl<K> Tile<K> {
-    pub fn side(&self, direction: Cardinal) -> Caret<Self> where K: Copy {
+    pub fn side(&self, direction: Cardinal) -> Caret<Self>
+    where
+        K: Copy,
+    {
         Caret::new(*self, direction)
     }
 }
@@ -55,7 +56,7 @@ impl From<Tile> for Node {
 
 impl From<Caret<Tile>> for Caret<Node> {
     fn from(value: Caret<Tile>) -> Self {
-        Self::new(Node::Tile(value.node), value.side)
+        Self::new(Node::Tile(value.node), value.direction)
     }
 }
 
@@ -71,7 +72,7 @@ impl ToEnumQuery for Qry<'_, Caret<Tile>> {
     type Enum = Caret<Node>;
 
     fn wrap(self) -> <Self::Kinds as QueryKinds>::Query<Caret<Node>> {
-        self.to(Caret::new(self.node.into(), self.side))
+        self.to(Caret::new(self.node.into(), self.direction))
     }
 }
 
@@ -91,7 +92,7 @@ impl GroupableQuery for Qry<'_, Tile> {
 impl GroupableQuery for Qry<'_, Caret<Tile>> {
     type Group = Line;
     fn to_group(self) -> <Self::Kinds as QueryKinds>::Query<Self::Group> {
-        self.to(Line::new(self.node, self.node, self.side))
+        self.to(Line::new(self.node, self.node, self.direction))
     }
 }
 
@@ -125,15 +126,15 @@ impl ToEnumQuery for Qry<'_, Tile> {
 fn _resolve(qry: Qry<Tile>) -> Result<Tile, KeyedError<Tile, WrongKindError<Surface>>> {
     (|| {
         ensure!(
-                qry.graph.containing_surfaces.contains_key(qry.as_ref()),
-                WrongKindSnafu {
-                    expected: TypeId::of::<Tile>(),
-                    found: Surface(qry.0),
-                }
-            );
+            qry.graph.containing_surfaces.contains_key(qry.as_ref()),
+            WrongKindSnafu {
+                expected: TypeId::of::<Tile>(),
+                found: Surface(qry.0),
+            }
+        );
         Ok(*qry)
     })()
-        .with_context(|_| KeyedSnafu { key: *qry })
+    .with_context(|_| KeyedSnafu { key: *qry })
 }
 
 impl<C, K, Q, E, F> KeyResolver<Tile<K>> for C
@@ -142,7 +143,7 @@ where
     Q: Copy,
     E: Error + 'static,
     F: Error + 'static,
-    Self: KeyResolver<K,Resolved=Q,Error=E> + QueryFactory,
+    Self: KeyResolver<K, Resolved = Q, Error = E> + QueryFactory,
     for<'a> Qry<'a, Q>: TryInto<Qry<'a, Tile>, Error = F>,
 {
     type Resolved = Tile;

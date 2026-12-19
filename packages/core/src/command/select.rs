@@ -1,7 +1,9 @@
 use crate::coord::Coord;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::manager::TileManager;
-use crate::{prelude::*, Area, Axis, Cardinal, Caret, Graph, Node, Qry, UncheckedCommandExecutor, Line};
+use crate::{
+    Area, Axis, Cardinal, Caret, Graph, Line, Node, Qry, UncheckedCommandExecutor, prelude::*,
+};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
@@ -18,9 +20,9 @@ pub struct Selection {
 }
 
 impl Selection {
-    /// The side of the selected area (if any) corresponding to the selected caret 
+    /// The side of the selected area (if any) corresponding to the selected caret
     pub fn line(&self) -> Option<Line> {
-        self.area.map(|area| area.side(self.caret.side))
+        self.area.map(|area| area.side(self.caret.direction))
     }
 }
 
@@ -68,19 +70,21 @@ impl UncheckedCommandExecutor<Focus<Cardinal>> for TileManager {
         Some(*nav)
     }
 }
-impl <C, K, Q> KeyResolver<Focus<K>> for C
-    where K: Copy + Display + Debug + 'static,
-        Q: Copy,
-        Self: KeyResolver<K, Resolved=Q> + QueryFactory,
-        for<'a> Qry<'a, Q> :Into<Qry<'a, Caret<Node>>>
-
+impl<C, K, Q> KeyResolver<Focus<K>> for C
+where
+    K: Copy + Display + Debug + 'static,
+    Q: Copy,
+    Self: KeyResolver<K, Resolved = Q> + QueryFactory,
+    for<'a> Qry<'a, Q>: Into<Qry<'a, Caret<Node>>>,
 {
     type Resolved = Focus<Caret<Node>>;
 
     type Error = KeyedError<Focus<K>, <Self as KeyResolver<K>>::Error>;
 
     fn resolve(&self, key: Focus<K>) -> Result<Self::Resolved, Self::Error> {
-        Ok(Focus(*Into::<Qry<Caret<Node>>>::into(self.try_to(key.0).with_context(|_| KeyedSnafu { key })?)))
+        Ok(Focus(*Into::<Qry<Caret<Node>>>::into(
+            self.try_to(key.0).with_context(|_| KeyedSnafu { key })?,
+        )))
     }
 }
 
@@ -109,7 +113,6 @@ impl KeyResolver<Focus<Cardinal>> for TileManager {
         Ok(key)
     }
 }
-
 
 /// The navigator does it's best to stick to facilitate navigating tiles in a stable and minimal fashion.
 /// When focusing directionally, it will stick to any gutter it is already in if possible for that direction.
@@ -152,18 +155,26 @@ impl Navigation for FocusNavigator<'_> {
     type Direction = Cardinal;
     fn peek(&self, direction: Cardinal) -> Option<Caret<Node>> {
         let current = self.graph.to(**self);
-        let old_side = current.side;
+        let old_side = current.direction;
         let cursor = self.active_cursor();
         let historical_location = cursor.coord[!direction.axis];
 
         match current.variants() {
-            Node::Tile(current) if direction.axis != old_side.axis
-                && let Some(result) = current.peek(direction.sign) => Some(result.into()),
-            Node::Surface(current) if direction.axis == old_side.axis && direction.sign == !old_side.sign && let Some(line) = current.to_interior() => {
+            Node::Tile(current)
+                if direction.axis != old_side.axis
+                    && let Some(result) = current.peek(direction.sign) =>
+            {
+                Some(result.into())
+            }
+            Node::Surface(current)
+                if direction.axis == old_side.axis
+                    && direction.sign == !old_side.sign
+                    && let Some(line) = current.to_interior() =>
+            {
                 line.into_iter()
                     .min_by_key(|caret| caret.bounds().axis_bounds.distance_to(historical_location))
                     .map(|qry| *qry.wrap())
-            },
+            }
             _ => {
                 let candidates = {
                     let prelims = match current.variants() {
@@ -174,7 +185,7 @@ impl Navigation for FocusNavigator<'_> {
                             } else {
                                 current
                                     .to_surface()
-                                    .to_side(current.side)
+                                    .to_side(current.direction)
                                     .to_neighbours()
                                     .wrap()
                             }
@@ -183,17 +194,18 @@ impl Navigation for FocusNavigator<'_> {
                     };
                     match prelims.variants() {
                         Node::Surface(surfaces)
-                        if let Some(next_surface) = surfaces.into_iter().min_by_key(|caret| {
-                            caret.bounds().axis_bounds.distance_to(historical_location)
-                        }) =>
-                            {
-                                let distant = next_surface.to_sentinel_links();
-                                if distant.is_empty() {
-                                    prelims.wrap()
-                                } else {
-                                    distant.wrap()
-                                }
+                            if let Some(next_surface) =
+                                surfaces.into_iter().min_by_key(|caret| {
+                                    caret.bounds().axis_bounds.distance_to(historical_location)
+                                }) =>
+                        {
+                            let distant = next_surface.to_sentinel_links();
+                            if distant.is_empty() {
+                                prelims.wrap()
+                            } else {
+                                distant.wrap()
                             }
+                        }
                         _ => prelims.wrap(),
                     }
                 };
@@ -201,7 +213,7 @@ impl Navigation for FocusNavigator<'_> {
                     .into_iter()
                     .min_by_key(|caret| caret.bounds().axis_bounds.distance_to(historical_location))
                     .map(|qry| *qry)
-                    .or_else(||Caret::new(current.node, direction).into())
+                // .or_else(||Caret::new(current.node, direction).into())
             }
         }
     }
@@ -209,7 +221,7 @@ impl Navigation for FocusNavigator<'_> {
 
 impl CaretNavigationMut<Node> for FocusNavigator<'_> {
     fn set_node(&mut self, node: Node) {
-        self.set_target(Caret::new(node, self.side))
+        self.set_target(Caret::new(node, self.direction))
     }
 
     fn set_side(&mut self, side: Cardinal) {
@@ -228,20 +240,20 @@ impl NavigationMut for FocusNavigator<'_> {
         let target = self.peek(direction)?;
         *self.selection = Some(Selection {
             caret: target,
-            area:self.selection.take().and_then(|selection| selection.area),
+            area: self.selection.take().and_then(|selection| selection.area),
         });
         // this is the history for the new target now!
         let target = self.graph.to(target);
         let target_surface_id = *target.to_surface();
         let bounds = target.bounds();
         if let Some(cursor) = self.cursors.get_mut(target_surface_id.as_ref()) {
-            if target.side.axis != direction.axis {
-                cursor.coord[!target.side.axis] = bounds.axis_bounds.center();
+            if target.direction.axis != direction.axis {
+                cursor.coord[!target.direction.axis] = bounds.axis_bounds.center();
             }
-            cursor.coord[target.side.axis] = bounds.side_location;
-            cursor.axis = target.side.axis;
+            cursor.coord[target.direction.axis] = bounds.side_location;
+            cursor.axis = target.direction.axis;
         } else {
-            let axis = target.side.axis;
+            let axis = target.direction.axis;
             let mut location = Coord::default();
             location[axis] = bounds.axis_bounds.center();
             location[!axis] = bounds.side_location;
@@ -268,7 +280,7 @@ impl NavigationMut for FocusNavigator<'_> {
             let target = self.graph.to(target);
             let bounds = target.bounds();
             let surface_id = *target.to_surface();
-            let axis = target.side.axis;
+            let axis = target.direction.axis;
             let mut location = Coord::default();
             location[!axis] = bounds.axis_bounds.center();
             location[axis] = bounds.side_location;

@@ -158,8 +158,8 @@ pub trait TransformQuery: Query {
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub(crate)))]
 pub enum TransformError {
-    /// The area to transform is not cleanly connected! To be transformable, all sides of the area must be a straight line of parallel tiles.
-    NotConnected,
+    /// The area to transform is not well-formed! To be transformable, both sides of the area along the axis that is not being transformed must be well-formed lines (straight and connected)
+    Malformed,
     /// The requested bounds is malformed (the negative end lies after the positive end).
     InvertedBounds,
     /// Selected a surface when it was non-empty.

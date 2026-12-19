@@ -1,12 +1,12 @@
-pub mod app;
+pub mod playground;
 
-use crate::app::Playground;
+use playground::Playground;
 fn main() {
     let native_options = eframe::NativeOptions::default();
     eframe::run_native(
         "My egui App",
         native_options,
-        Box::new(|cc| Ok(Box::new(Playground::new(cc)))),
+        Box::new(|cc| Ok(Box::new(Playground::new()))),
     )
     .unwrap();
 }

@@ -3,10 +3,8 @@ use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::error::{EithErr, KeyedError, KeyedSnafu};
 use crate::error::{LeftSnafu, RightSnafu};
 use crate::query::KeyResolver;
-use crate::query::{Qry};
-use crate::{
-    Axis, Cardinal, CaretQuery, Graph, QueryFactory, SidedQuery, Sign, Surface,
-};
+use crate::query::Qry;
+use crate::{Axis, Cardinal, CaretQuery, Graph, QueryFactory, SidedQuery, Sign, Surface};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
@@ -125,7 +123,7 @@ where
                     key.axis,
                 ))
             })()
-                .context(LeftSnafu)?;
+            .context(LeftSnafu)?;
             (if !self
                 .to(result[Negative])
                 .to_side(Cardinal::new(result.axis, Positive))
@@ -148,7 +146,7 @@ where
             .with_context(|_| KeyedSnafu { key: result })
             .context(RightSnafu)
         })()
-            .with_context(|_| KeyedSnafu { key })
+        .with_context(|_| KeyedSnafu { key })
     }
 }
 

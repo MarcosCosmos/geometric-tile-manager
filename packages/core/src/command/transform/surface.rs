@@ -5,7 +5,10 @@ use crate::geometry::Axis;
 use crate::geometry::Sign::{Negative, Positive};
 use crate::graph::Graph;
 use crate::surface::{Surface, SurfaceInformation};
-use crate::{AreaBounds, AreaQuery, BoundedInformation, Cardinal, QueryFactory, SidedQuery, SurfaceQuery};
+use crate::{
+    AddSurface, AreaBounds, AreaQuery, BoundedInformation, Cardinal, KeyResolver, QueryFactory,
+    ShapeResolver, SidedQuery, SurfaceQuery, transform_key_resolver,
+};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
@@ -23,7 +26,9 @@ impl SurfaceShape {
     }
 }
 
-pub fn validate(shape: SurfaceShape) -> Result<SurfaceShape, KeyedError<SurfaceShape, TransformError>> {
+pub fn validate(
+    shape: SurfaceShape,
+) -> Result<SurfaceShape, KeyedError<SurfaceShape, TransformError>> {
     for axis in Axis::ALL {
         if shape.bounds[axis][Negative] > shape.bounds[axis][Positive] {
             InvertedBoundsSnafu
@@ -32,6 +37,23 @@ pub fn validate(shape: SurfaceShape) -> Result<SurfaceShape, KeyedError<SurfaceS
         }
     }
     Ok(shape)
+}
+
+impl<C> ShapeResolver<Transform<Surface, SurfaceShape>> for C {
+    type Resolved = Transform<Surface, SurfaceShape>;
+
+    type Error =
+        KeyedError<Transform<Surface, SurfaceShape>, KeyedError<SurfaceShape, TransformError>>;
+
+    fn resolve_shape(
+        &self,
+        key: Transform<Surface, SurfaceShape>,
+    ) -> Result<Self::Resolved, Self::Error> {
+        Ok(Transform::new(
+            key.target,
+            validate(key.shape).with_context(|_| KeyedSnafu { key })?,
+        ))
+    }
 }
 
 // todo: transforming a surface should also cause a re-ordering of connections, but we only have code for tile connection refresh so far

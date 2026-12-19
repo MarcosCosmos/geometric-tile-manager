@@ -1,5 +1,6 @@
 use crate::command::UncheckedCommandExecutor;
-use crate::command::transform::surface::{validate, SurfaceShape};
+use crate::command::transform::TransformError;
+use crate::command::transform::surface::{SurfaceShape, validate};
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::graph::{Graph, NeighbourhoodGroup};
 use crate::query::KeyResolver;
@@ -7,7 +8,6 @@ use crate::surface::Surface;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
-use crate::command::transform::TransformError;
 
 // todo: expand the concept of the guide to include both a line and an axis bounds?
 /// A simple selection for injecting a new tile along a line.
@@ -18,15 +18,15 @@ use crate::command::transform::TransformError;
 #[fmt("AddSurface({:?})")]
 pub struct AddSurface(pub SurfaceShape);
 
-impl<C> KeyResolver<AddSurface> for C
-where
-{
+impl<C> KeyResolver<AddSurface> for C {
     type Resolved = AddSurface;
 
     type Error = KeyedError<AddSurface, KeyedError<SurfaceShape, TransformError>>;
 
     fn resolve(&self, key: AddSurface) -> Result<Self::Resolved, Self::Error> {
-        Ok(AddSurface(validate(key.0).with_context(|_| KeyedSnafu { key })?))
+        Ok(AddSurface(
+            validate(key.0).with_context(|_| KeyedSnafu { key })?,
+        ))
     }
 }
 

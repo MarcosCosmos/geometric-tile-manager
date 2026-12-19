@@ -2,7 +2,7 @@ use crate::area::AreaQuery;
 use crate::caret::Caret;
 use crate::command::UncheckedCommandExecutor;
 use crate::command::transform::{
-    IncompatibleSurroundingsSnafu, InsufficientSpaceSnafu, InvertedBoundsSnafu, NotConnectedSnafu,
+    IncompatibleSurroundingsSnafu, InsufficientSpaceSnafu, InvertedBoundsSnafu, MalformedSnafu,
     ShapeResolver, Transform, TransformQuery, TransformSurroundings,
 };
 use crate::command::transform::{TransformError, UnnecessarySentinelSnafu};
@@ -22,12 +22,15 @@ use crate::command::transform::hint::Hint;
 use crate::line::{Line, LineQuery};
 use crate::query::BoundedInformation;
 use crate::query::KeyResolver;
-use crate::query::{GroupInformation, Qry, };
-use crate::surface::{DirectedInteriorQuery, Surface, SurfaceQuery};
+use crate::query::{GroupInformation, Qry};
+use crate::surface::{DirectedInteriorQuery, Surface, SurfaceInformation, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{transform_key_resolver, Axis, GroupableQuery, InteriorQuery, Node, QueryFactory, SentinelQuery, SidedQuery, ToVariantsQuery};
+use crate::{
+    Axis, GroupableQuery, InteriorQuery, Node, QueryFactory, SentinelQuery, SidedQuery,
+    ToVariantsQuery, transform_key_resolver,
+};
 use geotm_macros::Shorthand;
-use snafu::{ensure, ResultExt};
+use snafu::{ResultExt, ensure};
 
 // todo: expand the concept of the guide to include both a line and an axis bounds?
 /// A simple selection for injecting a new tile along a line.
@@ -61,15 +64,15 @@ where
         let destination = self.to(self.target);
         let mut maybe_neg = destination
             .to_area(|iter| iter.last())
-            .map(|area| area.to_segmented(destination.side.axis));
+            .map(|area| area.to_segmented(destination.direction.axis));
 
         // we don't need to force the opposing line here
         let mut maybe_pos = destination
             .to_parallel_opposing()
             .and_then(|opposing_guide| opposing_guide.to_area(|iter| iter.last()))
-            .map(|area| area.to_segmented(destination.side.axis));
+            .map(|area| area.to_segmented(destination.direction.axis));
 
-        if self.target.side.sign == Negative {
+        if self.target.direction.sign == Negative {
             std::mem::swap(&mut maybe_neg, &mut maybe_pos);
         }
 
@@ -81,7 +84,7 @@ where
     }
 
     fn axis(&self) -> Axis {
-        self.target.side.axis
+        self.target.direction.axis
     }
 }
 
@@ -105,27 +108,30 @@ impl TransformQuery for Qry<'_, AddTile<Surface, Auto>> {
 
 transform_key_resolver!(AddTile);
 
-impl ShapeResolver<AddTile<Line, AxisBounds>> for Graph {
+impl<C> ShapeResolver<AddTile<Line, AxisBounds>> for C
+where
+    Self: QueryFactory,
+{
     type Resolved = AddTile<Line, AxisBounds>;
 
     type Error = KeyedError<AddTile<Line, AxisBounds>, TransformError>;
 
     fn resolve_shape(&self, key: AddTile<Line, AxisBounds>) -> Result<Self::Resolved, Self::Error> {
         (|| {
+            let target = self.to(key.target);
+            ensure!(target.has_valid_bounds() && target.is_connected(), MalformedSnafu);
             if key.shape[Negative] > key.shape[Positive] {
                 InvertedBoundsSnafu.fail()?
             }
-            
-            let target = self.to(key.target);
-            ensure!(target.is_connected(), NotConnectedSnafu);
+
 
             for sign in Sign::ALL {
                 if let Some(sentinel) = target.to_sentinel() {
-                    if key.shape[target.side.sign] != sentinel.bounds().side_location {
+                    if key.shape[target.direction.sign] != sentinel.bounds().side_location {
                         IncompatibleSurroundingsSnafu.fail()?
                     }
                 } else {
-                    let start = if sign != target.side.sign {
+                    let start = if sign != target.direction.sign {
                         Some(target)
                     } else {
                         target.to_parallel_opposing()
@@ -146,7 +152,7 @@ impl ShapeResolver<AddTile<Line, AxisBounds>> for Graph {
             }
             Ok(key)
         })()
-            .with_context(|_| KeyedSnafu { key })
+        .with_context(|_| KeyedSnafu { key })
     }
 }
 
@@ -166,10 +172,10 @@ impl ShapeResolver<AddTile<Surface, Auto>> for Graph {
     }
 }
 
-impl<S> ShapeResolver<AddTile<Caret<Tile>, S>> for Graph
+impl<C, S> ShapeResolver<AddTile<Caret<Tile>, S>> for C
 where
     S: Copy + Display + Debug + 'static,
-    Self: ShapeResolver<AddTile<Line, S>>,
+    Self: QueryFactory + ShapeResolver<AddTile<Line, S>>,
 {
     type Resolved = <Self as ShapeResolver<AddTile<Line, S>>>::Resolved;
 
@@ -180,35 +186,33 @@ where
     }
 }
 
-impl<S> ShapeResolver<AddTile<Caret<Surface>, S>> for Graph
-where
-    S: Copy + Display + Debug + 'static,
-    Self: ShapeResolver<AddTile<Surface, S>>,
-{
-    type Resolved = <Self as ShapeResolver<AddTile<Surface, S>>>::Resolved;
+impl ShapeResolver<AddTile<Caret<Surface>, Auto>> for Graph {
+    type Resolved = <Self as ShapeResolver<AddTile<Surface, Auto>>>::Resolved;
 
-    type Error = <Self as ShapeResolver<AddTile<Surface, S>>>::Error;
+    type Error = <Self as ShapeResolver<AddTile<Surface, Auto>>>::Error;
 
     fn resolve_shape(
         &self,
-        key: AddTile<Caret<Surface>, S>,
+        key: AddTile<Caret<Surface>, Auto>,
     ) -> Result<Self::Resolved, Self::Error> {
         self.resolve_shape(AddTile::new(key.target.node, key.shape))
     }
 }
 
-impl<S> ShapeResolver<AddTile<Caret<Node>, S>> for Graph
+impl<C, S> ShapeResolver<AddTile<Caret<Node>, S>> for C
 where
     S: Copy + Display + Debug + 'static,
-    Self: ShapeResolver<AddTile<Caret<Tile>, S>> + ShapeResolver<AddTile<Surface, Auto>>,
+    Self: QueryFactory
+        + ShapeResolver<AddTile<Caret<Tile>, S>>
+        + ShapeResolver<AddTile<Caret<Surface>, Auto>>,
 {
     type Resolved = Node<
         <Self as ShapeResolver<AddTile<Caret<Tile>, S>>>::Resolved,
-        <Self as ShapeResolver<AddTile<Surface, Auto>>>::Resolved,
+        <Self as ShapeResolver<AddTile<Caret<Surface>, Auto>>>::Resolved,
     >;
     type Error = EithErr<
         <Self as ShapeResolver<AddTile<Caret<Tile>, S>>>::Error,
-        <Self as ShapeResolver<AddTile<Surface, Auto>>>::Error,
+        <Self as ShapeResolver<AddTile<Caret<Surface>, Auto>>>::Error,
     >;
 
     fn resolve_shape(&self, key: AddTile<Caret<Node>, S>) -> Result<Self::Resolved, Self::Error> {
@@ -218,7 +222,7 @@ where
                 .map(Self::Resolved::Tile)
                 .context(LeftSnafu),
             Node::Surface(surface) => self
-                .resolve_shape(AddTile::<Surface, _>::new(surface.node, Auto))
+                .resolve_shape(AddTile::new(*surface, Auto))
                 .map(Self::Resolved::Surface)
                 .context(RightSnafu),
         };
@@ -226,10 +230,17 @@ where
     }
 }
 
-impl ShapeResolver<AddTile<Line, Hint<AxisBounds>>> for Graph {
-    type Resolved = <Self as ShapeResolver<AddTile<Line, AxisBounds>>>::Resolved;
+impl<C, R, E> ShapeResolver<AddTile<Line, Hint<AxisBounds>>> for C
+where
+    R: Copy,
+    E: Error + 'static,
+    Self: QueryFactory
+        + ShapeResolver<AddTile<Line, AxisBounds>, Resolved = R, Error = E>
+        + ShapeResolver<AddTile<Line, Auto>, Resolved = R, Error = E>,
+{
+    type Resolved = R;
 
-    type Error = <Self as ShapeResolver<Self::Resolved>>::Error;
+    type Error = E;
 
     fn resolve_shape(
         &self,
@@ -242,14 +253,17 @@ impl ShapeResolver<AddTile<Line, Hint<AxisBounds>>> for Graph {
     }
 }
 
-impl ShapeResolver<AddTile<Line, Auto>> for Graph {
+impl<C> ShapeResolver<AddTile<Line, Auto>> for C
+where
+    Self: QueryFactory + ShapeResolver<AddTile<Line, AxisBounds>>,
+{
     type Resolved = <Self as ShapeResolver<AddTile<Line, AxisBounds>>>::Resolved;
     type Error = <Self as ShapeResolver<AddTile<Line, AxisBounds>>>::Error;
 
     fn resolve_shape(&self, key: AddTile<Line, Auto>) -> Result<Self::Resolved, Self::Error> {
         let line = self.to(key.target);
         let surroundings = self.to(key).surroundings().unwrap();
-        let (size, count): (i32, i32) = Sign::ALL
+        let (mut size, count): (i32, i32) = Sign::ALL
             .into_iter()
             .filter_map(|sign| surroundings.part(sign))
             .map(|segmented| {
@@ -257,21 +271,23 @@ impl ShapeResolver<AddTile<Line, Auto>> for Graph {
                     segmented
                         .segments
                         .iter()
-                        .map(|area| self.to(*area).bounds()[key.target.side.axis].extent())
+                        .map(|area| self.to(*area).bounds()[key.target.direction.axis].extent())
                         .sum(),
                     segmented.segments.len() as i32,
                 )
             })
             .reduce(|(size_acc, count_acc), (size, count)| (size_acc + size, count_acc + count))
             .unwrap();
+        let gap = line.to_surface().gap();
+        size = i32::max(0, size - gap);
         let extent = size / (count + 1);
         let small_half = extent / 2;
         let large_half = extent - small_half;
         let location = line.bounds().side_location;
         let mut shape = AxisBounds::new(location, location);
-        let total_bounds = self.to(key).total_bounds()[line.side.axis];
-        shape[line.side.sign] += line.side.sign * large_half;
-        shape[!line.side.sign] += !line.side.sign * small_half;
+        let total_bounds = self.to(key).total_bounds()[line.direction.axis];
+        shape[line.direction.sign] += line.direction.sign * large_half;
+        shape[!line.direction.sign] += !line.direction.sign * small_half;
         if shape[Negative] < total_bounds[Negative] {
             let diff = total_bounds[Negative] - shape[Negative];
             shape[Negative] += diff;
@@ -303,7 +319,7 @@ impl UncheckedCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
             self.change_sentinel_links(
                 *sentinel.to_sentinel_links(),
                 Some(command.target),
-                Some(Line::new(Tile(id), Tile(id), command.target.side)),
+                Some(Line::new(Tile(id), Tile(id), command.target.direction)),
             );
             None
         } else {
@@ -311,36 +327,34 @@ impl UncheckedCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
             self.change_neighbours(
                 all_opposing,
                 Some(command.target),
-                Some(Line::new(Tile(id), Tile(id), command.target.side)),
+                Some(Line::new(Tile(id), Tile(id), command.target.direction)),
             );
             Some(all_opposing)
         };
         self.change_neighbours(
             command.target,
             neighbouring_line,
-            Some(Line::new(Tile(id), Tile(id), !command.target.side)),
+            Some(Line::new(Tile(id), Tile(id), !command.target.direction)),
         );
 
         for sign in Sign::ALL {
-            let cross_dir = Cardinal::new(!command.target.side.axis, sign);
+            let cross_dir = Cardinal::new(!command.target.direction.axis, sign);
             let cross_end = self.to(Caret::new(command.target[sign], cross_dir));
             let mut cross_side = cross_end.to_group();
             if let Some(cross_opposing) = cross_side.to_all_opposing() {
-                cross_side[command.target.side.sign] = Tile(id);
+                cross_side[command.target.direction.sign] = Tile(id);
                 self.refresh_tile_connections(*cross_side, *cross_opposing);
             } else {
                 self.add_connection(
                     *cross_end.to_sentinel().unwrap().to_sentinel_links(),
-                    Caret::new(Tile(id), cross_dir)
+                    Caret::new(Tile(id), cross_dir),
                 )
             }
         }
 
-        println!("intermediate: {:#?}", self);
-
         self.execute(Transform::new(
             *self.to(Tile(id)).to_group(),
-            AxisShape::new(command.target.side.axis, command.shape),
+            AxisShape::new(command.target.direction.axis, command.shape),
         ));
 
         Tile(id)

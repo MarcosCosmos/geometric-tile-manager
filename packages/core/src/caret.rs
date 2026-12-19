@@ -19,16 +19,16 @@ use std::fmt::{Debug, Display};
 /// A caret is a position on the side of a node.
 /// they provide the step function for navigating along the gutter of carets parallel to them.
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("{node:?}.{side}")]
+#[fmt("{node:?}.{direction}")]
 pub struct Caret<K> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
     pub node: K,
-    pub side: Cardinal,
+    pub direction: Cardinal,
 }
 
 impl<K> Caret<K> {
-    pub fn new(node: K, side: Cardinal) -> Self {
-        Self { node, side }
+    pub fn new(node: K, direction: Cardinal) -> Self {
+        Self { node, direction }
     }
 }
 
@@ -52,15 +52,16 @@ where
     fn bounds(&self) -> LineBounds {
         let bounds = self.to(self.node).bounds();
         LineBounds {
-            side: self.side,
-            side_location: bounds[self.side.axis][self.side.sign],
-            axis_bounds: bounds[!self.side.axis],
+            side: self.direction,
+            side_location: bounds[self.direction.axis][self.direction.sign],
+            axis_bounds: bounds[!self.direction.axis],
         }
     }
 }
 
 impl<N> CaretQuery for Qry<'_, Caret<N>>
-where N: NodeKey
+where
+    N: NodeKey,
 {
     type Node = N;
 
@@ -76,7 +77,7 @@ where N: NodeKey
 impl<'a, N> InteriorQuery for Qry<'a, Caret<N>>
 where
     N: NodeKey,
-    Qry<'a, N>: InteriorQuery<Kinds=Qryz<'a>>
+    Qry<'a, N>: InteriorQuery<Kinds = Qryz<'a>>,
 {
     fn to_surface(self) -> <<Self as Query>::Kinds as QueryKinds>::Query<Surface> {
         self.to_node().to_surface()
@@ -86,19 +87,22 @@ where
 impl<'a, N> DirectedInteriorQuery for Qry<'a, Caret<N>>
 where
     N: NodeKey,
-    Self: InteriorQuery<Kinds=Qryz<'a>>,
-    Qry<'a, Neighbours<N>>: LinksQuery
+    Self: InteriorQuery<Kinds = Qryz<'a>>,
+    Qry<'a, Neighbours<N>>: LinksQuery,
 {
     fn to_sentinel(self) -> Option<<Self::Kinds as QueryKinds>::Query<Caret<Surface>>> {
         if self.to_neighbours().is_empty() {
-            Some(self.to_surface().to_side(self.side))
+            Some(self.to_surface().to_side(self.direction))
         } else {
             None
         }
     }
 }
 
-impl <N> Ord for Qry<'_, Caret<N>> where Self: Eq + BoundedInformation<LineBounds> {
+impl<N> Ord for Qry<'_, Caret<N>>
+where
+    Self: Eq + BoundedInformation<LineBounds>,
+{
     fn cmp(&self, other: &Self) -> Ordering {
         self.bounds().axis_bounds.cmp(&other.bounds().axis_bounds)
     }
@@ -120,12 +124,12 @@ impl Navigation for Qry<'_, Caret<Tile>> {
     fn peek(&self, direction: Sign) -> Option<Caret<Tile>> {
         let location = self.bounds().side_location;
         let search_direction = Cardinal {
-            axis: !self.side.axis,
+            axis: !self.direction.axis,
             sign: direction,
         };
         self.to(Neighbours::new(self.node, search_direction))
             .into_iter()
-            .map(|node| node.to_node().to_side(self.side))
+            .map(|node| node.to_node().to_side(self.direction))
             .find(|c| c.bounds().side_location == location)
             .map(|c| *c)
     }
@@ -145,7 +149,7 @@ where
         Ok(Caret::new(
             self.resolve(key.node)
                 .with_context(|_| KeyedSnafu { key })?,
-            key.side,
+            key.direction,
         ))
     }
 }

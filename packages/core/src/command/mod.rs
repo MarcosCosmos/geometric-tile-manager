@@ -61,7 +61,7 @@ where
     K: Copy + Display + Debug,
     R: Copy + Serialize,
     O: Serialize,
-    Self: KeyResolver<K, Resolved = R> + UncheckedCommandExecutor<R, Outcome = O>
+    Self: KeyResolver<K, Resolved = R> + UncheckedCommandExecutor<R, Outcome = O>,
 {
     type Response = Response<R, O>;
     type Error = <Self as KeyResolver<K>>::Error;
