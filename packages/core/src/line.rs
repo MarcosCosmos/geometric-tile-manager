@@ -4,9 +4,9 @@ use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
 use crate::iter::{IterableQuery, NavIter, Navigation, RangeIter};
 use crate::query::KeyResolver;
-use crate::query::{BoundedInformation, GroupInformation, GroupQuery, Qry, Query, QueryKinds};
-
-use crate::QueryFactory;
+use crate::query::{
+    BoundedInformation, GroupInformation, GroupQuery, Qry, Query, QueryFactory, QueryKinds,
+};
 use crate::surface::{DirectedInteriorQuery, InteriorQuery, Surface};
 use crate::tile::Tile;
 use geotm_macros::Shorthand;
@@ -104,8 +104,9 @@ pub trait LineNavigationMut {
     fn set_nodes(&mut self, negative: Uuid, positive: Uuid);
 }
 
-impl BoundedInformation<LineBounds> for Qry<'_, Line> {
-    fn bounds(&self) -> LineBounds {
+impl BoundedInformation for Qry<'_, Line> {
+    type Bounds = LineBounds;
+    fn bounds(&self) -> Self::Bounds {
         let neg_bounds = self.to_end(Negative).bounds();
         let pos_bounds = self.to_end(Positive).bounds();
         LineBounds {
@@ -131,7 +132,7 @@ impl GroupInformation for Qry<'_, Line> {
     }
     fn has_valid_bounds(&self) -> bool {
         let bounds = self.bounds();
-        bounds.axis_bounds[Negative] <= bounds.axis_bounds[Positive] 
+        bounds.axis_bounds[Negative] <= bounds.axis_bounds[Positive]
     }
 }
 
@@ -292,9 +293,9 @@ impl Navigation for Qry<'_, Line> {
             None
         };
         if let Some((mut neg, mut pos)) = next {
-            if self.direction.sign == direction && self.has_valid_bounds() {
+            if self.direction.sign == direction && self.is_connected() {
                 let candidate = Line::new(neg.node, pos.node, !self.direction);
-                debug_assert!(self.to(candidate).has_valid_bounds());
+                debug_assert!(self.to(candidate).is_connected());
                 Some(candidate)
             } else {
                 neg.direction = target_side;

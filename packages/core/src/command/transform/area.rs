@@ -10,9 +10,10 @@ use crate::geometry::{AreaBounds, Cardinal, Sign};
 use crate::graph::Graph;
 use crate::iter::IterableQuery;
 use crate::line::LineQuery;
+use crate::prelude::*;
 use crate::query::{BoundedInformation, GroupInformation, Qry, Query, SidedQuery};
 use crate::surface::SurfaceInformation;
-use crate::{Axis, AxisBounds, InteriorQuery, QueryFactory, ShapeResolver};
+use crate::{Axis, AxisBounds};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
@@ -29,24 +30,6 @@ impl AxisShape {
         Self { axis, bounds }
     }
 }
-
-pub trait GapBoundedQuery<B> {
-    fn gapped_bounds(&self) -> B;
-}
-
-// impl<'a, K> GapBoundedQuery<AxisBounds> for Qry<'a, K>
-// where
-//     Self: Copy + BoundedInformation<LineBounds> + InteriorQuery<Kinds=Qryz<'a>>,
-// {
-//     fn gapped_bounds(&self) -> AxisBounds {
-//         let mut result = self.bounds().axis_bounds;
-//         for sign in Sign::ALL {
-//             let surface = self.to_surface();
-//             result[sign] += sign * surface.gap();
-//         }
-//         result
-//     }
-// }
 
 impl TransformQuery for Qry<'_, Transform<Area, AxisShape>> {
     fn surroundings(&self) -> Option<TransformSurroundings> {
@@ -109,11 +92,12 @@ where
                 }
             }
             // we actually only need the non-transformed lines to be well connected and the transform axis to be non-inverted
-            if !target.has_valid_bounds() || !Sign::ALL.into_iter().all(|sign| {
-                target
-                    .to_side(Cardinal::new(!key.shape.axis, sign))
-                    .is_connected()
-            })
+            if !target.has_valid_bounds()
+                || !Sign::ALL.into_iter().all(|sign| {
+                    target
+                        .to_side(Cardinal::new(!key.shape.axis, sign))
+                        .is_connected()
+                })
             {
                 MalformedSnafu.fail()?
             };
@@ -162,7 +146,7 @@ impl UncheckedCommandExecutor<Transform<Area, AxisShape>> for Graph {
                     let mut new_bounds = old_bounds;
                     new_bounds[!sign] = (!sign).select(
                         total_bounds[sign],
-                        command.shape.bounds[sign] + (sign * gap),
+                        command.shape.bounds[sign] + (sign * gap as i32),
                     );
                     self.transform_area(part, new_bounds, None, Positive);
                     let area = self.to(part.area());

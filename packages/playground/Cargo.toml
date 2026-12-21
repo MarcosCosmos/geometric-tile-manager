@@ -7,5 +7,3 @@ edition = "2024"
 eframe = "0.37.0"
 egui = "0.37.0"
 geotm-core = { path = "../core"}
-serde = { version = "1.0.229", features = ["derive"] }
-log = "0.4.35"

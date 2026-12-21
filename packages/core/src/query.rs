@@ -33,14 +33,9 @@ pub trait QueryKinds {
 }
 
 pub trait QueryFactory {
-    fn graph(&self) -> &Graph;
-
     fn to<K>(&self, key: K) -> Qry<'_, K>
     where
-        K: Copy,
-    {
-        self.graph().to(key)
-    }
+        K: Copy;
 
     fn try_to<K>(&self, key: K) -> Result<Qry<'_, Self::Resolved>, Self::Error>
     where
@@ -57,12 +52,13 @@ pub trait SidedQuery: Query {
     fn to_side(self, direction: Cardinal) -> <Self::Kinds as QueryKinds>::Query<Self::Side>;
 }
 
-pub trait BoundedInformation<B> {
-    fn bounds(&self) -> B;
+pub trait BoundedInformation {
+    type Bounds;
+    fn bounds(&self) -> Self::Bounds;
 }
 
 pub trait GroupInformation {
-    /// is_connected is usually implied by is_straight and has_valid_bounds, but it's tested via actual iteration for soundness reasons. 
+    /// is_connected is usually implied by is_straight and has_valid_bounds, but it's tested via actual iteration for soundness reasons.
     fn is_connected(&self) -> bool;
     fn is_straight(&self) -> bool;
     fn has_valid_bounds(&self) -> bool;
@@ -97,7 +93,7 @@ pub trait GroupableQuery: Query {
 /// - `GraphQuery` implements Deref<K> and DerefMut, rather than exposing the key directly, so that it acts more like a smart `K` and there is less
 #[derive(Copy, Clone)]
 pub struct Qry<'a, K> {
-    pub graph: &'a Graph,
+    pub(crate) graph: &'a Graph,
     key: K,
 }
 
@@ -114,11 +110,8 @@ where
 }
 
 impl<'a, K> Qry<'a, K> {
-    pub fn new(context: &'a Graph, key: K) -> Self {
-        Self {
-            graph: context,
-            key,
-        }
+    pub fn new(graph: &'a Graph, key: K) -> Self {
+        Self { graph, key }
     }
 }
 

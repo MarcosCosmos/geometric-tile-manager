@@ -1,14 +1,11 @@
+use crate::Surface;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign};
 use crate::links::Neighbours;
 use crate::node::NodeKey;
-use crate::query::{BoundedInformation, Qry, Qryz, Query, QueryKinds, SidedQuery};
-
-use crate::iter::Navigation;
-use crate::query::KeyResolver;
-use crate::surface::DirectedInteriorQuery;
+use crate::prelude::*;
+use crate::query::{Qry, Qryz, QueryKinds};
 use crate::tile::Tile;
-use crate::{InteriorQuery, LinksQuery, Surface};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -42,14 +39,15 @@ pub trait CaretQuery: Query {
 pub trait CaretNavigationMut<N> {
     fn set_node(&mut self, node: N);
 
-    fn set_side(&mut self, side: Cardinal);
+    fn set_direction(&mut self, side: Cardinal);
 }
 
-impl<N> BoundedInformation<LineBounds> for Qry<'_, Caret<N>>
+impl<N> BoundedInformation for Qry<'_, Caret<N>>
 where
     N: NodeKey,
 {
-    fn bounds(&self) -> LineBounds {
+    type Bounds = LineBounds;
+    fn bounds(&self) -> Self::Bounds {
         let bounds = self.to(self.node).bounds();
         LineBounds {
             side: self.direction,
@@ -101,7 +99,7 @@ where
 
 impl<N> Ord for Qry<'_, Caret<N>>
 where
-    Self: Eq + BoundedInformation<LineBounds>,
+    Self: Eq + BoundedInformation<Bounds = LineBounds>,
 {
     fn cmp(&self, other: &Self) -> Ordering {
         self.bounds().axis_bounds.cmp(&other.bounds().axis_bounds)

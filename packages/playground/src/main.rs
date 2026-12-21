@@ -1,5 +1,4 @@
 pub mod playground;
-
 use playground::Playground;
 fn main() {
     let native_options = eframe::NativeOptions::default();

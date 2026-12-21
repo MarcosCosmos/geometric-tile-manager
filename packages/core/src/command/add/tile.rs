@@ -3,14 +3,13 @@ use crate::caret::Caret;
 use crate::command::UncheckedCommandExecutor;
 use crate::command::transform::{
     IncompatibleSurroundingsSnafu, InsufficientSpaceSnafu, InvertedBoundsSnafu, MalformedSnafu,
-    ShapeResolver, Transform, TransformQuery, TransformSurroundings,
+    ShapeResolver, Transform, TransformSurroundings,
 };
 use crate::command::transform::{TransformError, UnnecessarySentinelSnafu};
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, AxisBounds, Cardinal, EAST, NORTH, SOUTH, Sign, WEST};
 use crate::graph::Graph;
-use crate::iter::IterableQuery;
 use crate::query::{Auto, Query};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -19,16 +18,12 @@ use std::fmt::{Debug, Display};
 
 use crate::command::transform::area::AxisShape;
 use crate::command::transform::hint::Hint;
-use crate::line::{Line, LineQuery};
-use crate::query::BoundedInformation;
-use crate::query::KeyResolver;
-use crate::query::{GroupInformation, Qry};
-use crate::surface::{DirectedInteriorQuery, Surface, SurfaceInformation, SurfaceQuery};
+use crate::line::Line;
+use crate::prelude::*;
+use crate::query::Qry;
+use crate::surface::Surface;
 use crate::tile::Tile;
-use crate::{
-    Axis, GroupableQuery, InteriorQuery, Node, QueryFactory, SentinelQuery, SidedQuery,
-    ToVariantsQuery, transform_key_resolver,
-};
+use crate::{Axis, Node, transform_key_resolver};
 use geotm_macros::Shorthand;
 use snafu::{ResultExt, ensure};
 
@@ -119,11 +114,13 @@ where
     fn resolve_shape(&self, key: AddTile<Line, AxisBounds>) -> Result<Self::Resolved, Self::Error> {
         (|| {
             let target = self.to(key.target);
-            ensure!(target.has_valid_bounds() && target.is_connected(), MalformedSnafu);
+            ensure!(
+                target.has_valid_bounds() && target.is_connected(),
+                MalformedSnafu
+            );
             if key.shape[Negative] > key.shape[Positive] {
                 InvertedBoundsSnafu.fail()?
             }
-
 
             for sign in Sign::ALL {
                 if let Some(sentinel) = target.to_sentinel() {
@@ -271,7 +268,9 @@ where
                     segmented
                         .segments
                         .iter()
-                        .map(|area| self.to(*area).bounds()[key.target.direction.axis].extent())
+                        .map(|area| {
+                            self.to(*area).bounds()[key.target.direction.axis].extent() as i32
+                        })
                         .sum(),
                     segmented.segments.len() as i32,
                 )
@@ -279,7 +278,7 @@ where
             .reduce(|(size_acc, count_acc), (size, count)| (size_acc + size, count_acc + count))
             .unwrap();
         let gap = line.to_surface().gap();
-        size = i32::max(0, size - gap);
+        size = i32::max(0, size - gap as i32);
         let extent = size / (count + 1);
         let small_half = extent / 2;
         let large_half = extent - small_half;

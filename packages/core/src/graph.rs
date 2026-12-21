@@ -4,13 +4,16 @@ use crate::command::transform::SegmentedArea;
 use crate::geometry::{AreaBounds, Axis, Axis::*, AxisBounds, Cardinal, Sign, Sign::*};
 use crate::iter::{IterExt, MapWith};
 
+use crate::caret::CaretQuery;
 use crate::line::Line;
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
 use crate::node::{Node, NodeKey};
-use crate::query::{BoundedInformation, GroupInformation, Qry, Qryz};
-use crate::surface::{Surface, SurfaceInformation, SurfaceQuery};
+use crate::query::{
+    BoundedInformation, GroupInformation, GroupQuery, Qry, Qryz, QueryFactory, SidedQuery,
+};
+use crate::surface::{InteriorQuery, Surface, SurfaceInformation, SurfaceQuery};
 use crate::tile::Tile;
-use crate::{CaretQuery, GroupQuery, InteriorQuery, QueryFactory, SidedQuery, ToVariantsQuery};
+use crate::variants::{ToEnumQuery, ToVariantsQuery};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Keys;
@@ -36,7 +39,7 @@ pub struct Graph {
     pub(crate) containing_surfaces: HashMap<Uuid, Uuid>,
     pub(crate) tile_neighbourhoods: HashMap<Uuid, NeighbourhoodGroup>,
     pub(crate) surface_neighbourhoods: HashMap<Uuid, NeighbourhoodGroup>,
-    pub(crate) gaps: HashMap<Uuid, i32>,
+    pub(crate) gaps: HashMap<Uuid, u16>,
     /// these are the connections from a surface to its interior tiles. Unlike other neighbourhoods these links are strictly one way: from the surface to the outermost tiles.
     /// this provides type differentiation to help mitigate bugs/confusion between normal tile connections and the outer edge. In general, e.g. due to gaps, we can't rely on the reachabilty through e.g. normal caret peek so on the whole it causes more harm than good to mingle them.
     pub(crate) sentinel_neighbourhoods: HashMap<Uuid, NeighbourhoodGroup>,
@@ -125,7 +128,7 @@ impl Graph {
         node_id: Uuid,
         axis: Axis,
         new_bounds: AxisBounds,
-        old_gap_tax: Option<i32>,
+        old_gap_tax: Option<u16>,
         packing_tiebreaker: Sign,
     ) {
         self.bounds.get_mut(&node_id).unwrap()[axis] = new_bounds;
@@ -141,7 +144,7 @@ impl Graph {
         &self,
         container: &SegmentedArea,
         new_bounds: AxisBounds,
-        old_gap_tax: Option<i32>,
+        old_gap_tax: Option<u16>,
         packing_sign: Sign,
     ) -> Vec<AxisBounds> {
         debug_assert!(new_bounds[Negative] <= new_bounds[Positive]);
@@ -150,12 +153,13 @@ impl Graph {
         if container.segments.len() == 1 {
             return vec![new_bounds];
         }
-        let new_gap = self.to(container.segments[0]).to_surface().gap();
+        debug_assert!(container.segments.len() > 1);
+        let new_gap = self.to(container.segments[0]).to_surface().gap() as i32;
         let old_container_bounds = self.to(container.area()).bounds()[container.axis];
-        let new_gap_tax = new_gap * (container.segments.len() as i32 - 1);
-        let old_gap_tax = old_gap_tax.unwrap_or(new_gap_tax);
-        let old_container_size = i32::max(0, old_container_bounds.extent() - old_gap_tax);
-        let new_container_size = i32::max(0, new_bounds.extent() - new_gap_tax);
+        let new_gap_tax = new_gap as i32 * (container.segments.len() - 1) as i32;
+        let old_gap_tax = old_gap_tax.map(|old| old.into()).unwrap_or(new_gap_tax);
+        let old_container_size = i32::max(0, old_container_bounds.extent() as i32 - old_gap_tax);
+        let new_container_size = i32::max(0, new_bounds.extent() as i32 - new_gap_tax);
         let (mut extents, repairs): (Vec<i32>, Vec<AxisBounds>) = container
             .segments
             .iter()
@@ -166,7 +170,7 @@ impl Graph {
                     original[Negative] - clamped[Negative],
                     original[Positive] - clamped[Positive],
                 );
-                (clamped.extent(), repair)
+                (clamped.extent() as i32, repair)
             })
             .unzip();
 
@@ -193,7 +197,7 @@ impl Graph {
                 Negative => {
                     for extent in extents.iter_mut() {
                         if *extent + signum > 0 {
-                            *extent += signum;
+                            *extent = *extent + signum;
                             remainder -= signum;
                         }
                         if remainder == 0 {
@@ -257,16 +261,17 @@ impl Graph {
         &mut self,
         container: &SegmentedArea,
         intended_bounds: AxisBounds,
-        old_gap_tax: Option<i32>,
+        old_gap_tax: Option<u16>,
         packing_tiebreaker: Sign,
     ) {
+        // todo: this should really return a vec of affected nodes; unpacking the submethods to facilitate that probably isn't worthwhile though - stack overflow isn't a concern.
         debug_assert!({
             let area = self.to(container.area());
-            area.has_valid_bounds() &&
-            Sign::ALL.into_iter().all(|sign| {
-                area.to_side(Cardinal::new(!container.axis, sign))
-                    .is_connected()
-            })
+            area.has_valid_bounds()
+                && Sign::ALL.into_iter().all(|sign| {
+                    area.to_side(Cardinal::new(!container.axis, sign))
+                        .is_connected()
+                })
         });
         if let Some(tile) = self.to(container.area()).to_singular() {
             self.transform_node(
@@ -391,7 +396,7 @@ impl Graph {
             for &replacement_caret in &replacements {
                 debug_assert_ne!(target_caret.direction, replacement_caret.direction);
                 let replacement_bounds = self.to(replacement_caret).bounds().axis_bounds;
-                if target_bounds.distance_between(&replacement_bounds) < gap {
+                if target_bounds.abs_diff(&replacement_bounds) < gap as u32 {
                     self.connect(target_caret, replacement_caret);
                 }
             }
@@ -416,7 +421,7 @@ impl Graph {
             for &opposing_caret in &opposites {
                 debug_assert_ne!(target_caret.direction, opposing_caret.direction);
                 let opposing_bounds = self.to(opposing_caret).bounds().axis_bounds;
-                if target_bounds.distance_between(&opposing_bounds) < gap {
+                if target_bounds.abs_diff(&opposing_bounds) < gap as u32 {
                     self.connect(target_caret, opposing_caret);
                 } else {
                     self.disconnect(target_caret, opposing_caret);
@@ -476,36 +481,22 @@ impl Graph {
         })
     }
 
-    pub fn iter(&self) -> Iter<'_> {
-        self.bounds
-            .keys()
-            .map_with(self, |graph, id| graph.resolve_unchecked(*id))
+    pub fn nodes(&self) -> impl Iterator<Item = Qry<Node>> {
+        self.bounds.keys().map(|&id| self.resolve_unchecked(id))
+    }
+
+    pub fn tiles(&self) -> impl Iterator<Item = Qry<Tile>> {
+        self.containing_surfaces.keys().map(|&id| self.to(Tile(id)))
+    }
+
+    pub fn surfaces(&self) -> impl Iterator<Item = Qry<Surface>> {
+        self.gaps.keys().map(|&id| self.to(Surface(id)))
     }
 }
 
 impl QueryFactory for Graph {
-    fn graph(&self) -> &Graph {
-        self
-    }
-
-    fn to<Q>(&self, key: Q) -> Qry<'_, Q>
-    where
-        Q: Copy,
-    {
+    fn to<Q>(&self, key: Q) -> Qry<'_, Q> {
         Qry::new(self, key)
-    }
-}
-
-pub type Iter<'a> =
-    MapWith<Keys<'a, Uuid, AreaBounds>, &'a Graph, fn(&'a Graph, &Uuid) -> Qry<'a, Node>>;
-
-impl<'a> IntoIterator for &'a Graph {
-    type Item = Qry<'a, Node>;
-    /// Note: The type of the inner iter should not be considered stable information
-    type IntoIter = Iter<'a>;
-
-    fn into_iter(self) -> Self::IntoIter {
-        self.iter()
     }
 }
 

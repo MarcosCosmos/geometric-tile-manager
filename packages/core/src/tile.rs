@@ -1,3 +1,4 @@
+use crate::Cardinal;
 use crate::area::Area;
 use crate::caret::Caret;
 use crate::error::{
@@ -7,10 +8,9 @@ use crate::line::Line;
 use crate::node::{Node, NodeKey};
 use crate::prelude::GroupableQuery;
 use crate::query::KeyResolver;
-use crate::query::{Qry, Query, QueryKinds};
+use crate::query::{Qry, Query, QueryFactory, QueryKinds};
 use crate::surface::{InteriorQuery, Surface};
-use crate::wrap::ToEnumQuery;
-use crate::{Cardinal, QueryFactory, ToVariantsQuery};
+use crate::variants::{ToEnumQuery, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -20,7 +20,7 @@ use std::error::Error;
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
 #[fmt("#{:?}")]
 #[repr(transparent)]
 pub struct Tile<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K);

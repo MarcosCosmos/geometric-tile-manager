@@ -1,14 +1,13 @@
-use crate::caret::Caret;
+use crate::caret::{Caret, CaretQuery};
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Cardinal;
 use crate::iter::{IterExt, MapWith};
 use crate::node::{Node, NodeKey};
 use crate::query::KeyResolver;
-use crate::query::{Qry, Query, QueryKinds};
+use crate::query::{Qry, Query, QueryKinds, SidedQuery};
 use crate::surface::Surface;
 use crate::tile::Tile;
-use crate::wrap::ToEnumQuery;
-use crate::{CaretQuery, SidedQuery, ToVariantsQuery};
+use crate::variants::{ToEnumQuery, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::de::{DeserializeOwned, Error};
 use serde::{Deserialize, Serialize};

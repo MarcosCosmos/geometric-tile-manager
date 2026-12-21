@@ -81,13 +81,13 @@ impl AxisBounds {
     pub const fn new(negative: i32, positive: i32) -> Self {
         Self { negative, positive }
     }
-    pub fn extent(&self) -> i32 {
+    pub fn extent(&self) -> u32 {
         debug_assert!(self.positive >= self.negative);
-        self.positive - self.negative
+        (self.positive - self.negative) as u32
     }
 
     pub fn center(&self) -> i32 {
-        self.negative + (self.extent() / 2)
+        self.negative + (self.extent() / 2) as i32
     }
 
     pub fn alignment(&self, other: &AxisBounds) -> BoundsAlignment {
@@ -145,14 +145,24 @@ impl AxisBounds {
         }
     }
 
-    pub fn distance_between(&self, other: &AxisBounds) -> i32 {
+    pub fn abs_diff(&self, other: &AxisBounds) -> u32 {
         if self[Positive] < other[Negative] {
-            other[Negative] - self[Positive]
+            (other[Negative] - self[Positive]) as u32
         } else if self[Negative] > other[Positive] {
-            self[Negative] - other[Positive]
+            (self[Negative] - other[Positive]) as u32
         } else {
-            0i32
+            0u32
         }
+    }
+}
+
+pub trait AxisClampExt {
+    fn clamp_to(self, other: &AxisBounds) -> Self;
+}
+
+impl AxisClampExt for i32 {
+    fn clamp_to(self, other: &AxisBounds) -> Self {
+        self.clamp(other[Negative], other[Positive])
     }
 }
 

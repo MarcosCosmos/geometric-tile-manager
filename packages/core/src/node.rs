@@ -1,4 +1,3 @@
-use crate::ToVariantsQuery;
 use crate::caret::Caret;
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::AreaBounds;
@@ -8,7 +7,8 @@ use crate::query::KeyResolver;
 use crate::query::{BoundedInformation, Qry, Qryz, Query, QueryKinds, SidedQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use crate::wrap::ToEnumQuery;
+use crate::variants::ToEnumQuery;
+use crate::variants::ToVariantsQuery;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
@@ -92,11 +92,12 @@ impl From<Node> for Uuid {
     }
 }
 
-impl<N> BoundedInformation<AreaBounds> for Qry<'_, N>
+impl<N> BoundedInformation for Qry<'_, N>
 where
     N: NodeKey,
 {
-    fn bounds(&self) -> AreaBounds {
+    type Bounds = AreaBounds;
+    fn bounds(&self) -> Self::Bounds {
         self.graph.bounds[self.as_ref()]
     }
 }

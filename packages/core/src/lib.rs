@@ -15,16 +15,16 @@ pub mod prelude;
 pub mod query;
 pub mod surface;
 pub mod tile;
-pub mod wrap;
+pub mod variants;
 
 pub use area::Area;
 pub use caret::Caret;
 pub use command::{
-    Response, UncheckedCommandExecutor,
+    Response,
     add::{surface::AddSurface, tile::AddTile},
     connect::{Connect, Disconnect},
     delete::{surface::DeleteSurface, tile::DeleteTile},
-    select::{Current, Focus, FocusNavigator, HistoryCursor, Selection},
+    select::{Current, Focus, Select, ClearSelection, FocusNavigator, Selector},
     transform::{Transform, area::AxisShape, hint::Hint, surface::SurfaceShape},
 };
 pub use coord::Coord;
@@ -32,9 +32,8 @@ pub use geometry::*;
 pub use graph::Graph;
 pub use line::Line;
 pub use links::{Links, Neighbours, SentinelLinks};
-pub use manager::TileManager;
+pub use manager::{Selection, TileManager};
 pub use node::Node;
-pub use prelude::*;
-pub use query::{Auto, Qry};
+pub use query::{Auto, Qry, Qryz};
 pub use surface::Surface;
 pub use tile::Tile;

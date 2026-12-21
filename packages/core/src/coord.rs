@@ -1,14 +1,9 @@
-use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::{AreaBounds, Axis};
-use crate::node::{Node, NodeNotFound};
-use crate::prelude::*;
 use crate::query::{BoundedInformation, Qry, QueryKinds, SidedQuery};
-use crate::{Cardinal, InteriorQuery, LineBounds, ToVariantsQuery};
+use crate::{Cardinal, LineBounds};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
-use snafu::ResultExt;
-use std::cmp::Ordering;
 use std::ops::{Index, IndexMut};
 
 #[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
@@ -50,65 +45,35 @@ pub fn distance(coord: Coord, bounds: AreaBounds) -> f32 {
     f32::sqrt(((x * x) + (y * y)) as f32)
 }
 
-pub trait CoordQuery: Query {
-    fn to_node(self) -> Option<<Self::Kinds as QueryKinds>::Query<Node>>;
-}
-
 pub trait ClosestSideExt: SidedQuery {
     fn to_closest_side(self, target: Coord) -> <Self::Kinds as QueryKinds>::Query<Self::Side>;
 }
 
-// todo: the existence of visible vs non-visible surfaces (for workspaces) will mean this probably shouldn't be a raw coord key; it makes the most sense as a pure iterable filter, and the default key should probably consider visibility.
-// also it turns out selecting outside of a surface might be a moot case, but the playground behaviour is not
-impl<C> KeyResolver<Coord> for C
-where
-    Self: QueryFactory,
-{
-    type Resolved = Node;
-    type Error = KeyedError<Coord, NodeNotFound>;
+pub trait ClosestToCoordExt: Iterator {
+    fn closest_to(self, target: Coord) -> Option<Self::Item>;
+}
 
-    /// This method finds the node nearest to the given point, if any nodes (at all) exist.
-    /// For points inside surfaces, it will prefer any tiles inside the surface over the surface itself,
-    /// but it otherwise targets the nearest node in general.
-    fn resolve(&self, key: Coord) -> Result<Self::Resolved, Self::Error> {
-        self.graph()
-            .into_iter()
-            .map(|node| (node, distance(key, node.bounds())))
-            .min_by(|(a, dist_a), (b, dist_b)| {
-                match ((a.variants(), dist_a), (b.variants(), dist_b)) {
-                    ((Node::Surface(a), 0f32), (Node::Tile(b), _))
-                        if b.to_surface().as_ref() == a.as_ref() =>
-                    {
-                        Ordering::Greater
-                    }
-                    ((Node::Tile(a), _), (Node::Surface(b), 0f32))
-                        if a.to_surface().as_ref() == b.as_ref() =>
-                    {
-                        Ordering::Less
-                    }
-                    _ => dist_a.total_cmp(dist_b),
-                }
-            })
-            .map(|(node, _)| *node)
-            .ok_or(NodeNotFound)
-            .with_context(|_| KeyedSnafu { key })
+impl<T> ClosestToCoordExt for T
+where
+    Self: Iterator<Item: BoundedInformation<Bounds: Into<AreaBounds>>>,
+{
+    fn closest_to(self, target: Coord) -> Option<Self::Item> {
+        self.map(|item| (distance(target, item.bounds().into()), item))
+            .min_by(|(dist_a, ..), (dist_b, ..)| dist_a.total_cmp(dist_b))
+            .map(|(_, item)| item)
     }
 }
 
 impl<K> ClosestSideExt for Qry<'_, K>
 where
-    Self: SidedQuery + Copy,
-    <Self::Kinds as QueryKinds>::Query<Self::Side>: BoundedInformation<LineBounds>,
+    Self: SidedQuery,
+    <Self::Kinds as QueryKinds>::Query<Self::Side>: BoundedInformation<Bounds = LineBounds>,
 {
     fn to_closest_side(self, target: Coord) -> <Self::Kinds as QueryKinds>::Query<Self::Side> {
-        let (caret, _) = Cardinal::ALL
-            .iter()
-            .map(|&dir| {
-                let caret = self.to_side(dir);
-                (caret, distance(target, caret.bounds().into()))
-            })
-            .min_by(|(_, dist_a), (_, dist_b)| dist_a.total_cmp(dist_b))
-            .unwrap();
-        caret
+        Cardinal::ALL
+            .into_iter()
+            .map(|dir| self.to_side(dir))
+            .closest_to(target)
+            .unwrap()
     }
 }

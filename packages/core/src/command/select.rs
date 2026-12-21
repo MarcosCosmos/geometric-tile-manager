@@ -1,43 +1,13 @@
-use crate::coord::Coord;
+use super::{Nil, UncheckedCommandExecutor};
+use crate::coord::ClosestToCoordExt;
 use crate::error::{KeyedError, KeyedSnafu};
-use crate::manager::TileManager;
-use crate::{
-    Area, Axis, Cardinal, Caret, Graph, Line, Node, Qry, UncheckedCommandExecutor, prelude::*,
-};
+use crate::manager::{History, Selection, TileManager};
+use crate::{Area, Cardinal, Caret, Graph, Node, Qry, prelude::*};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};
-use std::collections::HashMap;
 use std::fmt::{Debug, Display};
 use std::ops::Deref;
-use uuid::Uuid;
-
-#[derive(Clone, Serialize, Deserialize, Shorthand)]
-#[fmt("@{caret:?}:{area:?}")]
-pub struct Selection {
-    pub caret: Caret<Node>,
-    pub area: Option<Area>,
-}
-
-impl Selection {
-    /// The side of the selected area (if any) corresponding to the selected caret
-    pub fn line(&self) -> Option<Line> {
-        self.area.map(|area| area.side(self.caret.direction))
-    }
-}
-
-#[derive(Copy, Clone, Serialize, Deserialize, Shorthand)]
-#[fmt("{coord:?}.{axis:?}")]
-pub struct HistoryCursor {
-    pub coord: Coord,
-    pub axis: Axis,
-}
-
-pub struct FocusNavigator<'a> {
-    graph: &'a Graph,
-    selection: &'a mut Option<Selection>,
-    cursors: &'a mut HashMap<Uuid, HistoryCursor>,
-}
 
 /// Nothing is focused
 #[derive(Debug, Snafu)]
@@ -49,69 +19,26 @@ pub struct NoFocusError;
 pub struct Focus<K>(pub K);
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("Select({:?})")]
+pub struct Select<K>(pub K);
+
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("ClearSelection")]
+pub struct ClearSelection;
+
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("@")]
 pub struct Current;
 
-impl UncheckedCommandExecutor<Focus<Caret<Node>>> for TileManager {
-    type Outcome = Caret<Node>;
-
-    fn execute(&mut self, command: Focus<Caret<Node>>) -> Self::Outcome {
-        self.navigate_or_set(command.0).set_target(command.0);
-        command.0
-    }
+pub struct FocusNavigator<'a> {
+    graph: &'a Graph,
+    caret: &'a mut Caret<Node>,
+    history: &'a mut History,
 }
-
-impl UncheckedCommandExecutor<Focus<Cardinal>> for TileManager {
-    type Outcome = Option<Caret<Node>>;
-
-    fn execute(&mut self, command: Focus<Cardinal>) -> Self::Outcome {
-        let mut nav = self.try_navigate()?;
-        nav.next(command.0);
-        Some(*nav)
-    }
-}
-impl<C, K, Q> KeyResolver<Focus<K>> for C
-where
-    K: Copy + Display + Debug + 'static,
-    Q: Copy,
-    Self: KeyResolver<K, Resolved = Q> + QueryFactory,
-    for<'a> Qry<'a, Q>: Into<Qry<'a, Caret<Node>>>,
-{
-    type Resolved = Focus<Caret<Node>>;
-
-    type Error = KeyedError<Focus<K>, <Self as KeyResolver<K>>::Error>;
-
-    fn resolve(&self, key: Focus<K>) -> Result<Self::Resolved, Self::Error> {
-        Ok(Focus(*Into::<Qry<Caret<Node>>>::into(
-            self.try_to(key.0).with_context(|_| KeyedSnafu { key })?,
-        )))
-    }
-}
-
-impl KeyResolver<Focus<Coord>> for TileManager {
-    type Resolved = Focus<Caret<Node>>;
-
-    type Error = KeyedError<Focus<Coord>, <Self as KeyResolver<Coord>>::Error>;
-
-    fn resolve(&self, key: Focus<Coord>) -> Result<Self::Resolved, Self::Error> {
-        Ok(Focus(
-            *self
-                .try_to(key.0)
-                .with_context(|_| KeyedSnafu { key })?
-                .to_closest_side(key.0),
-        ))
-    }
-}
-
-impl KeyResolver<Focus<Cardinal>> for TileManager {
-    type Resolved = Focus<Cardinal>;
-
-    type Error = KeyedError<Focus<Cardinal>, <Self as KeyResolver<Current>>::Error>;
-
-    fn resolve(&self, key: Focus<Cardinal>) -> Result<Self::Resolved, Self::Error> {
-        self.resolve(Current).with_context(|_| KeyedSnafu { key })?;
-        Ok(key)
-    }
+pub struct Selector<'a> {
+    graph: &'a Graph,
+    selection: &'a mut Selection,
+    history: &'a mut History,
 }
 
 /// The navigator does it's best to stick to facilitate navigating tiles in a stable and minimal fashion.
@@ -124,21 +51,11 @@ impl KeyResolver<Focus<Cardinal>> for TileManager {
 /// Note: the navigator is a short-lived controller that wraps an internal state and an immutable graph reference, so that said graph reference can be freely released.
 /// todo: this may potentially manage shrinking and expanding selection gutters about the focus in future
 impl<'a> FocusNavigator<'a> {
-    pub fn active_cursor(&self) -> &HistoryCursor {
-        &self.cursors[self.graph.to(**self).to_surface().as_ref()]
-    }
-
-    pub fn new(manager: &'a mut TileManager) -> Self {
-        let TileManager {
-            graph,
-            selection,
-            cursors,
-            ..
-        } = manager;
+    pub fn new(graph: &'a Graph, caret: &'a mut Caret<Node>, history: &'a mut History) -> Self {
         Self {
             graph,
-            selection,
-            cursors,
+            caret,
+            history,
         }
     }
 }
@@ -147,7 +64,7 @@ impl Deref for FocusNavigator<'_> {
     type Target = Caret<Node>;
 
     fn deref(&self) -> &Self::Target {
-        &self.selection.as_ref().unwrap().caret
+        self.caret
     }
 }
 
@@ -156,8 +73,8 @@ impl Navigation for FocusNavigator<'_> {
     fn peek(&self, direction: Cardinal) -> Option<Caret<Node>> {
         let current = self.graph.to(**self);
         let old_side = current.direction;
-        let cursor = self.active_cursor();
-        let historical_location = cursor.coord[!direction.axis];
+        let historical_location =
+            self.history[current.to_surface().deref()][!direction.axis];
 
         match current.variants() {
             Node::Tile(current)
@@ -224,8 +141,9 @@ impl CaretNavigationMut<Node> for FocusNavigator<'_> {
         self.set_target(Caret::new(node, self.direction))
     }
 
-    fn set_side(&mut self, side: Cardinal) {
-        self.set_target(Caret::new(self.node, side))
+    fn set_direction(&mut self, direction: Cardinal) {
+        self.caret.direction = direction;
+        self.history.update(self.graph.to(*self.caret), direction.axis);
     }
 }
 
@@ -238,59 +156,176 @@ impl NavigationMut for FocusNavigator<'_> {
         // also this draft doesn't currently account for content swapping, which would probably be supported by mapping layer instead of managing more complex graph manipulations
         // for that we will probably need id type parameterisation for Elm<Caret<Tile>, Caret<Surface>>s, e.g. with a newtype for outer ids, and have outer ids be what is stored in the nav state.
         let target = self.peek(direction)?;
-        *self.selection = Some(Selection {
-            caret: target,
-            area: self.selection.take().and_then(|selection| selection.area),
-        });
-        // this is the history for the new target now!
-        let target = self.graph.to(target);
-        let target_surface_id = *target.to_surface();
-        let bounds = target.bounds();
-        if let Some(cursor) = self.cursors.get_mut(target_surface_id.as_ref()) {
-            if target.direction.axis != direction.axis {
-                cursor.coord[!target.direction.axis] = bounds.axis_bounds.center();
-            }
-            cursor.coord[target.direction.axis] = bounds.side_location;
-            cursor.axis = target.direction.axis;
-        } else {
-            let axis = target.direction.axis;
-            let mut location = Coord::default();
-            location[axis] = bounds.axis_bounds.center();
-            location[!axis] = bounds.side_location;
-            self.cursors.insert(
-                target_surface_id.0,
-                HistoryCursor {
-                    coord: location,
-                    axis,
-                },
-            );
-        }
-
+        self.history.update(self.graph.to(target), direction.axis);
+        *self.caret = target;
         Some(self)
     }
 
     /// This allows arbitrary updates to the focus.
-    /// Always clears the history
+    /// Always fully overrides the corresponding history cursor data
     fn set_target(&mut self, target: Caret<Node>) {
-        if self.selection.is_none() || target != **self {
-            *self.selection = Some(Selection {
-                caret: target,
-                area: self.selection.take().and_then(|selection| selection.area),
-            });
-            let target = self.graph.to(target);
-            let bounds = target.bounds();
-            let surface_id = *target.to_surface();
-            let axis = target.direction.axis;
-            let mut location = Coord::default();
-            location[!axis] = bounds.axis_bounds.center();
-            location[axis] = bounds.side_location;
-            self.cursors.insert(
-                surface_id.0,
-                HistoryCursor {
-                    coord: location,
-                    axis,
-                },
-            );
+        if self.caret != &target {
+            self.history.center_on(self.graph.to(target));
+            *self.caret = target;
         }
+    }
+}
+
+impl<'a> Selector<'a> {
+    pub fn new(
+        graph: &'a Graph,
+        selection: &'a mut Selection,
+        history: &'a mut History,
+    ) -> Self {
+        Self {
+            graph,
+            selection,
+            history
+        }
+    }
+
+    fn step(&mut self, direction: Cardinal) -> Option<&mut Self> {
+        let cursor = self.history[self.graph.to(self.selection.caret).to_surface().deref()];
+
+        let next_caret = match self.graph.to(self.selection.caret).variants() {
+            Node::Surface(mut surface_caret) => {
+                if let Some(area) = surface_caret.to_node().to_interior() {
+                    self.selection.area = Some(*area);
+                    area.to_side(direction)
+                        .into_iter()
+                        .closest_to(cursor)
+                        .unwrap()
+                        .wrap()
+                } else {
+                    surface_caret.direction = direction;
+                    surface_caret.wrap()
+                }
+            },
+            Node::Tile(tile_caret) => {
+                let area = if let Some(area) = self.selection.area {
+                    self.graph.to(area)
+                } else {
+                    let area = tile_caret.to_node().to_group();
+                    self.selection.area = Some(*area);
+                    area
+                };
+                let line = if direction.axis == tile_caret.direction.axis {
+                    let mut line = area.to_side(tile_caret.direction);
+                    let mut siblings = line.to_siblings(direction.sign);
+                    if direction.sign == tile_caret.direction.sign {
+                        line = siblings.find(|sib| sib.direction.sign == direction.sign)?;
+                        self.selection.area = Some(*area.with_side(*line));
+                    } else {
+                        line = siblings.next()?;
+                        if *line == *area.to_side(!tile_caret.direction) {
+                            // without this we would be creating an invalid and inverted area, instead we should flip the caret.
+                            line = area.to_side(direction);
+                        } else {
+                            line = siblings.find(|sib| sib.direction.sign != direction.sign)?;
+                            self.selection.area = Some(*area.with_side(*line));
+                        }
+                    }
+                    line
+                } else {
+                    area.to_side(direction)
+                };
+                line
+                    .into_iter()
+                    .closest_to(cursor)
+                    .unwrap()
+                    .wrap()
+            }
+        };
+
+        self.selection.caret = *next_caret;
+        self.history.update(next_caret, direction.axis);
+        Some(self)
+    }
+}
+
+impl UncheckedCommandExecutor<Focus<Caret<Node>>> for TileManager {
+    type Outcome = Caret<Node>;
+
+    fn execute(&mut self, command: Focus<Caret<Node>>) -> Self::Outcome {
+        self.navigate_or_set_focus(command.0).set_target(command.0);
+        command.0
+    }
+}
+
+impl UncheckedCommandExecutor<Focus<Cardinal>> for TileManager {
+    type Outcome = Option<Caret<Node>>;
+
+    fn execute(&mut self, command: Focus<Cardinal>) -> Self::Outcome {
+        let mut nav = self.try_navigate_focus()?;
+        nav.next(command.0);
+        Some(*nav)
+    }
+}
+
+impl UncheckedCommandExecutor<Select<Cardinal>> for TileManager {
+    type Outcome = Option<Selection>;
+
+    fn execute(&mut self, command: Select<Cardinal>) -> Self::Outcome {
+        let mut nav = self.try_navigate_selection()?;
+        nav.step(command.0);
+        Some(*self.current_selection().unwrap())
+    }
+}
+
+impl UncheckedCommandExecutor<ClearSelection> for TileManager {
+    type Outcome = Nil;
+
+    fn execute(&mut self, command: ClearSelection) -> Self::Outcome {
+        self.clear_selection_area();
+        Nil
+    }
+}
+impl<C, K, Q> KeyResolver<Focus<K>> for C
+where
+    K: Copy + Display + Debug + 'static,
+    Q: Copy,
+    Self: KeyResolver<K, Resolved = Q> + QueryFactory,
+    for<'a> Qry<'a, Q>: Into<Qry<'a, Caret<Node>>>,
+{
+    type Resolved = Focus<Caret<Node>>;
+
+    type Error = KeyedError<Focus<K>, <Self as KeyResolver<K>>::Error>;
+
+    fn resolve(&self, key: Focus<K>) -> Result<Self::Resolved, Self::Error> {
+        Ok(Focus(*Into::<Qry<Caret<Node>>>::into(
+            self.try_to(key.0).with_context(|_| KeyedSnafu { key })?,
+        )))
+    }
+}
+
+impl KeyResolver<Focus<Cardinal>> for TileManager {
+    type Resolved = Focus<Cardinal>;
+
+    type Error = KeyedError<Focus<Cardinal>, <Self as KeyResolver<Current>>::Error>;
+
+    fn resolve(&self, key: Focus<Cardinal>) -> Result<Self::Resolved, Self::Error> {
+        self.resolve(Current).with_context(|_| KeyedSnafu { key })?;
+        Ok(key)
+    }
+}
+
+impl KeyResolver<Select<Cardinal>> for TileManager {
+    type Resolved = Select<Cardinal>;
+
+    type Error = KeyedError<Select<Cardinal>, <Self as KeyResolver<Current>>::Error>;
+
+    fn resolve(&self, key: Select<Cardinal>) -> Result<Self::Resolved, Self::Error> {
+        self.resolve(Current).with_context(|_| KeyedSnafu { key })?;
+        Ok(key)
+    }
+}
+
+impl KeyResolver<ClearSelection> for TileManager {
+    type Resolved = ClearSelection;
+
+    type Error = !;
+
+    fn resolve(&self, key: ClearSelection) -> Result<Self::Resolved, Self::Error> {
+        Ok(key)
     }
 }

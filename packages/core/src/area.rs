@@ -10,10 +10,9 @@ use std::error::Error;
 use crate::line::Line;
 use crate::node::NodeKey;
 use crate::query::{BoundedInformation, GroupInformation, GroupQuery, KeyResolver, Qry};
-use crate::query::{Query, QueryKinds, SidedQuery};
+use crate::query::{Query, QueryFactory, QueryKinds, SidedQuery};
 use crate::surface::{InteriorQuery, Surface};
 use crate::tile::Tile;
-use crate::{QueryFactory, line};
 use geotm_macros::Shorthand;
 use itertools::{Itertools, Tuples};
 use serde::de::DeserializeOwned;
@@ -158,8 +157,9 @@ impl SidedQuery for Qry<'_, Area> {
     }
 }
 
-impl BoundedInformation<AreaBounds> for Qry<'_, Area> {
-    fn bounds(&self) -> AreaBounds {
+impl BoundedInformation for Qry<'_, Area> {
+    type Bounds = AreaBounds;
+    fn bounds(&self) -> Self::Bounds {
         AreaBounds::new(
             AxisBounds::new(
                 self.to_side(WEST).bounds().side_location,
@@ -318,7 +318,7 @@ where
 
                 let bad_sides: Vec<Cardinal> = Cardinal::ALL
                     .into_iter()
-                    .filter(|&side| line::validate(qry.to_side(side)).is_err())
+                    .filter(|&side| crate::line::validate(qry.to_side(side)).is_err())
                     .collect();
                 ensure!(bad_sides.is_empty(), WrongOrderSnafu { bad_sides });
 

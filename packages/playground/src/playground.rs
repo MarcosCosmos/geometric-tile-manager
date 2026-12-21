@@ -1,16 +1,17 @@
-use eframe::emath::{Rect, Vec2};
-use eframe::epaint::{CornerRadius, Stroke};
+use eframe::emath::{Pos2, Rangef, Rect, Vec2};
+use eframe::epaint::{CircleShape, Color32, CornerRadius, RectShape, Shape, Stroke, StrokeKind};
 use eframe::{App, Frame};
-use egui::epaint::{CircleShape, RectShape};
 use egui::{
-    CentralPanel, Color32, Event, Frame as CoreFrame, InputState, Key, Modifiers, PointerButton, Pos2, Rangef,
-    Sense, Shape, StrokeKind, Ui,
+    CentralPanel, Event, Frame as CoreFrame, InputState, Key, Modifiers, PointerButton, Sense, Ui,
 };
-use geotm_core::Axis::*;
-use geotm_core::Sign::*;
-use geotm_core::prelude::*;
-use geotm_core::*;
-use std::default::Default;
+use geotm_core::Axis::{Horizontal, Vertical};
+use geotm_core::Sign::{Negative, Positive};
+use geotm_core::{
+    AddSurface, AddTile, AreaBounds, Auto, Axis, AxisBounds, Cardinal, Caret, Coord, Current,
+    DeleteTile, EAST, Focus, LineBounds, NORTH, Node, SOUTH, Sign, SurfaceShape, TileManager, WEST,
+    Select, ClearSelection,
+    prelude::*,
+};
 use std::fmt::{Debug, Display};
 
 pub const TILE_STROKE: Stroke = Stroke {
@@ -25,15 +26,16 @@ pub const SURFACE_STROKE: Stroke = Stroke {
 pub const SURFACE_DASH_LENGTH: f32 = 10f32;
 pub const SURFACE_GAP_LENGTH: f32 = 5f32;
 
-pub const CROSSHAIR_EXTENT: i32 = 10;
-pub const CROSSHAIR_STROKE: Stroke = Stroke {
-    width: 2f32,
-    color: Color32::LIGHT_BLUE,
-};
 
 pub const DOT_FILL: Color32 = Color32::TRANSPARENT;
 pub const DOT_RADIUS: f32 = 3f32;
 pub const DOT_STROKE: Stroke = Stroke {
+    width: 1f32,
+    color: Color32::LIGHT_BLUE,
+};
+
+pub const CROSSHAIR_EXTENT: i32 = DOT_RADIUS as i32;
+pub const CROSSHAIR_STROKE: Stroke = Stroke {
     width: 1f32,
     color: Color32::LIGHT_BLUE,
 };
@@ -48,7 +50,7 @@ pub const NEIGHBOUR_STROKE: Stroke = Stroke {
     color: Color32::GREEN,
 };
 
-pub const PREDICION_WRAP_DIST: i32 = 50;
+pub const PREDICTION_WRAP_DIST: i32 = 50;
 pub const TRANSFORM_PREDICTION_STROKE: Stroke = Stroke {
     width: 2f32,
     color: Color32::MAGENTA,
@@ -64,9 +66,32 @@ pub const DELETE_PREDICTION_STROKE: Stroke = Stroke {
 pub const SELECTED_LINE_DASH_LENGTH: f32 = 10f32;
 pub const SELECTED_GAP_LENGTH: f32 = 5f32;
 
-#[derive(Default)]
+trait CoordExt {
+    fn into_pos2(self) -> Pos2;
+}
+
+impl CoordExt for Coord {
+    fn into_pos2(self) -> Pos2 {
+        Pos2::new(self[Horizontal] as f32, self[Vertical] as f32)
+    }
+}
+
+trait LineBoundsExt {
+    fn into_path(self) -> [Pos2; 2];
+}
+
+impl LineBoundsExt for LineBounds {
+    fn into_path(self) -> [Pos2; 2] {
+        let mut start = Coord::new(self.side_location, self.side_location);
+        start[!self.side.axis] = self.axis_bounds[Negative];
+        let mut end = Coord::new(self.side_location, self.side_location);
+        end[!self.side.axis] = self.axis_bounds[Positive];
+        [start, end].map(CoordExt::into_pos2)
+    }
+}
+
 pub struct Playground {
-    manager: TileManager,
+    pub(crate) manager: TileManager,
 }
 
 pub trait LogExt<T, E> {
@@ -101,123 +126,14 @@ where
     }
 }
 
-trait CoordExt {
-    fn into_pos2(self) -> Pos2;
-}
-
-impl CoordExt for Coord {
-    fn into_pos2(self) -> Pos2 {
-        Pos2::new(self[Horizontal] as f32, self[Vertical] as f32)
-    }
-}
-
-trait LineBoundsExt {
-    fn into_path(self) -> [Pos2; 2];
-}
-
-impl LineBoundsExt for LineBounds {
-    fn into_path(self) -> [Pos2; 2] {
-        let mut start = Coord::new(self.side_location, self.side_location);
-        start[!self.side.axis] = self.axis_bounds[Negative];
-        let mut end = Coord::new(self.side_location, self.side_location);
-        end[!self.side.axis] = self.axis_bounds[Positive];
-        [start, end].map(CoordExt::into_pos2)
-    }
-}
-
 macro_rules! debug_assert_integrity {
     ($self:ident) => {
         debug_assert!({
             use geotm_core::integrity::assert_graph_integrity;
-            assert_graph_integrity($self.manager.graph());
+            assert_graph_integrity($self.manager.as_ref());
             true
         })
     };
-}
-
-impl Playground {
-    pub fn new() -> Self {
-        let mut result = Playground::default();
-        result
-            .manager
-            .try_execute(AddSurface(SurfaceShape::new(
-                10,
-                AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
-            )))
-            .log();
-
-        result
-    }
-
-    fn on_input(&mut self, input: &InputState) {
-        for event in input.events.iter() {
-            match event {
-                Event::Key {
-                    key: key @ (Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown),
-                    modifiers,
-                    pressed: true,
-                    ..
-                } => {
-                    let direction = match key {
-                        Key::ArrowLeft => WEST,
-                        Key::ArrowRight => EAST,
-                        Key::ArrowUp => NORTH,
-                        Key::ArrowDown => SOUTH,
-                        _ => panic!("impossible"),
-                    };
-
-                    if matches!(modifiers, Modifiers { ctrl: true, .. }) {
-                        self.manager
-                            .try_execute(Focus(Caret::new(Current, direction)))
-                            .log();
-                    } else {
-                        self.manager.try_execute(Focus(direction)).log();
-                    }
-
-                    break;
-                }
-                Event::Key {
-                    key: Key::Enter,
-                    modifiers: _,
-                    pressed: true,
-                    ..
-                } => {
-                    self.manager.try_execute(AddTile::new(Current, Auto)).log();
-                    println!("result: {:#?}", self.manager.graph());
-                    debug_assert_integrity!(self);
-                    break;
-                }
-                Event::Key {
-                    key: Key::Delete,
-                    modifiers: _,
-                    pressed: true,
-                    ..
-                } => {
-                    self.manager
-                        .try_execute(DeleteTile::new(Current, Auto))
-                        .log();
-                    println!("result: {:#?}", self.manager.graph());
-                    debug_assert_integrity!(self);
-                    break;
-                }
-                Event::PointerButton {
-                    pos: Pos2 { x, y },
-                    button: PointerButton::Primary,
-                    pressed: true,
-                    ..
-                } => {
-                    self.manager
-                        .try_execute(Focus(Coord {
-                            x: *x as i32,
-                            y: *y as i32,
-                        }))
-                        .log();
-                    break;
-                }
-                _ => {}
-            }
-        }
-    }
 }
 
 impl App for Playground {
@@ -235,12 +151,7 @@ impl App for Playground {
 
                 ui.ctx().input(|input| self.on_input(input));
 
-                for node in self
-                    .manager
-                    .graph()
-                    .iter()
-                    .filter_map(|node| node.variants().surface())
-                {
+                for node in self.manager.as_ref().surfaces() {
                     let bounds = node.bounds();
                     let rect = Rect::from_x_y_ranges(
                         Rangef::new(
@@ -266,12 +177,7 @@ impl App for Playground {
                     );
                     painter.add(surface_line);
                 }
-                for node in self
-                    .manager
-                    .graph()
-                    .iter()
-                    .filter_map(|node| node.variants().tile())
-                {
+                for node in self.manager.as_ref().tiles() {
                     let bounds = node.bounds();
                     let shape = RectShape::new(
                         Rect::from_x_y_ranges(
@@ -293,7 +199,7 @@ impl App for Playground {
                 }
 
                 // first draw out the neighbour carets, then the maximal transform container, and then the selected area, the selected line, the selected caret, and finally the crosshair.
-                if let Some(selection) = self.manager.current() {
+                if let Some(selection) = self.manager.current_selection() {
                     let caret = self.manager.to(selection.caret);
                     let caret_bounds = caret.bounds();
 
@@ -407,15 +313,15 @@ impl App for Playground {
                     for axis in Axis::ALL {
                         painter.add(Shape::LineSegment {
                             points: Sign::ALL.map(|sign: Sign| {
-                                let mut coord = cursor.coord;
-                                coord[axis] += sign * CROSSHAIR_EXTENT;
-                                coord.into_pos2()
+                                let mut cursor = cursor;
+                                cursor[axis] += sign * CROSSHAIR_EXTENT;
+                                cursor.into_pos2()
                             }),
                             stroke: CROSSHAIR_STROKE,
                         });
                     }
                     painter.add(CircleShape {
-                        center: cursor.coord.into_pos2(),
+                        center: cursor.into_pos2(),
                         radius: DOT_RADIUS,
                         fill: DOT_FILL,
                         stroke: CROSSHAIR_STROKE,
@@ -423,5 +329,104 @@ impl App for Playground {
                 }
             });
         });
+    }
+}
+
+impl Playground {
+    pub fn new() -> Self {
+        let mut result = Playground {
+            manager: TileManager::new(),
+        };
+        result
+            .manager
+            .try_execute(AddSurface(SurfaceShape::new(
+                10,
+                AreaBounds::new(AxisBounds::new(50, 450), AxisBounds::new(50, 450)),
+            )))
+            .log();
+
+        result
+    }
+
+    fn on_input(&mut self, input: &InputState) {
+        for event in input.events.iter() {
+            match event {
+                Event::Key {
+                    key: key @ (Key::ArrowLeft | Key::ArrowRight | Key::ArrowUp | Key::ArrowDown),
+                    modifiers,
+                    pressed: true,
+                    ..
+                } => {
+                    let direction = match key {
+                        Key::ArrowLeft => WEST,
+                        Key::ArrowRight => EAST,
+                        Key::ArrowUp => NORTH,
+                        Key::ArrowDown => SOUTH,
+                        _ => panic!("impossible"),
+                    };
+
+                    match modifiers {
+                        Modifiers { alt: true, ..} => self.manager.try_execute(Select(direction)).log(),
+                        _ => self.manager
+                        .try_execute(Focus(direction))
+                        .log(),
+                    }
+
+                    break;
+                }
+                Event::Key {
+                    key: Key::Enter,
+                    modifiers: _,
+                    pressed: true,
+                    ..
+                } => {
+                    self.manager.try_execute(AddTile::new(Current, Auto)).log();
+                    println!("result: {:#?}", self.manager.as_ref());
+                    debug_assert_integrity!(self);
+                    break;
+                }
+                Event::Key {
+                    key: Key::Delete,
+                    modifiers: _,
+                    pressed: true,
+                    ..
+                } => {
+                    self.manager
+                        .try_execute(DeleteTile::new(Current, Auto))
+                        .log();
+                    println!("result: {:#?}", self.manager.as_ref());
+                    debug_assert_integrity!(self);
+                    break;
+                }
+                Event::Key {
+                    key: Key::Escape,
+                    modifiers: _,
+                    pressed: true,
+                    ..
+                } => {
+                    self.manager
+                        .try_execute(ClearSelection)
+                        .log();
+                    println!("result: {:#?}", self.manager.as_ref());
+                    debug_assert_integrity!(self);
+                    break;
+                }
+                Event::PointerButton {
+                    pos: Pos2 { x, y },
+                    button: PointerButton::Primary,
+                    pressed: true,
+                    ..
+                } => {
+                    self.manager
+                        .try_execute(Focus(Coord {
+                            x: *x as i32,
+                            y: *y as i32,
+                        }))
+                        .log();
+                    break;
+                }
+                _ => {}
+            }
+        }
     }
 }

@@ -2,15 +2,16 @@ pub mod area;
 pub mod hint;
 pub mod surface;
 
+use crate::Node;
 use crate::area::Area;
 use crate::command::UncheckedCommandExecutor;
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::Axis::{Horizontal, Vertical};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Axis, NORTH_EAST, NORTH_WEST, SOUTH_EAST, SOUTH_WEST, Sign};
+use crate::prelude::*;
 use crate::query::KeyResolver;
 use crate::query::{BoundedInformation, Qry, Query};
-use crate::{Node, QueryFactory, ToVariantsQuery};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};

@@ -1,20 +1,20 @@
 pub use crate::area::AreaQuery;
 pub use crate::caret::{CaretNavigationMut, CaretQuery};
-pub use crate::command::transform::area::GapBoundedQuery;
 pub use crate::command::{
     CommandExecutor,
     transform::{ShapeResolver, TransformQuery},
 };
-pub use crate::coord::{ClosestSideExt, CoordQuery};
+pub use crate::coord::ClosestSideExt;
 pub use crate::integrity::Validate;
-pub use crate::iter::IterableQuery;
-pub use crate::iter::Navigation;
 pub use crate::iter::NavigationMut;
+pub use crate::iter::{IterableQuery, Navigation};
 pub use crate::line::{LineNavigationMut, LineQuery};
 pub use crate::links::LinksQuery;
-pub use crate::query::Query;
-pub use crate::query::QueryFactory;
-pub use crate::query::SidedQuery;
-pub use crate::query::{BoundedInformation, GroupQuery, GroupableQuery, KeyResolver};
-pub use crate::surface::{DirectedInteriorQuery, InteriorQuery, SentinelQuery, SurfaceQuery};
-pub use crate::wrap::{ToEnumQuery, ToVariantsQuery};
+pub use crate::query::{
+    BoundedInformation, GroupInformation, GroupQuery, GroupableQuery, KeyResolver, Query,
+    QueryFactory, SidedQuery,
+};
+pub use crate::surface::{
+    DirectedInteriorQuery, InteriorQuery, SentinelQuery, SurfaceInformation, SurfaceQuery,
+};
+pub use crate::variants::{ToEnumQuery, ToVariantsQuery};

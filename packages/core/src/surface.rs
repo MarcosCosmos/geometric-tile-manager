@@ -1,3 +1,4 @@
+use crate::Cardinal;
 use crate::area::Area;
 use crate::caret::Caret;
 use crate::error::{KeyedError, KeyedSnafu, WrongKindError, WrongKindSnafu};
@@ -6,9 +7,9 @@ use crate::line::Line;
 use crate::links::SentinelLinks;
 use crate::node::{Node, NodeKey};
 use crate::query::{KeyResolver, Qryz};
-use crate::query::{Qry, Query, QueryKinds, SidedQuery};
+use crate::query::{Qry, Query, QueryFactory, QueryKinds, SidedQuery};
 use crate::tile::Tile;
-use crate::{Cardinal, QueryFactory, ToEnumQuery};
+use crate::variants::ToEnumQuery;
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -18,7 +19,7 @@ use std::error::Error;
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
 #[fmt("%{:?}")]
 #[repr(transparent)]
 pub struct Surface<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K);
@@ -67,7 +68,7 @@ impl ToEnumQuery for Qry<'_, Caret<Surface>> {
 }
 
 pub trait SurfaceInformation {
-    fn gap(&self) -> i32;
+    fn gap(&self) -> u16;
 }
 
 pub trait SentinelQuery: Query {
@@ -126,7 +127,7 @@ impl SurfaceQuery for Qry<'_, Surface> {
 }
 
 impl SurfaceInformation for Qry<'_, Surface> {
-    fn gap(&self) -> i32 {
+    fn gap(&self) -> u16 {
         self.graph.gaps[self.as_ref()]
     }
 }

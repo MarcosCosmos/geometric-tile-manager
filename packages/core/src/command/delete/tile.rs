@@ -8,9 +8,8 @@ use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::query::KeyResolver;
 use crate::query::{Qry, Query};
 use crate::{
-    AreaBounds, AreaQuery, Auto, Axis, BoundedInformation, Cardinal, Caret, CaretQuery,
-    DirectedInteriorQuery, Graph, GroupableQuery, Line, LineQuery, LinksQuery, QueryFactory,
-    SentinelQuery, SidedQuery, Sign, Tile, TransformQuery, transform_key_resolver,
+    AreaBounds, Auto, Axis, Cardinal, Caret, Graph, Line, Sign, Tile, prelude::*,
+    transform_key_resolver,
 };
 use geotm_macros::Shorthand;
 use itertools::Itertools;

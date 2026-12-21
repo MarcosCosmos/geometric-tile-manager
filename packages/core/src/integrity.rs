@@ -1,9 +1,7 @@
 use crate::Sign::{Negative, Positive};
+use crate::prelude::*;
 use crate::surface::SurfaceInformation;
-use crate::{
-    Axis, BoundedInformation, Cardinal, CaretQuery, Graph, InteriorQuery, Node, SentinelQuery,
-    SidedQuery, ToVariantsQuery,
-};
+use crate::{Axis, Cardinal, Graph, Node};
 use std::error::Error;
 
 /// Validates the integrity of this component of the graph.
@@ -17,7 +15,7 @@ pub trait Validate: Sized {
 }
 
 pub fn assert_graph_integrity(graph: &Graph) {
-    for node in graph {
+    for node in graph.nodes() {
         let bounds = node.bounds();
         for axis in Axis::ALL {
             if bounds[axis][Negative] > bounds[axis][Positive] {
@@ -76,16 +74,16 @@ pub fn assert_graph_integrity(graph: &Graph) {
 
                         let distance = caret_bounds
                             .axis_bounds
-                            .distance_between(&neighbour_bounds.axis_bounds);
-                        if distance >= gap {
+                            .abs_diff(&neighbour_bounds.axis_bounds);
+                        if distance >= gap as u32 {
                             eprintln!(
                                 "Integrity failure @ {}: parallel distance to neighbour {} is {distance} which exceeds the local gap configuration ({gap}).",
                                 *neighbours, *neighbour
                             );
                         }
 
-                        if bounds[dir.axis].extent() >= gap
-                            && neighbour_node_bounds[dir.axis].extent() >= gap
+                        if bounds[dir.axis].extent() >= gap as u32
+                            && neighbour_node_bounds[dir.axis].extent() >= gap as u32
                         {
                             let distance = i32::abs_diff(
                                 caret_bounds.side_location,

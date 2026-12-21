@@ -4,11 +4,10 @@ use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Axis;
 use crate::geometry::Sign::{Negative, Positive};
 use crate::graph::Graph;
-use crate::surface::{Surface, SurfaceInformation};
-use crate::{
-    AreaBounds, AreaQuery, BoundedInformation, Cardinal, QueryFactory,
-    ShapeResolver, SidedQuery, SurfaceQuery,
-};
+use crate::surface::Surface;
+use crate::{AreaBounds, Cardinal};
+
+use crate::prelude::*;
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
@@ -16,12 +15,12 @@ use snafu::ResultExt;
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("SurfaceShape({gap:?}, {bounds:?})")]
 pub struct SurfaceShape {
-    pub gap: i32,
+    pub gap: u16,
     pub bounds: AreaBounds,
 }
 
 impl SurfaceShape {
-    pub fn new(gap: i32, bounds: AreaBounds) -> Self {
+    pub fn new(gap: u16, bounds: AreaBounds) -> Self {
         Self { gap, bounds }
     }
 }
@@ -69,7 +68,7 @@ impl UncheckedCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
                 None
             } else {
                 target.to_interior().map(|interior| {
-                    Axis::ALL.map(|axis| old_gap * interior.to_segments(axis).count() as i32)
+                    Axis::ALL.map(|axis| interior.to_segments(axis).count() as u16 * old_gap)
                 })
             };
             *self.gaps.get_mut(command.target.as_ref()).unwrap() = command.shape.gap;
