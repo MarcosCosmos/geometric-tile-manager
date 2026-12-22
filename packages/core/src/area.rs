@@ -7,7 +7,7 @@ use crate::geometry::{
 use crate::iter::{Navigation, QueryIterExt, RangeIter};
 use std::error::Error;
 
-use crate::line::{Line, LineQuery};
+use crate::line::{peek_line, Line, LineQuery};
 use crate::query::{BoundedInformation, GroupInformation, GroupQuery, KeyResolver, Qry};
 use crate::query::{Query, QueryFactory, QueryKinds, SidedQuery};
 use crate::surface::{InteriorQuery, Surface};
@@ -18,9 +18,10 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu, ensure};
 use std::fmt::{Debug, Display};
-use std::iter::Map;
+use std::iter::{Map, Skip, Successors};
 use std::ops::{Index, IndexMut};
 use uuid::Uuid;
+use crate::line;
 
 /// Generally dividers will be clean lines that don't intersect any tiles,
 /// but the start or end may or may not result in cutting through some tiles
@@ -170,6 +171,7 @@ impl<K> IndexMut<Diagonal> for Area<K> {
 
 pub trait AreaQuery: Query {
     type SegmentIter: Iterator<Item = <Self::Kinds as QueryKinds>::Query<Area>>;
+    type LinesIter: Iterator<Item = <Self::Kinds as QueryKinds>::Query<Line>>;
     fn to_corner(self, corner: Diagonal) -> <Self::Kinds as QueryKinds>::Query<Tile>;
 
     fn to_segmented(self, axis: Axis) -> SegmentedArea;
@@ -179,7 +181,7 @@ pub trait AreaQuery: Query {
     /// Useful for constraining selection areas e.g. delete selections cannot include the deleted tile, and generally need to start from a given line.
     /// Note: the resulting area may become invalid. If not pre-asserted, check with into_validated!
     fn with_side(self, constraint: Line) -> Self;
-    fn to_lines(self, axis: Axis) -> RangeIter<<Self::Kinds as QueryKinds>::Query<Line>, Sign>;
+    fn to_lines(self, axis: Axis) -> Self::LinesIter;
 }
 
 impl SidedQuery for Qry<'_, Area> {
@@ -242,10 +244,10 @@ pub enum AreaError {
     WrongOrder { bad_sides: Vec<Cardinal> },
 }
 
-impl AreaQuery for Qry<'_, Area> {
+impl <'a> AreaQuery for Qry<'a, Area> {
     type SegmentIter = Map<
         Tuples<
-            RangeIter<<Self::Kinds as QueryKinds>::Query<Line>, Sign>,
+            Self::LinesIter,
             (
                 <Self::Kinds as QueryKinds>::Query<Line>,
                 <Self::Kinds as QueryKinds>::Query<Line>,
@@ -259,6 +261,8 @@ impl AreaQuery for Qry<'_, Area> {
         ) -> <Self::Kinds as QueryKinds>::Query<Area>,
     >;
 
+    type LinesIter = LinesIter<'a>;
+
     fn to_corner(self, corner: Diagonal) -> <Self::Kinds as QueryKinds>::Query<Tile> {
         self.to(self[corner])
     }
@@ -268,7 +272,6 @@ impl AreaQuery for Qry<'_, Area> {
     }
 
     fn to_segments(self, axis: Axis) -> Self::SegmentIter {
-        debug_assert!(self.has_valid_bounds()); // is connected should hold even though we do allow non-straight lines.
         self.to_lines(axis)
             .tuples()
             .map(|(start, end)| start.to(Area::from_lines(*start, *end)))
@@ -282,9 +285,38 @@ impl AreaQuery for Qry<'_, Area> {
         self
     }
 
-    fn to_lines(self, axis: Axis) -> RangeIter<<Self::Kinds as QueryKinds>::Query<Line>, Sign> {
-        let [start, end] = axis.to_cardinals().map(|direction| self.to_side(direction));
-        RangeIter::new(start, end, Positive)
+    fn to_lines(self, axis: Axis) -> Self::LinesIter {
+        debug_assert!(
+            self.has_valid_bounds()
+                && (!axis).to_cardinals().into_iter().all(|dir| self
+                .to_side(dir)
+                .is_connected())
+        );
+        let [neg_iter, pos_iter] = (!axis).to_cardinals().map(|dir| self.to_side(dir).into_iter().skip(1));
+        LinesIter {
+            neg_iter,
+            pos_iter,
+            current: Some(self.to_side(Cardinal::new(axis, Negative)))
+        }
+    }
+}
+
+pub struct LinesIter<'a> {
+    neg_iter: Skip<line::Iter<'a>>,
+    pos_iter: Skip<line::Iter<'a>>,
+    current: Option<Qry<'a, Line>>,
+}
+
+impl <'a> Iterator for LinesIter<'a> {
+    type Item = Qry<'a, Line>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        if let Some(current) = self.current {
+            self.current = peek_line(&current, &mut self.neg_iter, &mut self.pos_iter, Positive).map(|line| current.to(line));
+            Some(current)
+        } else {
+            None
+        }
     }
 }
 

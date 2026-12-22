@@ -2,7 +2,7 @@ use crate::area::Area;
 use crate::caret::{Caret, CaretQuery};
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
-use crate::iter::{IterableQuery, NavIter, Navigation, RangeIter};
+use crate::iter::{IterableQuery, NavIter, Navigation, QueryIterExt, RangeIter};
 use crate::query::KeyResolver;
 use crate::query::{
     BoundedInformation, GroupInformation, GroupQuery, Qry, Query, QueryFactory, QueryKinds,
@@ -17,7 +17,9 @@ use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt::{Debug, Display};
 use std::ops::{Deref, Index, IndexMut};
+use itertools::Itertools;
 use uuid::Uuid;
+use crate::{Graph, Neighbours};
 
 // As in, a line between two parallel Carets.
 // This line may or may not be fully "connected" (without cutting through the interior of any tiles)
@@ -269,6 +271,72 @@ impl LineQuery for Qry<'_, Line> {
     }
 }
 
+
+pub (crate) fn peek_line<'a, I>(initial: &Qry<'a, Line>, neg_iter: &mut I, pos_iter: &mut I, direction: Sign) -> Option<Line>
+    where I: Iterator<Item=Qry<'a, Caret<Tile>>>
+{
+    let target_side = Cardinal::new(initial.direction.axis, direction);
+    let [cross_neg, cross_pos] = initial.direction.to_perpendiculars();
+    let next = if initial.direction.sign != direction {
+        let initial_neg = initial.to(Caret::new(initial[Negative], cross_neg));
+        let initial_pos = initial.to(Caret::new(initial[Positive], cross_pos));
+        Some((initial_neg, initial_pos))
+    } else if let Some(neg) = neg_iter.next()
+        && let Some(pos) = pos_iter.next()
+    {
+        Some((neg, pos))
+    } else {
+        None
+    };
+    if let Some((mut neg, mut pos)) = next {
+        if initial.direction.sign == direction && initial.is_connected() {
+            let candidate = Line::new(neg.node, pos.node, !initial.direction);
+            if initial.to(candidate).is_connected() {
+                return Some(candidate);
+            }
+        }
+        neg.direction = target_side;
+        pos.direction = target_side;
+        let mut neg_location = neg.bounds().side_location;
+        let mut pos_location = pos.bounds().side_location;
+        loop {
+            loop {
+                match (direction, neg_location.cmp(&pos_location)) {
+                    (Negative, Ordering::Greater) | (Positive, Ordering::Less)
+                    if let Some(next_neg) = neg_iter.next() =>
+                        {
+                            neg.node = next_neg.node;
+                            neg_location = neg.bounds().side_location;
+                        }
+                    (Negative, Ordering::Less) | (Positive, Ordering::Greater)
+                    if let Some(next_pos) = pos_iter.next() =>
+                        {
+                            pos.node = next_pos.node;
+                            pos_location = pos.bounds().side_location;
+                        }
+                    _ => break,
+                };
+            }
+
+            let candidate = initial.to(Line::new(neg.node, pos.node, target_side));
+            if !candidate.is_connected()
+                && let (Some(next_neg), Some(next_pos)) = (neg_iter.next(), pos_iter.next())
+            {
+                neg.node = next_neg.node;
+                pos.node = next_pos.node;
+
+                neg_location = neg.bounds().side_location;
+                pos_location = pos.bounds().side_location;
+            } else {
+                debug_assert!(candidate.has_valid_bounds());
+                break Some(*candidate);
+            }
+        }
+    } else {
+        None
+    }
+}
+
 /// For `Line` queries, navigation is among 'siblings' occupying the same row/column area:
 /// - A group of 'sibling' lines must all be parallel, with the same axis bounds, and there must be perpendiclar lines at those bounds consisting entirely of collinear carets.
 impl Navigation for Qry<'_, Line> {
@@ -276,78 +344,83 @@ impl Navigation for Qry<'_, Line> {
 
     fn peek(&self, direction: Self::Direction) -> Option<Line> {
         debug_assert!(self.has_valid_bounds());
-        let target_side = Cardinal::new(self.direction.axis, direction);
         let [cross_neg, cross_pos] = self.direction.to_perpendiculars();
-        let initial_neg = self.to(Caret::new(self[Negative], cross_neg));
-        let initial_pos = self.to(Caret::new(self[Positive], cross_pos));
-        let mut neg_iter = initial_neg.to_siblings(direction);
-        let mut pos_iter = initial_pos.to_siblings(direction);
-        let next = if self.direction.sign != direction {
-            Some((initial_neg, initial_pos))
-        } else if let Some(neg) = neg_iter.next()
-            && let Some(pos) = pos_iter.next()
-        {
-            Some((neg, pos))
-        } else {
-            None
+        let mut neg_iter = self.to(Caret::new(self[Negative], cross_neg)).to_siblings(direction);
+        let mut pos_iter = self.to(Caret::new(self[Positive], cross_pos)).to_siblings(direction);
+        peek_line(self, &mut neg_iter, &mut pos_iter, direction)
+    }
+}
+
+#[derive(Copy, Clone)]
+pub struct Iter<'a> {
+    current: Option<Tile>,
+    back_current: Option<Tile>,
+    direction: Cardinal,
+    cut_point: i32,
+    graph: &'a Graph,
+}
+
+impl <'a> Iter<'a> {
+    fn peek(&self, from: &Tile, to: &Tile) -> Option<Tile> {
+        let search_direction = Cardinal {
+            axis: !self.direction.axis,
+            sign: Positive,
         };
-        if let Some((mut neg, mut pos)) = next {
-            if self.direction.sign == direction && self.is_connected() {
-                let candidate = Line::new(neg.node, pos.node, !self.direction);
-                if self.to(candidate).is_connected() {
-                    return Some(candidate);
-                }
-            }
-            neg.direction = target_side;
-            pos.direction = target_side;
-            let mut neg_location = neg.bounds().side_location;
-            let mut pos_location = pos.bounds().side_location;
-            loop {
-                loop {
-                    match (direction, neg_location.cmp(&pos_location)) {
-                        (Negative, Ordering::Greater) | (Positive, Ordering::Less)
-                            if let Some(next_neg) = neg_iter.next() =>
-                        {
-                            neg.node = next_neg.node;
-                            neg_location = neg.bounds().side_location;
-                        }
-                        (Negative, Ordering::Less) | (Positive, Ordering::Greater)
-                            if let Some(next_pos) = pos_iter.next() =>
-                        {
-                            pos.node = next_pos.node;
-                            pos_location = pos.bounds().side_location;
-                        }
-                        _ => break,
-                    };
-                }
-
-                let candidate = self.to(Line::new(neg.node, pos.node, target_side));
-                if !candidate.is_connected()
-                    && let (Some(next_neg), Some(next_pos)) = (neg_iter.next(), pos_iter.next())
-                {
-                    neg.node = next_neg.node;
-                    pos.node = next_pos.node;
-
-                    neg_location = neg.bounds().side_location;
-                    pos_location = pos.bounds().side_location;
-                } else {
-                    debug_assert!(candidate.has_valid_bounds());
-                    break Some(*candidate);
-                }
-            }
-        } else {
-            None
+        let neighbours = self.graph.to(Neighbours::new(*from, search_direction));
+        let filtered = neighbours.into_iter().filter(|caret| caret.bounds().axis_bounds.contains(self.cut_point)).map(|caret|caret.node);
+        match self.direction.sign {
+            Negative => filtered.find_or_first(|node| node == to),
+            Positive => filtered.find_or_last(|node| node == to),
         }
+    }
+}
+
+impl <'a> Iterator for Iter<'a>
+{
+    type Item = Qry<'a, Caret<Tile>>;
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let current = self.current?;
+        if self
+            .back_current
+            .is_some_and(|back_current| back_current == current)
+        {
+            self.current = None;
+            self.back_current = None;
+        } else {
+            self.current = self.peek(&current, self.back_current.as_ref().unwrap());
+        }
+        Some(self.graph.to(Caret::new(current, self.direction)))
+    }
+}
+
+impl<'a> DoubleEndedIterator for Iter<'a>
+{
+    fn next_back(&mut self) -> Option<Self::Item> {
+        let back_current = self.back_current?;
+        if self.current.is_some_and(|current| current == back_current) {
+            self.current = None;
+            self.back_current = None;
+        } else {
+            self.back_current = self.peek(&back_current, self.current.as_ref().unwrap());
+        }
+        Some(self.graph.to(Caret::new(back_current, self.direction)))
     }
 }
 
 impl<'a> IntoIterator for Qry<'a, Line> {
     type Item = Qry<'a, Caret<Tile>>;
-    type IntoIter = RangeIter<Self::Item, <Self as Navigation>::Direction>;
+    type IntoIter = Iter<'a>;
 
     fn into_iter(self) -> Self::IntoIter {
         debug_assert!(self.has_valid_bounds());
-        RangeIter::new(self.to_end(Negative), self.to_end(Positive), Positive)
+        Iter {
+            current: Some(self[Negative]),
+            back_current: Some(self[Positive]),
+            direction: self.direction,
+            cut_point: self.bounds().side_location,
+            graph: self.graph,
+        }
     }
 }
 

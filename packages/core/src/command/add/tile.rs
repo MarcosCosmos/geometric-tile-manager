@@ -301,6 +301,8 @@ impl UncheckedCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
     type Outcome = Tile;
 
     fn execute(&mut self, command: AddTile<Line, AxisBounds>) -> Self::Outcome {
+
+        println!("initial: {:#?}", *self);
         let id = Self::new_id();
         let surface = self.to(command.target).to_surface();
         let initial_bounds = self.to(command).initial_bounds();
@@ -347,6 +349,8 @@ impl UncheckedCommandExecutor<AddTile<Line, AxisBounds>> for Graph {
                 )
             }
         }
+
+        println!("intermediate: {:#?}", *self);
 
         self.execute(Transform::new(
             *self.to(Tile(id)).to_group(),

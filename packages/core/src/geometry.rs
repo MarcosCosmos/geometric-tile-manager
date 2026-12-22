@@ -121,11 +121,10 @@ impl AxisBounds {
     /// splits the target bounds into two portions:
     /// - the first is the portion of the bounds that lie inside these bounds, and the second is a delta that when added first results in the original.
     pub fn clamp(self, other: &AxisBounds) -> AxisBounds {
-        assert_ne!(self.alignment(other), BoundsAlignment::Contains);
-        AxisBounds {
-            negative: self.negative.clamp(other.negative, other.positive),
-            positive: self.positive.clamp(other.negative, other.positive),
-        }
+        AxisBounds::new(
+            AxisClampExt::clamp_to(self[Negative], other),
+            AxisClampExt::clamp_to(self[Positive], other),
+        )
     }
     /// creates a new axis bounds that strictly contains both the target bounds
     pub fn span(&self, other: &AxisBounds) -> AxisBounds {
@@ -144,7 +143,11 @@ impl AxisBounds {
             0i32
         }
     }
-
+    
+    pub fn contains(&self, other: i32) -> bool {
+        self.distance_to(other) == 0
+    }
+    
     pub fn abs_diff(&self, other: &AxisBounds) -> u32 {
         if self[Positive] < other[Negative] {
             (other[Negative] - self[Positive]) as u32

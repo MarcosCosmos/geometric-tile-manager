@@ -375,7 +375,7 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
         self.bounds.remove(command.target.as_ref());
 
         if let Some((opposing_lines, bounds, segmented)) = surrounding_data {
-            self.transform_area(&segmented, bounds[command.shape.axis], None, Positive);
+            self.transform_area(&segmented, None, bounds[command.shape.axis], None, Positive);
 
             let area = segmented.area();
 

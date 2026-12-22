@@ -135,13 +135,14 @@ impl Graph {
             && let Some(interior) = surface.to_interior()
         {
             let segments = interior.to_segmented(axis);
-            self.transform_area(&segments, new_bounds, old_gap_tax, packing_tiebreaker);
+            self.transform_area(&segments, None, new_bounds, old_gap_tax, packing_tiebreaker);
         }
     }
 
     pub(crate) fn compute_new_bounds(
         &self,
         container: &SegmentedArea,
+        initial_bounds: AxisBounds,
         new_bounds: AxisBounds,
         old_gap_tax: Option<u16>,
         packing_sign: Sign,
@@ -154,17 +155,16 @@ impl Graph {
         }
         debug_assert!(container.segments.len() > 1);
         let new_gap = self.to(container.segments[0]).to_surface().gap() as i32;
-        let old_container_bounds = self.to(container.area()).bounds()[container.axis];
         let new_gap_tax = new_gap * (container.segments.len() - 1) as i32;
         let old_gap_tax = old_gap_tax.map(|old| old.into()).unwrap_or(new_gap_tax);
-        let old_container_size = i32::max(0, old_container_bounds.extent() as i32 - old_gap_tax);
+        let old_container_size = i32::max(0, initial_bounds.extent() as i32 - old_gap_tax);
         let new_container_size = i32::max(0, new_bounds.extent() as i32 - new_gap_tax);
         let (mut extents, repairs): (Vec<i32>, Vec<AxisBounds>) = container
             .segments
             .iter()
             .map(|&segment| {
                 let original = self.to(segment).bounds()[container.axis];
-                let clamped = original.clamp(&old_container_bounds);
+                let clamped = original.clamp(&initial_bounds);
                 let repair = AxisBounds::new(
                     original[Negative] - clamped[Negative],
                     original[Positive] - clamped[Positive],
@@ -259,19 +259,12 @@ impl Graph {
     pub(crate) fn transform_area(
         &mut self,
         container: &SegmentedArea,
+        initial_bounds: Option<AxisBounds>,
         intended_bounds: AxisBounds,
         old_gap_tax: Option<u16>,
         packing_tiebreaker: Sign,
     ) {
         // todo: this should really return a vec of affected nodes; unpacking the submethods to facilitate that probably isn't worthwhile though - stack overflow isn't a concern.
-        debug_assert!({
-            let area = self.to(container.area());
-            area.has_valid_bounds()
-                && Sign::ALL.into_iter().all(|sign| {
-                    area.to_side(Cardinal::new(!container.axis, sign))
-                        .is_connected()
-                })
-        });
         if let Some(tile) = self.to(container.area()).to_singular() {
             self.transform_node(
                 tile.0,
@@ -283,8 +276,21 @@ impl Graph {
             return;
         }
 
+        debug_assert!({
+            let area = self.to(container.area());
+            area.has_valid_bounds()
+                && Sign::ALL.into_iter().all(|sign| {
+                area.to_side(Cardinal::new(!container.axis, sign))
+                    .is_connected()
+            })
+        });
+
+
+
+        let initial_bounds = initial_bounds.unwrap_or_else(|| self.to(container.area()).bounds()[container.axis]);
         let new_segment_bounds =
-            self.compute_new_bounds(container, intended_bounds, old_gap_tax, packing_tiebreaker);
+            self.compute_new_bounds(container, initial_bounds, intended_bounds, old_gap_tax, packing_tiebreaker);
+
 
         for (segment, segment_bounds) in container.segments.iter().zip(new_segment_bounds) {
             for cross_segment in self
@@ -294,8 +300,10 @@ impl Graph {
                 .collect::<Vec<_>>()
             {
                 let subcontainer = self.to(cross_segment).to_segmented(container.axis);
+                let sub_initial_bounds = self.to(subcontainer.area()).bounds()[container.axis].clamp(&initial_bounds);
                 self.transform_area(
                     &subcontainer,
+                    Some(sub_initial_bounds),
                     segment_bounds,
                     old_gap_tax,
                     packing_tiebreaker,
