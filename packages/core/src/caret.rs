@@ -1,4 +1,3 @@
-use crate::Surface;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign};
 use crate::links::Neighbours;
@@ -6,6 +5,7 @@ use crate::node::NodeKey;
 use crate::prelude::*;
 use crate::query::{Qry, Qryz, QueryKinds};
 use crate::tile::Tile;
+use crate::{Line, Surface};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -26,6 +26,15 @@ pub struct Caret<K> {
 impl<K> Caret<K> {
     pub fn new(node: K, direction: Cardinal) -> Self {
         Self { node, direction }
+    }
+}
+
+impl<K> From<Caret<K>> for Line<K>
+where
+    K: Copy,
+{
+    fn from(value: Caret<K>) -> Self {
+        Line::new(value.node, value.node, value.direction)
     }
 }
 

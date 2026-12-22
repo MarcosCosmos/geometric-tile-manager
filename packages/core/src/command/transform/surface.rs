@@ -1,11 +1,11 @@
+use crate::command::UncheckedCommandExecutor;
 use crate::command::transform::{InvertedBoundsSnafu, Transform, TransformError};
-use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Axis;
 use crate::geometry::Sign::{Negative, Positive};
 use crate::graph::Graph;
 use crate::surface::Surface;
-use crate::{AreaBounds, Cardinal};
+use crate::{AreaBounds, Cardinal, Nil};
 
 use crate::prelude::*;
 use geotm_macros::Shorthand;

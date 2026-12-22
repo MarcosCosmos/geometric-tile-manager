@@ -1,5 +1,3 @@
-use std::any::TypeId;
-
 use snafu::Snafu;
 use std::error::Error;
 use std::fmt::{Debug, Display};
@@ -39,11 +37,11 @@ where
 
 #[derive(Debug, Snafu)]
 #[snafu(visibility(pub(crate)))]
-#[snafu(display("Wrong element kind. Expected {expected:?} but found {found}"))]
-pub struct WrongKindError<T>
+#[snafu(display("Wrong element kind. Expected {expected} but found {found}"))]
+pub struct WrongKindError<U>
 where
-    T: Display + Debug,
+    U: Display + Debug,
 {
-    expected: TypeId,
-    found: T,
+    expected: &'static str,
+    found: U,
 }

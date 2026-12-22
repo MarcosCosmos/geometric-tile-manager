@@ -15,12 +15,12 @@ use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, ensure};
-use std::any::TypeId;
+use std::any::{TypeId, type_name};
 use std::error::Error;
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
 #[fmt("#{:?}")]
 #[repr(transparent)]
 pub struct Tile<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K);
@@ -92,7 +92,7 @@ impl GroupableQuery for Qry<'_, Tile> {
 impl GroupableQuery for Qry<'_, Caret<Tile>> {
     type Group = Line;
     fn to_group(self) -> <Self::Kinds as QueryKinds>::Query<Self::Group> {
-        self.to(Line::new(self.node, self.node, self.direction))
+        self.to((*self).into())
     }
 }
 
@@ -107,7 +107,7 @@ where
         match value.variants() {
             Node::Tile(tile) => Ok(tile),
             Node::Surface(other) => WrongKindSnafu {
-                expected: TypeId::of::<Tile>(),
+                expected: type_name::<Tile>(),
                 found: *other,
             }
             .fail(),
@@ -121,20 +121,6 @@ impl ToEnumQuery for Qry<'_, Tile> {
     fn wrap(self) -> <Self::Kinds as QueryKinds>::Query<Self::Enum> {
         self.to((*self).into())
     }
-}
-
-fn _resolve(qry: Qry<Tile>) -> Result<Tile, KeyedError<Tile, WrongKindError<Surface>>> {
-    (|| {
-        ensure!(
-            qry.graph.containing_surfaces.contains_key(qry.as_ref()),
-            WrongKindSnafu {
-                expected: TypeId::of::<Tile>(),
-                found: Surface(qry.0),
-            }
-        );
-        Ok(*qry)
-    })()
-    .with_context(|_| KeyedSnafu { key: *qry })
 }
 
 impl<C, K, Q, E, F> KeyResolver<Tile<K>> for C

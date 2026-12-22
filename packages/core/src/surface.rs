@@ -14,12 +14,12 @@ use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, ensure};
-use std::any::TypeId;
+use std::any::{TypeId, type_name};
 use std::error::Error;
 use std::fmt::{Debug, Display};
 use uuid::Uuid;
 
-#[derive(Copy, Clone, Default, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
 #[fmt("%{:?}")]
 #[repr(transparent)]
 pub struct Surface<K = Uuid>(#[serde(bound = "K: Serialize + DeserializeOwned")] pub K);
@@ -130,20 +130,6 @@ impl SurfaceInformation for Qry<'_, Surface> {
     fn gap(&self) -> u16 {
         self.graph.gaps[self.as_ref()]
     }
-}
-
-fn _resolve(qry: Qry<Surface>) -> Result<Surface, KeyedError<Surface, WrongKindError<Tile>>> {
-    (|| {
-        ensure!(
-            !qry.graph.containing_surfaces.contains_key(qry.as_ref()),
-            WrongKindSnafu {
-                expected: TypeId::of::<Surface>(),
-                found: Tile(qry.0),
-            }
-        );
-        Ok(*qry)
-    })()
-    .with_context(|_| KeyedSnafu { key: *qry })
 }
 
 impl<'a, K> From<Qry<'a, K>> for Qry<'a, Surface>

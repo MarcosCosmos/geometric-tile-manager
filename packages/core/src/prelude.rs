@@ -6,8 +6,9 @@ pub use crate::command::{
 };
 pub use crate::coord::ClosestSideExt;
 pub use crate::integrity::Validate;
-pub use crate::iter::NavigationMut;
-pub use crate::iter::{IterableQuery, Navigation};
+pub use crate::iter::{
+    IterableQuery, Navigation, NavigationMut, QueryIterExt, QueryOptionExt, QueryResultExt,
+};
 pub use crate::line::{LineNavigationMut, LineQuery};
 pub use crate::links::LinksQuery;
 pub use crate::query::{

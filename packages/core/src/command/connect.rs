@@ -1,10 +1,10 @@
 use crate::Sign::{Negative, Positive};
-use crate::command::{Nil, UncheckedCommandExecutor};
+use crate::command::UncheckedCommandExecutor;
 use crate::error::{EithErr, KeyedError, KeyedSnafu};
 use crate::error::{LeftSnafu, RightSnafu};
 use crate::prelude::*;
 use crate::query::Qry;
-use crate::{Axis, Cardinal, Graph, Sign, Surface};
+use crate::{Axis, Cardinal, Graph, Nil, Sign, Surface};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu};

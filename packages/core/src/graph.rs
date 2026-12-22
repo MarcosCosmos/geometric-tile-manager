@@ -2,7 +2,7 @@ use crate::area::AreaQuery;
 use crate::caret::Caret;
 use crate::command::transform::SegmentedArea;
 use crate::geometry::{AreaBounds, Axis, Axis::*, AxisBounds, Cardinal, Sign, Sign::*};
-use crate::iter::{IterExt, MapWith};
+use crate::iter::QueryIterExt;
 
 use crate::caret::CaretQuery;
 use crate::line::Line;
@@ -291,7 +291,7 @@ impl Graph {
             for cross_segment in self
                 .to(*segment)
                 .to_segments(!container.axis)
-                .map(|qry| *qry)
+                .keys()
                 .collect::<Vec<_>>()
             {
                 let subcontainer = self.to(cross_segment).to_segmented(container.axis);
@@ -379,7 +379,7 @@ impl Graph {
 
         let removals: Vec<Caret<Tile>> = remove
             .iter()
-            .flat_map(|&remove| self.to(remove).into_iter().map(|qry| *qry))
+            .flat_map(|&remove| self.to(remove).into_iter().keys())
             .collect();
 
         let replacements = add

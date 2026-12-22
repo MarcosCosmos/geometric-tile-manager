@@ -1,9 +1,9 @@
 use crate::area::{Area, AreaQuery};
+use crate::command::UncheckedCommandExecutor;
 use crate::command::transform::{
     IncompatibleSurroundingsSnafu, InsufficientSpaceSnafu, InvertedBoundsSnafu, MalformedSnafu,
     Transform, TransformError, TransformQuery, TransformSurroundings,
 };
-use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, Cardinal, Sign};
@@ -13,7 +13,7 @@ use crate::line::LineQuery;
 use crate::prelude::*;
 use crate::query::{BoundedInformation, GroupInformation, Qry, Query, SidedQuery};
 use crate::surface::SurfaceInformation;
-use crate::{Axis, AxisBounds};
+use crate::{Axis, AxisBounds, Nil};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;

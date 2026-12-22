@@ -10,7 +10,7 @@ use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{AreaBounds, AxisBounds, Cardinal, EAST, NORTH, SOUTH, Sign, WEST};
 use crate::graph::Graph;
-use crate::query::{Auto, Query};
+use crate::query::Query;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use std::error::Error;
@@ -23,7 +23,7 @@ use crate::prelude::*;
 use crate::query::Qry;
 use crate::surface::Surface;
 use crate::tile::Tile;
-use crate::{Axis, Node, transform_key_resolver};
+use crate::{Auto, Axis, Node, transform_key_resolver};
 use geotm_macros::Shorthand;
 use snafu::{ResultExt, ensure};
 
@@ -32,7 +32,7 @@ use snafu::{ResultExt, ensure};
 /// It always results in space being subtracted from each of the selection's areas.
 /// It has the loosest requirements: only that there is some non-zero area in the row/column around the line.
 /// Unlike other selections, it will never expand the selection line.
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("AddTile({target:?}, {shape:?})")]
 pub struct AddTile<K, S> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
@@ -196,24 +196,22 @@ impl ShapeResolver<AddTile<Caret<Surface>, Auto>> for Graph {
     }
 }
 
-impl<C, S> ShapeResolver<AddTile<Caret<Node>, S>> for C
+impl<C, S, R, P, E, F> ShapeResolver<AddTile<Caret<Node>, S>> for C
 where
     S: Copy + Display + Debug + 'static,
+    R: Copy,
+    P: Copy,
+    E: Error + 'static,
+    F: Error + 'static,
     Self: QueryFactory
-        + ShapeResolver<AddTile<Caret<Tile>, S>>
-        + ShapeResolver<AddTile<Caret<Surface>, Auto>>,
+        + ShapeResolver<AddTile<Caret<Tile>, S>, Resolved = R, Error = E>
+        + ShapeResolver<AddTile<Caret<Surface>, Auto>, Resolved = P, Error = F>,
 {
-    type Resolved = Node<
-        <Self as ShapeResolver<AddTile<Caret<Tile>, S>>>::Resolved,
-        <Self as ShapeResolver<AddTile<Caret<Surface>, Auto>>>::Resolved,
-    >;
-    type Error = EithErr<
-        <Self as ShapeResolver<AddTile<Caret<Tile>, S>>>::Error,
-        <Self as ShapeResolver<AddTile<Caret<Surface>, Auto>>>::Error,
-    >;
+    type Resolved = Node<R, P>;
+    type Error = EithErr<E, F>;
 
     fn resolve_shape(&self, key: AddTile<Caret<Node>, S>) -> Result<Self::Resolved, Self::Error> {
-        let result: Result<Self::Resolved, Self::Error> = match self.to(key.target).variants() {
+        match self.to(key.target).variants() {
             Node::Tile(tile) => self
                 .resolve_shape(AddTile::new(*tile, key.shape))
                 .map(Self::Resolved::Tile)
@@ -222,8 +220,7 @@ where
                 .resolve_shape(AddTile::new(*surface, Auto))
                 .map(Self::Resolved::Surface)
                 .context(RightSnafu),
-        };
-        result
+        }
     }
 }
 

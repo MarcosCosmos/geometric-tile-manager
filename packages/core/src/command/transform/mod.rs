@@ -20,7 +20,7 @@ use std::error::Error;
 use std::fmt::{Debug, Display};
 
 /// todo: transforming a surface by one axis might get weird with the gap so I'll have to redesign the params?
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("Transform({target:?}, {shape:?})")]
 pub struct Transform<T, S> {
     #[serde(bound = "T: Serialize + DeserializeOwned")]

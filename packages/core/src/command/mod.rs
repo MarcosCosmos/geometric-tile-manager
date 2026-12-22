@@ -10,12 +10,7 @@ pub mod delete;
 pub mod select;
 pub mod transform;
 
-/// A displayable version of Option
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Shorthand)]
-#[fmt("\u{2205}")]
-pub struct Nil;
-
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Shorthand)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Shorthand)]
 #[fmt("Response({resolved_key:?}, {outcome:?})")]
 pub struct Response<K, O> {
     #[serde(bound = "K: Serialize")]

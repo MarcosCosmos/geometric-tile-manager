@@ -8,13 +8,6 @@ use std::fmt::{Debug, Display, Formatter};
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
 
-/// Some part of a command that should be automatically inferred
-/// The main example of this in core is the shape for [`AddTile<Caret<Surface>, Auto>`](crate::AddTile),
-/// where the shape has to be exactly that of containing surface.
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("*")]
-pub struct Auto;
-
 pub trait Query: Sized + Copy {
     type Kinds: QueryKinds;
     fn graph(&self) -> &Graph;

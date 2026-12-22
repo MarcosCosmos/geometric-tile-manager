@@ -1,34 +1,22 @@
-use super::{Nil, UncheckedCommandExecutor};
+use super::UncheckedCommandExecutor;
+use crate::Sign::{Negative, Positive};
 use crate::coord::ClosestToCoordExt;
 use crate::error::{KeyedError, KeyedSnafu};
-use crate::manager::{History, Selection, TileManager};
-use crate::{Area, Cardinal, Caret, Graph, Node, Qry, prelude::*};
+use crate::manager::{History, Selection, SelectionZone, TileManager};
+use crate::{Area, Cardinal, Caret, Current, Graph, Line, Nil, Node, Qry, Sign, Tile, prelude::*};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
-use snafu::{ResultExt, Snafu};
+use snafu::ResultExt;
 use std::fmt::{Debug, Display};
 use std::ops::Deref;
-
-/// Nothing is focused
-#[derive(Debug, Snafu)]
-#[snafu(visibility(pub(crate)))]
-pub struct NoFocusError;
 
 #[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("Focus({:?})")]
 pub struct Focus<K>(pub K);
 
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("Select({:?})")]
 pub struct Select<K>(pub K);
-
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("ClearSelection")]
-pub struct ClearSelection;
-
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
-#[fmt("@")]
-pub struct Current;
 
 pub struct FocusNavigator<'a> {
     graph: &'a Graph,
@@ -73,8 +61,7 @@ impl Navigation for FocusNavigator<'_> {
     fn peek(&self, direction: Cardinal) -> Option<Caret<Node>> {
         let current = self.graph.to(**self);
         let old_side = current.direction;
-        let historical_location =
-            self.history[current.to_surface().deref()][!direction.axis];
+        let historical_location = self.history[current.to_surface().deref()][!direction.axis];
 
         match current.variants() {
             Node::Tile(current)
@@ -129,7 +116,7 @@ impl Navigation for FocusNavigator<'_> {
                 candidates
                     .into_iter()
                     .min_by_key(|caret| caret.bounds().axis_bounds.distance_to(historical_location))
-                    .map(|qry| *qry)
+                    .key()
                 // .or_else(||Caret::new(current.node, direction).into())
             }
         }
@@ -143,7 +130,8 @@ impl CaretNavigationMut<Node> for FocusNavigator<'_> {
 
     fn set_direction(&mut self, direction: Cardinal) {
         self.caret.direction = direction;
-        self.history.update(self.graph.to(*self.caret), direction.axis);
+        self.history
+            .update(self.graph.to(*self.caret), direction.axis);
     }
 }
 
@@ -172,73 +160,129 @@ impl NavigationMut for FocusNavigator<'_> {
 }
 
 impl<'a> Selector<'a> {
-    pub fn new(
-        graph: &'a Graph,
-        selection: &'a mut Selection,
-        history: &'a mut History,
-    ) -> Self {
+    pub fn new(graph: &'a Graph, selection: &'a mut Selection, history: &'a mut History) -> Self {
         Self {
             graph,
             selection,
-            history
+            history,
         }
     }
 
     fn step(&mut self, direction: Cardinal) -> Option<&mut Self> {
         let cursor = self.history[self.graph.to(self.selection.caret).to_surface().deref()];
 
-        let next_caret = match self.graph.to(self.selection.caret).variants() {
-            Node::Surface(mut surface_caret) => {
-                if let Some(area) = surface_caret.to_node().to_interior() {
-                    self.selection.area = Some(*area);
-                    area.to_side(direction)
-                        .into_iter()
-                        .closest_to(cursor)
-                        .unwrap()
-                        .wrap()
-                } else {
-                    surface_caret.direction = direction;
-                    surface_caret.wrap()
-                }
-            },
-            Node::Tile(tile_caret) => {
-                let area = if let Some(area) = self.selection.area {
-                    self.graph.to(area)
-                } else {
-                    let area = tile_caret.to_node().to_group();
-                    self.selection.area = Some(*area);
-                    area
-                };
-                let line = if direction.axis == tile_caret.direction.axis {
-                    let mut line = area.to_side(tile_caret.direction);
+        if let Some(line) = self
+            .graph
+            .to(self.selection.caret)
+            .variants()
+            .surface()
+            .and_then(|surface_caret| surface_caret.to_interior())
+        {
+            self.selection.zone = SelectionZone::Line(*line);
+            self.selection.caret = *line.into_iter().closest_to(cursor).unwrap().wrap()
+        }
+
+        let caret = &mut self.selection.caret;
+
+        match self.selection.zone {
+            SelectionZone::Area(mut area) => {
+                let line = self.graph.to(area.side(caret.direction));
+
+                let target_line = if direction.axis == line.direction.axis {
                     let mut siblings = line.to_siblings(direction.sign);
-                    if direction.sign == tile_caret.direction.sign {
-                        line = siblings.find(|sib| sib.direction.sign == direction.sign)?;
-                        self.selection.area = Some(*area.with_side(*line));
-                    } else {
-                        line = siblings.next()?;
-                        if *line == *area.to_side(!tile_caret.direction) {
-                            // without this we would be creating an invalid and inverted area, instead we should flip the caret.
-                            line = area.to_side(direction);
+                    if direction.sign != caret.direction.sign
+                        && let Some(opp) = siblings
+                            .next()
+                            .filter(|line| (*line).deref() == &area.side(direction))
+                    {
+                        if opp.to_singular().is_some() {
+                            self.selection.zone = SelectionZone::Caret;
                         } else {
-                            line = siblings.find(|sib| sib.direction.sign != direction.sign)?;
-                            self.selection.area = Some(*area.with_side(*line));
+                            self.selection.zone = SelectionZone::Line(*opp);
+                        }
+                        opp
+                    } else {
+                        let next_line =
+                            siblings.find(|sib| sib.direction.sign == caret.direction.sign)?;
+                        area.set_side(*next_line);
+                        if area.into_singular().is_some() {
+                            self.selection.zone = SelectionZone::Caret;
+                        } else {
+                            self.selection.zone = SelectionZone::Area(area);
+                        }
+                        next_line
+                    }
+                } else {
+                    self.graph.to(area.side(direction))
+                };
+                *caret = *target_line.into_iter().closest_to(cursor).unwrap().wrap();
+            }
+            SelectionZone::Line(line) => {
+                let mut line = self.graph.to(line);
+                if direction.axis == line.direction.axis {
+                    let mut next_line = line.to_siblings(direction.sign).next()?;
+                    if direction.sign == line.direction.sign && next_line.direction == !line.direction {
+                        std::mem::swap(&mut line.direction, &mut next_line.direction);
+                    }
+                    self.selection.zone = SelectionZone::Area(Area::from_lines(*line, *next_line));
+                    *caret = *next_line.into_iter().closest_to(cursor).unwrap().wrap();
+                } else {
+                    let focus_sign = Sign::ALL
+                        .into_iter()
+                        .find(|&sign| line[sign].as_ref() == caret.node.as_ref())
+                        .unwrap();
+                    let next_node = self
+                        .graph
+                        .to(line)
+                        .to_end(focus_sign)
+                        .peek(direction.sign)?
+                        .node;
+
+                    caret.node = next_node.into();
+                    self.selection.zone = if line[!focus_sign] == next_node {
+                        SelectionZone::Caret
+                    } else {
+                        line[focus_sign] = next_node;
+                        SelectionZone::Line(*line)
+                    };
+                };
+            }
+            SelectionZone::Caret => match self.graph.to(*caret).variants() {
+                Node::Surface(_) => {
+                    caret.direction = direction;
+                }
+                Node::Tile(tile_caret) => {
+                    if direction.axis == tile_caret.direction.axis {
+                        if direction.sign == tile_caret.direction.sign {
+                            if let Some(sib) = tile_caret
+                                .to_group()
+                                .to_siblings(direction.sign)
+                                .find(|sib| sib.direction.sign == direction.sign)
+                            {
+                                self.selection.zone = SelectionZone::Area(Area::from_lines(
+                                    Caret::new(tile_caret.node, !direction).into(),
+                                    *sib,
+                                ));
+                                *caret = *sib.into_iter().closest_to(cursor).unwrap().wrap();
+                            }
+                        } else {
+                            caret.direction.sign = direction.sign;
+                        }
+                    } else {
+                        if let Some(sib) = tile_caret.peek(direction.sign) {
+                            let mut line: Line = (*tile_caret).into();
+                            line[direction.sign] = sib.node;
+                            caret.node = sib.node.into();
+                            self.selection.zone = SelectionZone::Line(line);
+                        } else {
+                            caret.direction = direction;
                         }
                     }
-                    line
-                } else {
-                    area.to_side(direction)
-                };
-                line
-                    .into_iter()
-                    .closest_to(cursor)
-                    .unwrap()
-                    .wrap()
-            }
-        };
+                }
+            },
+        }
 
-        self.selection.caret = *next_caret;
-        self.history.update(next_caret, direction.axis);
+        self.history.update(self.graph.to(*caret), direction.axis);
         Some(self)
     }
 }
@@ -247,7 +291,13 @@ impl UncheckedCommandExecutor<Focus<Caret<Node>>> for TileManager {
     type Outcome = Caret<Node>;
 
     fn execute(&mut self, command: Focus<Caret<Node>>) -> Self::Outcome {
-        self.navigate_or_set_focus(command.0).set_target(command.0);
+        let had_some = self.current_selection().is_some();
+        let mut nav =self.navigate_or_set_focus(command.0);
+        if had_some && nav.node == command.0.node {
+            nav.set_direction(command.0.direction);
+        } else {
+            nav.set_target(command.0);
+        }
         command.0
     }
 }
@@ -272,11 +322,11 @@ impl UncheckedCommandExecutor<Select<Cardinal>> for TileManager {
     }
 }
 
-impl UncheckedCommandExecutor<ClearSelection> for TileManager {
+impl UncheckedCommandExecutor<Select<Nil>> for TileManager {
     type Outcome = Nil;
 
-    fn execute(&mut self, command: ClearSelection) -> Self::Outcome {
-        self.clear_selection_area();
+    fn execute(&mut self, command: Select<Nil>) -> Self::Outcome {
+        self.clear_selection_zone();
         Nil
     }
 }
@@ -301,10 +351,11 @@ where
 impl KeyResolver<Focus<Cardinal>> for TileManager {
     type Resolved = Focus<Cardinal>;
 
-    type Error = KeyedError<Focus<Cardinal>, <Self as KeyResolver<Current>>::Error>;
+    type Error = KeyedError<Focus<Cardinal>, <Self as KeyResolver<Current<Caret<Node>>>>::Error>;
 
     fn resolve(&self, key: Focus<Cardinal>) -> Result<Self::Resolved, Self::Error> {
-        self.resolve(Current).with_context(|_| KeyedSnafu { key })?;
+        self.resolve(Current::<Caret<Node>>::default())
+            .with_context(|_| KeyedSnafu { key })?;
         Ok(key)
     }
 }
@@ -312,20 +363,21 @@ impl KeyResolver<Focus<Cardinal>> for TileManager {
 impl KeyResolver<Select<Cardinal>> for TileManager {
     type Resolved = Select<Cardinal>;
 
-    type Error = KeyedError<Select<Cardinal>, <Self as KeyResolver<Current>>::Error>;
+    type Error = KeyedError<Select<Cardinal>, <Self as KeyResolver<Current<Caret<Node>>>>::Error>;
 
     fn resolve(&self, key: Select<Cardinal>) -> Result<Self::Resolved, Self::Error> {
-        self.resolve(Current).with_context(|_| KeyedSnafu { key })?;
+        self.resolve(Current::<Caret<Node>>::default())
+            .with_context(|_| KeyedSnafu { key })?;
         Ok(key)
     }
 }
 
-impl KeyResolver<ClearSelection> for TileManager {
-    type Resolved = ClearSelection;
+impl KeyResolver<Select<Nil>> for TileManager {
+    type Resolved = Select<Nil>;
 
     type Error = !;
 
-    fn resolve(&self, key: ClearSelection) -> Result<Self::Resolved, Self::Error> {
+    fn resolve(&self, key: Select<Nil>) -> Result<Self::Resolved, Self::Error> {
         Ok(key)
     }
 }

@@ -1,37 +1,87 @@
+use crate::command::UncheckedCommandExecutor;
 use crate::command::select::{FocusNavigator, Selector};
-use crate::command::{
-    UncheckedCommandExecutor,
-    select::{Current, NoFocusError, NoFocusSnafu},
-};
 use crate::coord::{ClosestSideExt, ClosestToCoordExt};
-use crate::error::{KeyedError, KeyedSnafu};
+use crate::error::{
+    EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu, WrongKindError, WrongKindSnafu,
+};
 use crate::node::NodeNotFound;
 use crate::prelude::*;
 use crate::query::QueryFactory;
 use crate::{
     AddSurface, AddTile, Area, Auto, Axis, AxisBounds, AxisShape, Cardinal, Caret, Coord,
-    DeleteSurface, DeleteTile, Diagonal, Focus, Graph, Line, Node, Qry, Surface, SurfaceShape,
-    Tile, Transform, WEST,
+    DeleteSurface, DeleteTile, Diagonal, Focus, Graph, Line, Node, Qry, Sign, Surface,
+    SurfaceShape, Tile, Transform, WEST,
 };
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
-use snafu::ResultExt;
+use snafu::{OptionExt, ResultExt, Snafu};
+use std::any::type_name;
 use std::collections::HashMap;
-use std::fmt::Debug;
+use std::error::Error;
+use std::fmt::{Debug, Display};
+use std::marker::PhantomData;
 use std::ops::Deref;
 use uuid::Uuid;
 
+/// Nothing is selected
+#[derive(Debug, Snafu)]
+#[snafu(visibility(pub(crate)))]
+pub struct NoCurrentError;
+
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[fmt("@")]
+pub struct Current<K = Selection>(PhantomData<K>);
+
+impl<K> Default for Current<K> {
+    fn default() -> Self {
+        Self(PhantomData)
+    }
+}
+
+#[derive(Copy, Clone, Default, Serialize, Deserialize, Shorthand)]
+#[fmt("{}")]
+pub enum SelectionZone {
+    Area(Area),
+    Line(Line),
+    /// The selection zone is just the caret, which is stored at [`Selection.caret`] rather than being duplicated in this enum
+    #[fmt("Caret")]
+    #[default]
+    Caret,
+}
+
 #[derive(Copy, Clone, Serialize, Deserialize, Shorthand)]
-#[fmt("@{caret:?}:{area:?}")]
+#[fmt("@{caret}:{zone:?}")]
 pub struct Selection {
     pub caret: Caret<Node>,
-    pub area: Option<Area>,
+    pub zone: SelectionZone,
 }
 
 impl Selection {
     /// The side of the selected area (if any) corresponding to the selected caret
-    pub fn line(&self) -> Option<Line> {
-        self.area.map(|area| area.side(self.caret.direction))
+    pub fn effective_area(&self) -> Option<Area> {
+        match self.zone {
+            SelectionZone::Area(area) => Some(area),
+            SelectionZone::Line(line) => Some(Area::from_lines(
+                line,
+                Line {
+                    direction: !line.direction,
+                    ..line
+                },
+            )),
+            SelectionZone::Caret => self.caret.node.tile().map(Into::into),
+        }
+    }
+
+    pub fn effective_line(&self) -> Option<Line> {
+        match self.zone {
+            SelectionZone::Area(area) => Some(area.side(self.caret.direction)),
+            SelectionZone::Line(line) => Some(line),
+            SelectionZone::Caret => self
+                .caret
+                .node
+                .tile()
+                .map(|tile| Line::new(tile, tile, self.caret.direction)),
+        }
     }
 }
 
@@ -100,13 +150,18 @@ impl TileManager {
     }
 
     pub fn current_cursor(&self) -> Option<Coord> {
-        Some(self.meta
-            .history[self.graph.to(self.current_selection()?.caret).to_surface().deref()])
+        Some(
+            self.meta.history[self
+                .graph
+                .to(self.current_selection()?.caret)
+                .to_surface()
+                .deref()],
+        )
     }
 
-    pub fn clear_selection_area(&mut self) {
+    pub fn clear_selection_zone(&mut self) {
         if let Some(ref mut selection) = self.meta.selection {
-            selection.area = None;
+            selection.zone = SelectionZone::Caret;
         }
     }
 
@@ -120,15 +175,19 @@ impl TileManager {
                 .contains_key(selection.caret.node.as_ref())
             {
                 self.meta.selection = None;
-            } else if let Some(_area) = selection.area
-                && Diagonal::ALL.into_iter().any(|_dir| {
-                    !self
-                        .graph
-                        .bounds
-                        .contains_key(selection.caret.node.as_ref())
-                })
-            {
-                selection.area = None;
+            } else {
+                let stale = match &selection.zone {
+                    SelectionZone::Area(area) => Diagonal::ALL
+                        .into_iter()
+                        .any(|dir| !self.graph.bounds.contains_key(area[dir].as_ref())),
+                    SelectionZone::Line(line) => Sign::ALL
+                        .into_iter()
+                        .any(|sign| !self.graph.bounds.contains_key(line[sign].as_ref())),
+                    SelectionZone::Caret => false,
+                };
+                if stale {
+                    selection.zone = SelectionZone::Caret;
+                }
             }
         }
         self.meta.history.prune(&self.graph);
@@ -141,7 +200,10 @@ impl TileManager {
         if self.meta.selection.is_none() {
             let caret = f(self);
             self.meta.history.center_on(self.graph.to(caret));
-            self.meta.selection = Some(Selection { caret, area: None });
+            self.meta.selection = Some(Selection {
+                caret,
+                zone: SelectionZone::Caret,
+            });
         }
     }
 
@@ -152,7 +214,7 @@ impl TileManager {
             selection: Some(ref mut selection),
         } = self.meta
         {
-            selection.area = None;
+            selection.zone = SelectionZone::Caret;
             Some(FocusNavigator::new(
                 &self.graph,
                 &mut selection.caret,
@@ -170,11 +232,7 @@ impl TileManager {
             selection: Some(ref mut selection),
         } = self.meta
         {
-            Some(Selector::new(
-                &self.graph,
-                selection,
-                history,
-            ))
+            Some(Selector::new(&self.graph, selection, history))
         } else {
             None
         }
@@ -260,17 +318,224 @@ impl KeyResolver<Coord> for TileManager {
     }
 }
 
-// todo: current will be generic with 4 types: node, caret, area, line.
-impl KeyResolver<Current> for TileManager {
-    type Resolved = Caret<Node>;
-    type Error = KeyedError<Current, NoFocusError>;
+impl KeyResolver<Current<Selection>> for TileManager {
+    type Resolved = Selection;
+    type Error = KeyedError<Current<Selection>, NoCurrentError>;
 
-    fn resolve(&self, key: Current) -> Result<Self::Resolved, Self::Error> {
+    fn resolve(&self, key: Current<Selection>) -> Result<Self::Resolved, Self::Error> {
+        if let Some(&result) = self.current_selection() {
+            Ok(result)
+        } else {
+            NoCurrentSnafu.fail().with_context(|_| KeyedSnafu { key })
+        }
+    }
+}
+
+impl KeyResolver<Current<Caret<Node>>> for TileManager {
+    type Resolved = Caret<Node>;
+    type Error = KeyedError<Current<Caret<Node>>, NoCurrentError>;
+
+    fn resolve(&self, key: Current<Caret<Node>>) -> Result<Self::Resolved, Self::Error> {
         if let Some(result) = self.current_selection() {
             Ok(result.caret)
         } else {
-            NoFocusSnafu.fail().with_context(|_| KeyedSnafu { key })
+            NoCurrentSnafu.fail().with_context(|_| KeyedSnafu { key })
         }
+    }
+}
+
+impl KeyResolver<Current<Node>> for TileManager {
+    type Resolved = Node;
+    type Error = KeyedError<Current<Node>, NoCurrentError>;
+
+    fn resolve(&self, key: Current<Node>) -> Result<Self::Resolved, Self::Error> {
+        if let Some(result) = self.current_selection() {
+            Ok(result.caret.node)
+        } else {
+            NoCurrentSnafu.fail().with_context(|_| KeyedSnafu { key })
+        }
+    }
+}
+
+impl KeyResolver<Current<Tile>> for TileManager {
+    type Resolved = Tile;
+    type Error = KeyedError<Current<Tile>, EithErr<NoCurrentError, WrongKindError<Surface>>>;
+
+    fn resolve(&self, key: Current<Tile>) -> Result<Self::Resolved, Self::Error> {
+        (|| {
+            let selection = self
+                .current_selection()
+                .ok_or(NoCurrentError)
+                .context(LeftSnafu)?;
+            match selection.caret.node {
+                Node::Tile(tile) => Ok(tile),
+                Node::Surface(surface) => WrongKindSnafu {
+                    expected: type_name::<Tile>(),
+                    found: surface,
+                }
+                .fail()
+                .context(RightSnafu),
+            }
+        })()
+        .with_context(|_| KeyedSnafu { key })
+    }
+}
+
+impl KeyResolver<Current<Surface>> for TileManager {
+    type Resolved = Surface;
+    type Error = KeyedError<Current<Surface>, EithErr<NoCurrentError, WrongKindError<Tile>>>;
+
+    fn resolve(&self, key: Current<Surface>) -> Result<Self::Resolved, Self::Error> {
+        (|| {
+            let selection = self
+                .current_selection()
+                .ok_or(NoCurrentError)
+                .context(LeftSnafu)?;
+            match selection.caret.node {
+                Node::Tile(tile) => WrongKindSnafu {
+                    expected: type_name::<Surface>(),
+                    found: tile,
+                }
+                .fail()
+                .context(RightSnafu),
+                Node::Surface(surface) => Ok(surface),
+            }
+        })()
+        .with_context(|_| KeyedSnafu { key })
+    }
+}
+
+impl KeyResolver<Current<Caret<Tile>>> for TileManager {
+    type Resolved = Caret<Tile>;
+    type Error =
+        KeyedError<Current<Caret<Tile>>, EithErr<NoCurrentError, WrongKindError<Caret<Surface>>>>;
+
+    fn resolve(&self, key: Current<Caret<Tile>>) -> Result<Self::Resolved, Self::Error> {
+        (|| {
+            let selection = self
+                .current_selection()
+                .ok_or(NoCurrentError)
+                .context(LeftSnafu)?;
+            match self.to(selection.caret).variants() {
+                Node::Tile(tile) => Ok(*tile),
+                Node::Surface(surface) => WrongKindSnafu {
+                    expected: type_name::<Caret<Tile>>(),
+                    found: *surface,
+                }
+                .fail()
+                .context(RightSnafu),
+            }
+        })()
+        .with_context(|_| KeyedSnafu { key })
+    }
+}
+
+impl KeyResolver<Current<Caret<Surface>>> for TileManager {
+    type Resolved = Caret<Surface>;
+    type Error =
+        KeyedError<Current<Caret<Surface>>, EithErr<NoCurrentError, WrongKindError<Caret<Tile>>>>;
+
+    fn resolve(&self, key: Current<Caret<Surface>>) -> Result<Self::Resolved, Self::Error> {
+        (|| {
+            let selection = self
+                .current_selection()
+                .ok_or(NoCurrentError)
+                .context(LeftSnafu)?;
+            match self.to(selection.caret).variants() {
+                Node::Tile(tile) => WrongKindSnafu {
+                    expected: type_name::<Caret<Surface>>(),
+                    found: *tile,
+                }
+                .fail()
+                .context(RightSnafu),
+                Node::Surface(surface) => Ok(*surface),
+            }
+        })()
+        .with_context(|_| KeyedSnafu { key })
+    }
+}
+
+impl KeyResolver<Current<Area>> for TileManager {
+    type Resolved = Area;
+    type Error = KeyedError<Current<Area>, EithErr<NoCurrentError, WrongKindError<Surface>>>;
+
+    fn resolve(&self, key: Current<Area>) -> Result<Self::Resolved, Self::Error> {
+        (|| {
+            let selection = self
+                .current_selection()
+                .ok_or(NoCurrentError)
+                .context(LeftSnafu)?;
+            if let Some(area) = selection.effective_area() {
+                Ok(area)
+            } else {
+                WrongKindSnafu {
+                    expected: type_name::<Tile>(),
+                    found: selection.caret.node.unwrap_surface(),
+                }
+                .fail()
+                .context(RightSnafu)
+            }
+        })()
+        .with_context(|_| KeyedSnafu { key })
+    }
+}
+
+impl KeyResolver<Current<Line>> for TileManager {
+    type Resolved = Line;
+    type Error = KeyedError<Current<Line>, EithErr<NoCurrentError, WrongKindError<Surface>>>;
+
+    fn resolve(&self, key: Current<Line>) -> Result<Self::Resolved, Self::Error> {
+        (|| {
+            let selection = self
+                .current_selection()
+                .ok_or(NoCurrentError)
+                .context(LeftSnafu)?;
+            if let Some(line) = selection.effective_line() {
+                Ok(line)
+            } else {
+                WrongKindSnafu {
+                    expected: type_name::<Tile>(),
+                    found: selection.caret.node.unwrap_surface(),
+                }
+                .fail()
+                .context(RightSnafu)
+            }
+        })()
+        .with_context(|_| KeyedSnafu { key })
+    }
+}
+
+impl<C, S, R, P, E, F> ShapeResolver<AddTile<Selection, S>> for C
+where
+    S: Copy + Display + Debug + 'static,
+    R: Copy,
+    P: Copy,
+    E: Error + 'static,
+    F: Error + 'static,
+    Self: QueryFactory
+        + ShapeResolver<AddTile<Line, S>, Resolved = R, Error = E>
+        + ShapeResolver<AddTile<Caret<Surface>, S>, Resolved = P, Error = F>,
+{
+    type Resolved = Node<R, P>;
+    type Error = KeyedError<AddTile<Selection, S>, EithErr<E, F>>;
+
+    fn resolve_shape(&self, key: AddTile<Selection, S>) -> Result<Self::Resolved, Self::Error> {
+        if let Some(line) = key.target.effective_line() {
+            self.resolve_shape(AddTile::new(line, key.shape))
+                .map(Self::Resolved::Tile)
+                .context(LeftSnafu)
+        } else {
+            self.resolve_shape(AddTile::new(
+                Caret::new(
+                    key.target.caret.node.unwrap_surface(),
+                    key.target.caret.direction,
+                ),
+                key.shape,
+            ))
+            .map(Self::Resolved::Surface)
+            .context(RightSnafu)
+        }
+        .with_context(|_| KeyedSnafu { key })
     }
 }
 

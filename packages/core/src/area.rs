@@ -4,11 +4,14 @@ use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_WEST, SOUTH, Sign, WEST,
 };
-use crate::iter::RangeIter;
+use crate::iter::{IterableQuery, Navigation, QueryIterExt, RangeIter};
+use std::cmp::Ordering;
 use std::error::Error;
 
-use crate::line::Line;
+use crate::Caret;
+use crate::line::{Line, LineQuery};
 use crate::node::NodeKey;
+use crate::prelude::{CaretQuery, GroupableQuery};
 use crate::query::{BoundedInformation, GroupInformation, GroupQuery, KeyResolver, Qry};
 use crate::query::{Query, QueryFactory, QueryKinds, SidedQuery};
 use crate::surface::{InteriorQuery, Surface};
@@ -27,7 +30,7 @@ use uuid::Uuid;
 /// but the start or end may or may not result in cutting through some tiles
 /// Note: it is possible for a transform container to start and end with the same pair of ids and have no dividers.
 ///     in this case it is a single row/column or even single tile.
-#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("[{north_west:?}..{north_east:?}..{south_west:?}..{south_east:?}]")]
 pub struct Area<K = Tile> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
@@ -66,7 +69,7 @@ impl From<Area<Uuid>> for Area {
 }
 
 impl<K> Area<K> {
-    pub fn new(north_west: K, north_east: K, south_west: K, south_east: K) -> Self {
+    pub const fn new(north_west: K, north_east: K, south_west: K, south_east: K) -> Self {
         Self {
             north_west,
             north_east,
@@ -75,12 +78,49 @@ impl<K> Area<K> {
         }
     }
 
+    pub fn from_lines(a: Line<K>, b: Line<K>) -> Self
+    where
+        K: Copy,
+    {
+        let mut result = Self::new(a[Negative], a[Negative], a[Negative], a[Negative]);
+        result.set_side(a);
+        result.set_side(b);
+        result
+    }
+
     pub fn side(&self, direction: Cardinal) -> Line<K>
     where
         K: Copy,
     {
         let [neg, pos] = direction.to_diagonals();
         Line::new(self[neg], self[pos], direction)
+    }
+
+    pub fn set_side(&mut self, side: Line<K>) {
+        let Line {
+            negative,
+            positive,
+            direction,
+        } = side;
+        for (dir, node) in side
+            .direction
+            .to_diagonals()
+            .into_iter()
+            .zip([negative, positive])
+        {
+            self[dir] = node;
+        }
+    }
+
+    pub fn into_singular(self) -> Option<K> where K: Copy + PartialEq {
+        let mut deduped = Diagonal::ALL.into_iter().map(|dir| self[dir]).dedup();
+        if let Some(first) = deduped.next()
+            && deduped.next().is_none()
+        {
+            Some(first)
+        } else {
+            None
+        }
     }
 }
 
@@ -109,10 +149,7 @@ impl<K> Index<Diagonal> for Area<K> {
     }
 }
 
-impl<K> IndexMut<Diagonal> for Area<K>
-where
-    K: NodeKey,
-{
+impl<K> IndexMut<Diagonal> for Area<K> {
     fn index_mut(&mut self, index: Diagonal) -> &mut Self::Output {
         match index {
             Diagonal {
@@ -197,14 +234,7 @@ impl GroupQuery for Qry<'_, Area> {
     type Component = Tile;
 
     fn to_singular(self) -> Option<<Self::Kinds as QueryKinds>::Query<Self::Component>> {
-        let mut deduped = Diagonal::ALL.into_iter().map(|dir| self[dir]).dedup();
-        if let Some(first) = deduped.next()
-            && deduped.next().is_none()
-        {
-            Some(self.to(first))
-        } else {
-            None
-        }
+        self.into_singular().map(|tile| self.to(tile))
     }
 }
 
@@ -238,23 +268,21 @@ impl AreaQuery for Qry<'_, Area> {
     }
 
     fn to_segmented(self, axis: Axis) -> SegmentedArea {
-        SegmentedArea::new(self.to_segments(axis).map(|qry| *qry).collect(), axis)
+        SegmentedArea::new(self.to_segments(axis).keys().collect(), axis)
     }
 
     fn to_segments(self, axis: Axis) -> Self::SegmentIter {
-        debug_assert!(self.is_connected()); // is connected should hold even though we do allow non-straight lines.
+        debug_assert!(self.has_valid_bounds()); // is connected should hold even though we do allow non-straight lines.
         self.to_lines(axis)
             .tuples()
-            .map(|(start, end)| start.to(Area::default()).with_side(*start).with_side(*end))
+            .map(|(start, end)| start.to(Area::from_lines(*start, *end)))
     }
 
     /// Constrain an area by updating one of its sides with a line.
     /// Useful for constraining selection areas e.g. delete selections cannot include the deleted tile, and generally need to start from a given line.
     /// Note: the resulting area may become invalid. If not pre-asserted, check with into_validated!
     fn with_side(mut self, side: Line) -> Self {
-        for (dir, sign) in side.direction.to_diagonals().into_iter().zip(Sign::ALL) {
-            self[dir] = side[sign]
-        }
+        self.set_side(side);
         self
     }
 
@@ -264,17 +292,18 @@ impl AreaQuery for Qry<'_, Area> {
     }
 }
 
-impl InteriorQuery for Qry<'_, Area> {
-    fn to_surface(self) -> <<Self as Query>::Kinds as QueryKinds>::Query<Surface> {
-        self.to_corner(NORTH_WEST).to_surface()
+impl Navigation for Qry<'_, Area> {
+    type Direction = Cardinal;
+
+    fn peek(&self, direction: Self::Direction) -> Option<Area> {
+        debug_assert!(self.has_valid_bounds());
+        Some(*self.to_side(direction).to_area(|mut iter| iter.next())?)
     }
 }
 
-impl<'a, K> TryInto<Qry<'a, Tile>> for Qry<'a, Area<Area<K>>> {
-    type Error = !;
-
-    fn try_into(self) -> Result<Qry<'a, Tile>, !> {
-        panic!()
+impl InteriorQuery for Qry<'_, Area> {
+    fn to_surface(self) -> <<Self as Query>::Kinds as QueryKinds>::Query<Surface> {
+        self.to_corner(NORTH_WEST).to_surface()
     }
 }
 
@@ -293,15 +322,15 @@ where
     fn resolve(&self, key: Area<K>) -> Result<Self::Resolved, Self::Error> {
         (|| {
             let qry = (|| {
-                let mut result = Area::<Tile>::default();
-                for dir in Diagonal::ALL {
-                    result[dir] = *self
+                let [a, b, c, d] = Diagonal::ALL.map(|dir| {
+                    Ok(*self
                         .try_to(key[dir])
                         .context(LeftSnafu)?
                         .try_into()
-                        .context(RightSnafu)?
-                }
-                Ok(self.to(result))
+                        .context(RightSnafu)?)
+                });
+
+                Ok(self.to(Area::new(a?, b?, c?, d?)))
             })()
             .context(LeftSnafu)?;
 

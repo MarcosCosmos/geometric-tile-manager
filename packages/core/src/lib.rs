@@ -24,16 +24,22 @@ pub use command::{
     add::{surface::AddSurface, tile::AddTile},
     connect::{Connect, Disconnect},
     delete::{surface::DeleteSurface, tile::DeleteTile},
-    select::{Current, Focus, Select, ClearSelection, FocusNavigator, Selector},
-    transform::{Transform, area::AxisShape, hint::Hint, surface::SurfaceShape},
+    select::{Focus, FocusNavigator, Select, Selector},
+    transform::{
+        Transform,
+        area::AxisShape,
+        hint::{Auto, Hint, Nil},
+        surface::SurfaceShape,
+    },
 };
 pub use coord::Coord;
 pub use geometry::*;
 pub use graph::Graph;
+pub use iter::{IterExt, MapWith, NavIter, RangeIter};
 pub use line::Line;
 pub use links::{Links, Neighbours, SentinelLinks};
-pub use manager::{Selection, TileManager};
+pub use manager::{Current, Selection, TileManager};
 pub use node::Node;
-pub use query::{Auto, Qry, Qryz};
+pub use query::{Qry, Qryz};
 pub use surface::Surface;
 pub use tile::Tile;

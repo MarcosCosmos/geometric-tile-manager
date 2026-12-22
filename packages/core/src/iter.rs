@@ -1,4 +1,5 @@
-use std::iter::{Chain, Once};
+use crate::query::Query;
+use std::iter::{Chain, Map, Once};
 use std::ops::{Deref, DerefMut, Not};
 
 pub trait Navigation: Deref<Target: Copy> {
@@ -192,3 +193,47 @@ where
     }
 }
 impl<T> IterExt for T where T: Iterator + Sized {}
+
+pub trait QueryIterExt<K>: Sized + Iterator<Item: Query + Deref<Target = K>>
+where
+    K: Copy,
+{
+    fn keys(self) -> Map<Self, fn(Self::Item) -> K> {
+        self.map(|qry| *qry)
+    }
+}
+
+impl<T, K> QueryIterExt<K> for T
+where
+    K: Copy,
+    Self: Sized + Iterator<Item: Query + Deref<Target = K>>,
+{
+}
+
+pub trait QueryOptionExt<K> {
+    fn key(self) -> Option<K>;
+}
+
+impl<Q, K> QueryOptionExt<K> for Option<Q>
+where
+    K: Copy,
+    Q: Query + Deref<Target = K>,
+{
+    fn key(self) -> Option<K> {
+        self.map(|qry| *qry)
+    }
+}
+
+pub trait QueryResultExt<K, E> {
+    fn key(self) -> Result<K, E>;
+}
+
+impl<Q, E, K> QueryResultExt<K, E> for Result<Q, E>
+where
+    K: Copy,
+    Q: Query + Deref<Target = K>,
+{
+    fn key(self) -> Result<K, E> {
+        self.map(|qry| *qry)
+    }
+}

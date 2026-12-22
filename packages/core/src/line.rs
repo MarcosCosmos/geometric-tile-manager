@@ -43,7 +43,7 @@ impl From<Line<Uuid>> for Line {
 }
 
 impl<K> Line<K> {
-    pub fn new(negative: K, positive: K, direction: Cardinal) -> Self {
+    pub const fn new(negative: K, positive: K, direction: Cardinal) -> Self {
         Self {
             negative,
             positive,
@@ -56,6 +56,14 @@ impl<K> Line<K> {
         K: Copy,
     {
         Caret::new(self[sign], self.direction)
+    }
+
+    pub fn into_singular(self) -> Option<Caret<K>> where K: Copy + PartialEq {
+        if self[Negative] == self[Positive] {
+            Some(self.end(Negative))
+        } else {
+            None
+        }
     }
 }
 
@@ -137,17 +145,10 @@ impl GroupInformation for Qry<'_, Line> {
 }
 
 impl GroupQuery for Qry<'_, Line> {
-    type Component = Tile;
+    type Component = Caret<Tile>;
 
     fn to_singular(self) -> Option<<Self::Kinds as QueryKinds>::Query<Self::Component>> {
-        let mut deduped = Sign::ALL.into_iter().map(|dir| self[dir]).dedup();
-        if let Some(first) = deduped.next()
-            && deduped.next().is_none()
-        {
-            Some(self.to(first))
-        } else {
-            None
-        }
+        self.into_singular().map(|caret| self.to(caret))
     }
 }
 
@@ -265,8 +266,7 @@ impl LineQuery for Qry<'_, Line> {
         F: FnOnce(NavIter<Self>) -> Option<Self>,
     {
         let opp = f(self.to_siblings(!self.direction.sign))?;
-        let result: Qry<Area> = self.to(Area::default());
-        Some(result.with_side(*self).with_side(*opp))
+        Some(self.to(Area::from_lines(*self, *opp)))
     }
 }
 
@@ -295,45 +295,45 @@ impl Navigation for Qry<'_, Line> {
         if let Some((mut neg, mut pos)) = next {
             if self.direction.sign == direction && self.is_connected() {
                 let candidate = Line::new(neg.node, pos.node, !self.direction);
-                debug_assert!(self.to(candidate).is_connected());
-                Some(candidate)
-            } else {
-                neg.direction = target_side;
-                pos.direction = target_side;
-                let mut neg_location = neg.bounds().side_location;
-                let mut pos_location = pos.bounds().side_location;
+                if self.to(candidate).is_connected() {
+                    return Some(candidate);
+                }
+            }
+            neg.direction = target_side;
+            pos.direction = target_side;
+            let mut neg_location = neg.bounds().side_location;
+            let mut pos_location = pos.bounds().side_location;
+            loop {
                 loop {
-                    loop {
-                        match (direction, neg_location.cmp(&pos_location)) {
-                            (Negative, Ordering::Greater) | (Positive, Ordering::Less)
-                                if let Some(next_neg) = neg_iter.next() =>
-                            {
-                                neg.node = next_neg.node;
-                                neg_location = neg.bounds().side_location;
-                            }
-                            (Negative, Ordering::Less) | (Positive, Ordering::Greater)
-                                if let Some(next_pos) = pos_iter.next() =>
-                            {
-                                pos.node = next_pos.node;
-                                pos_location = pos.bounds().side_location;
-                            }
-                            _ => break,
-                        };
-                    }
+                    match (direction, neg_location.cmp(&pos_location)) {
+                        (Negative, Ordering::Greater) | (Positive, Ordering::Less)
+                            if let Some(next_neg) = neg_iter.next() =>
+                        {
+                            neg.node = next_neg.node;
+                            neg_location = neg.bounds().side_location;
+                        }
+                        (Negative, Ordering::Less) | (Positive, Ordering::Greater)
+                            if let Some(next_pos) = pos_iter.next() =>
+                        {
+                            pos.node = next_pos.node;
+                            pos_location = pos.bounds().side_location;
+                        }
+                        _ => break,
+                    };
+                }
 
-                    let candidate = self.to(Line::new(neg.node, pos.node, target_side));
-                    if !candidate.is_connected()
-                        && let (Some(next_neg), Some(next_pos)) = (neg_iter.next(), pos_iter.next())
-                    {
-                        neg.node = next_neg.node;
-                        pos.node = next_pos.node;
+                let candidate = self.to(Line::new(neg.node, pos.node, target_side));
+                if !candidate.is_connected()
+                    && let (Some(next_neg), Some(next_pos)) = (neg_iter.next(), pos_iter.next())
+                {
+                    neg.node = next_neg.node;
+                    pos.node = next_pos.node;
 
-                        neg_location = neg.bounds().side_location;
-                        pos_location = pos.bounds().side_location;
-                    } else {
-                        debug_assert!(candidate.has_valid_bounds());
-                        break Some(*candidate);
-                    }
+                    neg_location = neg.bounds().side_location;
+                    pos_location = pos.bounds().side_location;
+                } else {
+                    debug_assert!(candidate.has_valid_bounds());
+                    break Some(*candidate);
                 }
             }
         } else {
@@ -394,19 +394,15 @@ where
     fn resolve(&self, key: Line<K>) -> Result<Self::Resolved, Self::Error> {
         (|| {
             let mut qry = (|| {
-                let mut line = Line {
-                    direction: key.direction,
-                    negative: Default::default(),
-                    positive: Default::default(),
-                };
-                for sign in Sign::ALL {
-                    line[sign] = *self
+                let [neg, pos] = Sign::ALL.map(|sign| {
+                    Ok(*self
                         .try_to(key[sign])
                         .context(LeftSnafu)?
                         .try_into()
-                        .context(RightSnafu)?
-                }
-                Ok(self.to(line))
+                        .context(RightSnafu)?)
+                });
+
+                Ok(self.to(Line::new(neg?, pos?, key.direction)))
             })()
             .context(LeftSnafu)?;
 

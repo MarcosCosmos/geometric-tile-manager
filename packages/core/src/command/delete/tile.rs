@@ -1,14 +1,14 @@
 use crate::Sign::{Negative, Positive};
+use crate::command::UncheckedCommandExecutor;
 use crate::command::transform::hint::Hint;
 use crate::command::transform::{
     IncompatibleSurroundingsSnafu, ShapeResolver, TransformError, TransformSurroundings,
 };
-use crate::command::{Nil, UncheckedCommandExecutor};
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::query::KeyResolver;
 use crate::query::{Qry, Query};
 use crate::{
-    AreaBounds, Auto, Axis, Cardinal, Caret, Graph, Line, Sign, Tile, prelude::*,
+    AreaBounds, Auto, Axis, Cardinal, Caret, Graph, Line, Nil, Sign, Tile, prelude::*,
     transform_key_resolver,
 };
 use geotm_macros::Shorthand;
@@ -19,7 +19,7 @@ use snafu::ResultExt;
 use std::error::Error;
 use std::fmt::{Debug, Display};
 
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Default, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
 #[fmt("DeleteTile({target:?}, {shape:?})")]
 pub struct DeleteTile<K, S> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
@@ -254,14 +254,14 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
                                 cross_neg,
                             ))
                             .to_all_opposing()
-                            .map(|qry| *qry),
+                            .key(),
                             self.to(Line::new(
                                 segmented.segments.iter().last().unwrap()[pos_corner],
                                 command.target,
                                 cross_pos,
                             ))
                             .to_all_opposing()
-                            .map(|qry| *qry),
+                            .key(),
                         ],
                         bounds,
                         segmented,
@@ -278,14 +278,14 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
                                 cross_neg,
                             ))
                             .to_all_opposing()
-                            .map(|qry| *qry),
+                            .key(),
                             self.to(Line::new(
                                 command.target,
                                 segmented.segments.iter().last().unwrap()[pos_corner],
                                 cross_pos,
                             ))
                             .to_all_opposing()
-                            .map(|qry| *qry),
+                            .key(),
                         ],
                         bounds,
                         segmented,
@@ -296,8 +296,8 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
                     let area = self.to(neg.area());
                     (
                         [
-                            area.to_side(cross_neg).to_all_opposing().map(|qry| *qry),
-                            area.to_side(cross_pos).to_all_opposing().map(|qry| *qry),
+                            area.to_side(cross_neg).to_all_opposing().key(),
+                            area.to_side(cross_pos).to_all_opposing().key(),
                         ],
                         bounds,
                         neg,
@@ -317,11 +317,7 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
             } else {
                 // cross-axis connections don't need replacements yet, they won't be known until after the transform
                 let side = *caret;
-                let neighbours = caret
-                    .to_neighbours()
-                    .into_iter()
-                    .map(|qry| *qry)
-                    .collect_vec();
+                let neighbours = caret.to_neighbours().into_iter().keys().collect_vec();
                 for neighbour in neighbours {
                     self.disconnect(side, neighbour)
                 }

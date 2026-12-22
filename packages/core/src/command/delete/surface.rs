@@ -1,8 +1,8 @@
-use crate::command::{Nil, UncheckedCommandExecutor};
+use crate::command::UncheckedCommandExecutor;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::prelude::*;
 use crate::query::KeyResolver;
-use crate::{Cardinal, Caret, Graph, Surface};
+use crate::{Cardinal, Caret, Graph, Nil, Surface};
 use geotm_macros::Shorthand;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -43,7 +43,7 @@ impl UncheckedCommandExecutor<DeleteSurface> for Graph {
                 .to_side(dir)
                 .to_neighbours()
                 .into_iter()
-                .map(|qry| *qry)
+                .keys()
                 .collect();
             for neighbour in neighbours {
                 self.disconnect(Caret::new(command.0, dir), neighbour)

@@ -6,65 +6,66 @@ use egui::{
 };
 use geotm_core::Axis::{Horizontal, Vertical};
 use geotm_core::Sign::{Negative, Positive};
+use geotm_core::manager::SelectionZone;
 use geotm_core::{
     AddSurface, AddTile, AreaBounds, Auto, Axis, AxisBounds, Cardinal, Caret, Coord, Current,
-    DeleteTile, EAST, Focus, LineBounds, NORTH, Node, SOUTH, Sign, SurfaceShape, TileManager, WEST,
-    Select, ClearSelection,
-    prelude::*,
+    DeleteTile, EAST, Focus, Line, LineBounds, NORTH, Nil, Node, SOUTH, Select, Sign, SurfaceShape,
+    Tile, TileManager, WEST, prelude::*,
 };
 use std::fmt::{Debug, Display};
 
 pub const TILE_STROKE: Stroke = Stroke {
-    width: 1f32,
+    width: 1.,
     color: Color32::WHITE,
 };
 pub const SURFACE_STROKE: Stroke = Stroke {
-    width: 2f32,
+    width: 2.,
     color: Color32::LIGHT_GRAY,
 };
 
-pub const SURFACE_DASH_LENGTH: f32 = 10f32;
-pub const SURFACE_GAP_LENGTH: f32 = 5f32;
-
+pub const SURFACE_DASH_LENGTH: f32 = 10.;
+pub const SURFACE_GAP_LENGTH: f32 = 5.;
 
 pub const DOT_FILL: Color32 = Color32::TRANSPARENT;
-pub const DOT_RADIUS: f32 = 3f32;
+pub const DOT_RADIUS: f32 = 3.;
 pub const DOT_STROKE: Stroke = Stroke {
-    width: 1f32,
+    width: 1.,
     color: Color32::LIGHT_BLUE,
 };
 
 pub const CROSSHAIR_EXTENT: i32 = DOT_RADIUS as i32;
 pub const CROSSHAIR_STROKE: Stroke = Stroke {
-    width: 1f32,
+    width: 1.,
     color: Color32::LIGHT_BLUE,
 };
 
 pub const SELECTED_STROKE: Stroke = Stroke {
-    width: 2f32,
+    width: 2.,
     color: Color32::LIGHT_BLUE,
 };
 
 pub const NEIGHBOUR_STROKE: Stroke = Stroke {
-    width: 2f32,
+    width: 2.,
     color: Color32::GREEN,
 };
 
 pub const PREDICTION_WRAP_DIST: i32 = 50;
 pub const TRANSFORM_PREDICTION_STROKE: Stroke = Stroke {
-    width: 2f32,
+    width: 2.,
     color: Color32::MAGENTA,
 };
-pub const TRANSFORM_PREDICTION_DASH_LENGTH: f32 = 10f32;
-pub const TRANSORM_PREDICTION_GAP_LENGTH: f32 = 20f32;
+pub const TRANSFORM_PREDICTION_DASH_LENGTH: f32 = 10.;
+pub const TRANSORM_PREDICTION_GAP_LENGTH: f32 = 20.;
 
 pub const DELETE_PREDICTION_STROKE: Stroke = Stroke {
-    width: 2f32,
+    width: 2.,
     color: Color32::RED,
 };
 
-pub const SELECTED_LINE_DASH_LENGTH: f32 = 10f32;
-pub const SELECTED_GAP_LENGTH: f32 = 5f32;
+pub const SELECTED_LINE_DASH_LENGTH: f32 = 10.;
+pub const SELECTED_GAP_LENGTH: f32 = 5.;
+
+pub const TRANSFORM_DELTA: i32 = 5;
 
 trait CoordExt {
     fn into_pos2(self) -> Pos2;
@@ -221,7 +222,7 @@ impl App for Playground {
                         });
                     }
 
-                    let selected_line = selection.line();
+                    let selected_line = selection.effective_line();
                     let surround_line =
                         selected_line.map(|line| self.manager.to(line)).or_else(|| {
                             match caret.variants() {
@@ -275,28 +276,39 @@ impl App for Playground {
                         }
                     }
 
-                    if let Some(line) = selected_line {
-                        let area = selection.area.unwrap();
-                        // now paint the selection
-                        let path = self.manager.to(line).bounds().into_path();
-                        let far_path = self
-                            .manager
-                            .to(area.side(!line.direction))
-                            .bounds()
-                            .into_path();
+                    println!("{:?}", selection);
+                    match selection.zone {
+                        SelectionZone::Area(area) => {
+                            let area = self.manager.to(area);
+                            // now paint the selection
+                            let path = area.to_side(selection.caret.direction).bounds().into_path();
+                            let far_path = area
+                                .to_side(!selection.caret.direction)
+                                .bounds()
+                                .into_path();
 
-                        painter.add(Shape::dotted_line(
-                            &[path[0], far_path[0], far_path[1], path[1]],
-                            SELECTED_STROKE.color,
-                            SELECTED_GAP_LENGTH,
-                            SELECTED_STROKE.width,
-                        ));
-                        painter.add(Shape::dashed_line(
-                            &path,
-                            SELECTED_STROKE,
-                            SELECTED_LINE_DASH_LENGTH,
-                            SELECTED_GAP_LENGTH,
-                        ));
+                            painter.add(Shape::dotted_line(
+                                &[path[0], far_path[0], far_path[1], path[1]],
+                                SELECTED_STROKE.color,
+                                SELECTED_GAP_LENGTH,
+                                SELECTED_STROKE.width,
+                            ));
+                            painter.add(Shape::dashed_line(
+                                &path,
+                                SELECTED_STROKE,
+                                SELECTED_LINE_DASH_LENGTH,
+                                SELECTED_GAP_LENGTH,
+                            ));
+                        }
+                        SelectionZone::Line(line) => {
+                            painter.add(Shape::dashed_line(
+                                &self.manager.to(line).bounds().into_path(),
+                                SELECTED_STROKE,
+                                SELECTED_LINE_DASH_LENGTH,
+                                SELECTED_GAP_LENGTH,
+                            ));
+                        }
+                        SelectionZone::Caret => {}
                     }
 
                     painter.add(Shape::LineSegment {
@@ -366,10 +378,13 @@ impl Playground {
                     };
 
                     match modifiers {
-                        Modifiers { alt: true, ..} => self.manager.try_execute(Select(direction)).log(),
-                        _ => self.manager
-                        .try_execute(Focus(direction))
-                        .log(),
+                        Modifiers { shift: true, .. } => {
+                            self.manager.try_execute(Select(direction)).log()
+                        },
+                        Modifiers { alt: true, .. } => {
+                            self.manager.try_execute(Focus(Caret::new(Current::<Node>::default(), direction))).log()
+                        }
+                        _ => self.manager.try_execute(Focus(direction)).log()
                     }
 
                     break;
@@ -380,7 +395,9 @@ impl Playground {
                     pressed: true,
                     ..
                 } => {
-                    self.manager.try_execute(AddTile::new(Current, Auto)).log();
+                    self.manager
+                        .try_execute(AddTile::<Current, Auto>::default())
+                        .log();
                     println!("result: {:#?}", self.manager.as_ref());
                     debug_assert_integrity!(self);
                     break;
@@ -392,7 +409,7 @@ impl Playground {
                     ..
                 } => {
                     self.manager
-                        .try_execute(DeleteTile::new(Current, Auto))
+                        .try_execute(DeleteTile::<Current<Caret<Tile>>, Auto>::default())
                         .log();
                     println!("result: {:#?}", self.manager.as_ref());
                     debug_assert_integrity!(self);
@@ -404,9 +421,7 @@ impl Playground {
                     pressed: true,
                     ..
                 } => {
-                    self.manager
-                        .try_execute(ClearSelection)
-                        .log();
+                    self.manager.try_execute(Select::<Nil>::default()).log();
                     println!("result: {:#?}", self.manager.as_ref());
                     debug_assert_integrity!(self);
                     break;
