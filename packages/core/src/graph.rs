@@ -126,23 +126,38 @@ impl Graph {
         &mut self,
         node_id: Uuid,
         axis: Axis,
+        affected_bounds: Option<AxisBounds>,
         new_bounds: AxisBounds,
         old_gap_tax: Option<u16>,
-        packing_tiebreaker: Sign,
+        packing_sign: Sign,
     ) {
-        self.bounds.get_mut(&node_id).unwrap()[axis] = new_bounds;
+
+        let node_bounds = &mut self.bounds.get_mut(&node_id).unwrap()[axis];
+        if let Some(affected_bounds) = affected_bounds {
+            let clamped = (*node_bounds).clamp(&affected_bounds);
+            let repair = AxisBounds::new(
+                node_bounds[Negative] - clamped[Negative],
+                node_bounds[Positive] - clamped[Positive],
+            );
+
+            node_bounds[Negative] = new_bounds[Negative] + repair[Negative];
+            node_bounds[Positive] = new_bounds[Positive] + repair[Positive];
+        } else {
+            *node_bounds = new_bounds;
+        }
+
         if let Some(surface) = self.resolve_unchecked(node_id).variants().surface()
             && let Some(interior) = surface.to_interior()
         {
             let segments = interior.to_segmented(axis);
-            self.transform_area(&segments, None, new_bounds, old_gap_tax, packing_tiebreaker);
+            self.transform_area(&segments, None, new_bounds, old_gap_tax, packing_sign);
         }
     }
 
     pub(crate) fn compute_new_bounds(
         &self,
         container: &SegmentedArea,
-        initial_bounds: AxisBounds,
+        affected_bounds: AxisBounds,
         new_bounds: AxisBounds,
         old_gap_tax: Option<u16>,
         packing_sign: Sign,
@@ -157,14 +172,14 @@ impl Graph {
         let new_gap = self.to(container.segments[0]).to_surface().gap() as i32;
         let new_gap_tax = new_gap * (container.segments.len() - 1) as i32;
         let old_gap_tax = old_gap_tax.map(|old| old.into()).unwrap_or(new_gap_tax);
-        let old_container_size = i32::max(0, initial_bounds.extent() as i32 - old_gap_tax);
+        let old_container_size = i32::max(0, affected_bounds.extent() as i32 - old_gap_tax);
         let new_container_size = i32::max(0, new_bounds.extent() as i32 - new_gap_tax);
         let (mut extents, repairs): (Vec<i32>, Vec<AxisBounds>) = container
             .segments
             .iter()
             .map(|&segment| {
                 let original = self.to(segment).bounds()[container.axis];
-                let clamped = original.clamp(&initial_bounds);
+                let clamped = original.clamp(&affected_bounds);
                 let repair = AxisBounds::new(
                     original[Negative] - clamped[Negative],
                     original[Positive] - clamped[Positive],
@@ -259,7 +274,7 @@ impl Graph {
     pub(crate) fn transform_area(
         &mut self,
         container: &SegmentedArea,
-        initial_bounds: Option<AxisBounds>,
+        affected_bounds: Option<AxisBounds>,
         intended_bounds: AxisBounds,
         old_gap_tax: Option<u16>,
         packing_tiebreaker: Sign,
@@ -269,6 +284,7 @@ impl Graph {
             self.transform_node(
                 tile.0,
                 container.axis,
+                affected_bounds,
                 intended_bounds,
                 old_gap_tax,
                 packing_tiebreaker,
@@ -285,11 +301,9 @@ impl Graph {
             })
         });
 
-
-
-        let initial_bounds = initial_bounds.unwrap_or_else(|| self.to(container.area()).bounds()[container.axis]);
+        let affected_bounds = affected_bounds.unwrap_or_else(|| self.to(container.area()).bounds()[container.axis]);
         let new_segment_bounds =
-            self.compute_new_bounds(container, initial_bounds, intended_bounds, old_gap_tax, packing_tiebreaker);
+            self.compute_new_bounds(container, affected_bounds, intended_bounds, old_gap_tax, packing_tiebreaker);
 
 
         for (segment, segment_bounds) in container.segments.iter().zip(new_segment_bounds) {
@@ -300,10 +314,10 @@ impl Graph {
                 .collect::<Vec<_>>()
             {
                 let subcontainer = self.to(cross_segment).to_segmented(container.axis);
-                let sub_initial_bounds = self.to(subcontainer.area()).bounds()[container.axis].clamp(&initial_bounds);
+                let sub_affected_bounds = self.to(subcontainer.area()).bounds()[container.axis].clamp(&affected_bounds);
                 self.transform_area(
                     &subcontainer,
-                    Some(sub_initial_bounds),
+                    Some(sub_affected_bounds),
                     segment_bounds,
                     old_gap_tax,
                     packing_tiebreaker,

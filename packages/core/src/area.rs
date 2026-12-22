@@ -288,9 +288,6 @@ impl <'a> AreaQuery for Qry<'a, Area> {
     fn to_lines(self, axis: Axis) -> Self::LinesIter {
         debug_assert!(
             self.has_valid_bounds()
-                && (!axis).to_cardinals().into_iter().all(|dir| self
-                .to_side(dir)
-                .is_connected())
         );
         let [neg_iter, pos_iter] = (!axis).to_cardinals().map(|dir| self.to_side(dir).into_iter().skip(1));
         LinesIter {

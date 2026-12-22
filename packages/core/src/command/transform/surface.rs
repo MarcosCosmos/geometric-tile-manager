@@ -80,6 +80,7 @@ impl UncheckedCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
                 self.transform_node(
                     command.target.0,
                     axis,
+                    None,
                     command.shape.bounds[axis],
                     old_gap_taxes.map(|taxes| taxes[i]),
                     Positive,
