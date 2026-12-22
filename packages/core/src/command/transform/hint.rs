@@ -55,13 +55,13 @@ impl<T> From<Hint<T>> for Option<T> {
 pub struct Nil;
 
 impl From<()> for Nil {
-    fn from(value: ()) -> Self {
+    fn from(_value: ()) -> Self {
         Nil
     }
 }
 
 impl From<Nil> for () {
-    fn from(value: Nil) -> Self {
-        ()
+    fn from(_value: Nil) -> Self {
+        
     }
 }

@@ -9,7 +9,7 @@ use crate::prelude::*;
 use crate::query::QueryFactory;
 use crate::{
     AddSurface, AddTile, Area, Auto, Axis, AxisBounds, AxisShape, Cardinal, Caret, Coord,
-    DeleteSurface, DeleteTile, Diagonal, Focus, Graph, Line, Node, Qry, Sign, Surface,
+    DeleteSurface, DeleteTile, Diagonal, Graph, Line, Node, Qry, Sign, Surface,
     SurfaceShape, Tile, Transform, WEST,
 };
 use geotm_macros::Shorthand;
@@ -210,7 +210,7 @@ impl TileManager {
     /// returns none if there is no current focus
     pub fn try_navigate_focus(&mut self) -> Option<FocusNavigator<'_>> {
         if let Metadata {
-            history: ref mut history,
+            ref mut history,
             selection: Some(ref mut selection),
         } = self.meta
         {
@@ -228,7 +228,7 @@ impl TileManager {
     /// returns none if there is no current focus
     pub fn try_navigate_selection(&mut self) -> Option<Selector<'_>> {
         if let Metadata {
-            history: ref mut history,
+            ref mut history,
             selection: Some(ref mut selection),
         } = self.meta
         {

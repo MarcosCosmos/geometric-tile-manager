@@ -1,4 +1,4 @@
-use crate::area::{Area, AreaQuery};
+use crate::area::Area;
 use crate::caret::{Caret, CaretQuery};
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
@@ -10,7 +10,6 @@ use crate::query::{
 use crate::surface::{DirectedInteriorQuery, InteriorQuery, Surface};
 use crate::tile::Tile;
 use geotm_macros::Shorthand;
-use itertools::Itertools;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu, ensure};

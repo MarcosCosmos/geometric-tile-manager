@@ -2,7 +2,6 @@ use crate::graph::Graph;
 use std::error::Error;
 
 use crate::Cardinal;
-use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display, Formatter};
 use std::marker::PhantomData;

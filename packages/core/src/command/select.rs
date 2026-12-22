@@ -1,9 +1,8 @@
 use super::UncheckedCommandExecutor;
-use crate::Sign::{Negative, Positive};
 use crate::coord::ClosestToCoordExt;
 use crate::error::{KeyedError, KeyedSnafu};
 use crate::manager::{History, Selection, SelectionZone, TileManager};
-use crate::{Area, Cardinal, Caret, Current, Graph, Line, Nil, Node, Qry, Sign, Tile, prelude::*};
+use crate::{Area, Cardinal, Caret, Current, Graph, Line, Nil, Node, Qry, Sign, prelude::*};
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
 use snafu::ResultExt;
@@ -325,7 +324,7 @@ impl UncheckedCommandExecutor<Select<Cardinal>> for TileManager {
 impl UncheckedCommandExecutor<Select<Nil>> for TileManager {
     type Outcome = Nil;
 
-    fn execute(&mut self, command: Select<Nil>) -> Self::Outcome {
+    fn execute(&mut self, _command: Select<Nil>) -> Self::Outcome {
         self.clear_selection_zone();
         Nil
     }

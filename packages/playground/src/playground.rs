@@ -9,7 +9,7 @@ use geotm_core::Sign::{Negative, Positive};
 use geotm_core::manager::SelectionZone;
 use geotm_core::{
     AddSurface, AddTile, AreaBounds, Auto, Axis, AxisBounds, Cardinal, Caret, Coord, Current,
-    DeleteTile, EAST, Focus, Line, LineBounds, NORTH, Nil, Node, SOUTH, Select, Sign, SurfaceShape,
+    DeleteTile, EAST, Focus, LineBounds, NORTH, Nil, Node, SOUTH, Select, Sign, SurfaceShape,
     Tile, TileManager, WEST, prelude::*,
 };
 use std::fmt::{Debug, Display};
@@ -94,6 +94,15 @@ impl LineBoundsExt for LineBounds {
 pub struct Playground {
     pub(crate) manager: TileManager,
 }
+
+
+
+impl Default for Playground {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 
 pub trait LogExt<T, E> {
     fn log(&self);

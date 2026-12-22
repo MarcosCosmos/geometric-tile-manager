@@ -4,14 +4,10 @@ use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
     AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_WEST, SOUTH, Sign, WEST,
 };
-use crate::iter::{IterableQuery, Navigation, QueryIterExt, RangeIter};
-use std::cmp::Ordering;
+use crate::iter::{Navigation, QueryIterExt, RangeIter};
 use std::error::Error;
 
-use crate::Caret;
 use crate::line::{Line, LineQuery};
-use crate::node::NodeKey;
-use crate::prelude::{CaretQuery, GroupableQuery};
 use crate::query::{BoundedInformation, GroupInformation, GroupQuery, KeyResolver, Qry};
 use crate::query::{Query, QueryFactory, QueryKinds, SidedQuery};
 use crate::surface::{InteriorQuery, Surface};
@@ -100,7 +96,7 @@ impl<K> Area<K> {
         let Line {
             negative,
             positive,
-            direction,
+            ..
         } = side;
         for (dir, node) in side
             .direction

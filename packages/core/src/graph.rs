@@ -13,10 +13,9 @@ use crate::query::{
 };
 use crate::surface::{InteriorQuery, Surface, SurfaceInformation, SurfaceQuery};
 use crate::tile::Tile;
-use crate::variants::{ToEnumQuery, ToVariantsQuery};
+use crate::variants::ToVariantsQuery;
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
-use std::collections::hash_map::Keys;
 use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::ops::{Index, IndexMut};
@@ -156,7 +155,7 @@ impl Graph {
         debug_assert!(container.segments.len() > 1);
         let new_gap = self.to(container.segments[0]).to_surface().gap() as i32;
         let old_container_bounds = self.to(container.area()).bounds()[container.axis];
-        let new_gap_tax = new_gap as i32 * (container.segments.len() - 1) as i32;
+        let new_gap_tax = new_gap * (container.segments.len() - 1) as i32;
         let old_gap_tax = old_gap_tax.map(|old| old.into()).unwrap_or(new_gap_tax);
         let old_container_size = i32::max(0, old_container_bounds.extent() as i32 - old_gap_tax);
         let new_container_size = i32::max(0, new_bounds.extent() as i32 - new_gap_tax);
@@ -197,7 +196,7 @@ impl Graph {
                 Negative => {
                     for extent in extents.iter_mut() {
                         if *extent + signum > 0 {
-                            *extent = *extent + signum;
+                            *extent += signum;
                             remainder -= signum;
                         }
                         if remainder == 0 {
@@ -481,15 +480,15 @@ impl Graph {
         })
     }
 
-    pub fn nodes(&self) -> impl Iterator<Item = Qry<Node>> {
+    pub fn nodes(&self) -> impl Iterator<Item = Qry<'_, Node>> {
         self.bounds.keys().map(|&id| self.resolve_unchecked(id))
     }
 
-    pub fn tiles(&self) -> impl Iterator<Item = Qry<Tile>> {
+    pub fn tiles(&self) -> impl Iterator<Item = Qry<'_, Tile>> {
         self.containing_surfaces.keys().map(|&id| self.to(Tile(id)))
     }
 
-    pub fn surfaces(&self) -> impl Iterator<Item = Qry<Surface>> {
+    pub fn surfaces(&self) -> impl Iterator<Item = Qry<'_, Surface>> {
         self.gaps.keys().map(|&id| self.to(Surface(id)))
     }
 }
