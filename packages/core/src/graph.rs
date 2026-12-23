@@ -4,6 +4,7 @@ use crate::command::transform::SegmentedArea;
 use crate::geometry::{AreaBounds, Axis, Axis::*, AxisBounds, Cardinal, Sign, Sign::*};
 use crate::iter::QueryIterExt;
 
+use crate::Area;
 use crate::caret::CaretQuery;
 use crate::line::Line;
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
@@ -20,6 +21,7 @@ use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
 use std::ops::{Index, IndexMut};
 use uuid::Uuid;
+
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub(crate) struct NeighbourhoodGroup {
     north: Vec<Uuid>,
@@ -122,16 +124,15 @@ impl Graph {
     }
 
     /// low-level resizing is always done with one side fixed in place (only the non-anchored side actually moves)
-    pub(crate) fn transform_node(
+    pub(crate) fn resize_node(
         &mut self,
         node_id: Uuid,
         axis: Axis,
         affected_bounds: Option<AxisBounds>,
-        new_bounds: AxisBounds,
+        desired_bounds: AxisBounds,
         old_gap_tax: Option<u16>,
         packing_sign: Sign,
     ) {
-
         let node_bounds = &mut self.bounds.get_mut(&node_id).unwrap()[axis];
         if let Some(affected_bounds) = affected_bounds {
             let clamped = (*node_bounds).clamp(&affected_bounds);
@@ -140,40 +141,44 @@ impl Graph {
                 node_bounds[Positive] - clamped[Positive],
             );
 
-            node_bounds[Negative] = new_bounds[Negative] + repair[Negative];
-            node_bounds[Positive] = new_bounds[Positive] + repair[Positive];
+            node_bounds[Negative] = desired_bounds[Negative] + repair[Negative];
+            node_bounds[Positive] = desired_bounds[Positive] + repair[Positive];
         } else {
-            *node_bounds = new_bounds;
+            *node_bounds = desired_bounds;
         }
 
         if let Some(surface) = self.resolve_unchecked(node_id).variants().surface()
             && let Some(interior) = surface.to_interior()
         {
             let segments = interior.to_segmented(axis);
-            self.transform_area(&segments, None, new_bounds, old_gap_tax, packing_sign);
+            self.resize_segmented_area(&segments, None, desired_bounds, old_gap_tax, packing_sign);
         }
     }
 
-    pub(crate) fn compute_new_bounds(
+    pub(crate) fn compute_segment_bounds(
         &self,
         container: &SegmentedArea,
-        affected_bounds: AxisBounds,
-        new_bounds: AxisBounds,
+        mut affected_bounds: AxisBounds,
+        desired_bounds: AxisBounds,
         old_gap_tax: Option<u16>,
         packing_sign: Sign,
     ) -> Vec<AxisBounds> {
-        debug_assert!(new_bounds[Negative] <= new_bounds[Positive]);
+        debug_assert!(desired_bounds[Negative] <= desired_bounds[Positive]);
 
         // todo: move this into a query maybe?
         if container.segments.len() == 1 {
-            return vec![new_bounds];
+            return vec![desired_bounds];
         }
         debug_assert!(container.segments.len() > 1);
+
+        affected_bounds =
+            self.to(container.area()).outer_bounds()[container.axis].clamp(&affected_bounds);
+
         let new_gap = self.to(container.segments[0]).to_surface().gap() as i32;
         let new_gap_tax = new_gap * (container.segments.len() - 1) as i32;
         let old_gap_tax = old_gap_tax.map(|old| old.into()).unwrap_or(new_gap_tax);
         let old_container_size = i32::max(0, affected_bounds.extent() as i32 - old_gap_tax);
-        let new_container_size = i32::max(0, new_bounds.extent() as i32 - new_gap_tax);
+        let new_container_size = i32::max(0, desired_bounds.extent() as i32 - new_gap_tax);
         let (mut extents, repairs): (Vec<i32>, Vec<AxisBounds>) = container
             .segments
             .iter()
@@ -233,17 +238,17 @@ impl Graph {
             }
         }
 
-        let mut next_origin = new_bounds[!packing_sign];
+        let mut next_origin = desired_bounds[!packing_sign];
         let construct_bound = |(extent, repair): (i32, AxisBounds)| {
             let mut result = AxisBounds::default();
             result[!packing_sign] = next_origin;
             result[packing_sign] = (!packing_sign).select(
-                new_bounds[packing_sign],
+                desired_bounds[packing_sign],
                 next_origin + (packing_sign * extent),
             );
             debug_assert!(result[Negative] <= result[Positive]);
             next_origin = (!packing_sign).select(
-                new_bounds[packing_sign],
+                desired_bounds[packing_sign],
                 result[packing_sign] + (packing_sign * new_gap),
             );
             result[Negative] += repair[Negative];
@@ -271,56 +276,79 @@ impl Graph {
         }
     }
 
-    pub(crate) fn transform_area(
+    pub(crate) fn resize_area(
         &mut self,
-        container: &SegmentedArea,
+        target: Area,
+        axis: Axis,
         affected_bounds: Option<AxisBounds>,
-        intended_bounds: AxisBounds,
+        desired_bounds: AxisBounds,
         old_gap_tax: Option<u16>,
         packing_tiebreaker: Sign,
     ) {
+        self.resize_segmented_area(
+            &self.to(target).to_segmented(axis),
+            affected_bounds,
+            desired_bounds,
+            old_gap_tax,
+            packing_tiebreaker,
+        );
+    }
+
+    pub(crate) fn resize_segmented_area(
+        &mut self,
+        target: &SegmentedArea,
+        mut affected_bounds: Option<AxisBounds>,
+        desired_bounds: AxisBounds,
+        old_gap_tax: Option<u16>,
+        packing_direction: Sign,
+    ) {
         // todo: this should really return a vec of affected nodes; unpacking the submethods to facilitate that probably isn't worthwhile though - stack overflow isn't a concern.
-        if let Some(tile) = self.to(container.area()).to_singular() {
-            self.transform_node(
+        if let Some(tile) = self.to(target.area()).to_singular() {
+            self.resize_node(
                 tile.0,
-                container.axis,
+                target.axis,
                 affected_bounds,
-                intended_bounds,
+                desired_bounds,
                 old_gap_tax,
-                packing_tiebreaker,
+                packing_direction,
             );
             return;
         }
 
         debug_assert!({
-            let area = self.to(container.area());
+            let area = self.to(target.area());
             area.has_valid_bounds()
                 && Sign::ALL.into_iter().all(|sign| {
-                area.to_side(Cardinal::new(!container.axis, sign))
-                    .is_connected()
-            })
+                    area.to_side(Cardinal::new(!target.axis, sign))
+                        .is_connected()
+                })
         });
 
-        let affected_bounds = affected_bounds.unwrap_or_else(|| self.to(container.area()).bounds()[container.axis]);
-        let new_segment_bounds =
-            self.compute_new_bounds(container, affected_bounds, intended_bounds, old_gap_tax, packing_tiebreaker);
+        // default to the inner bounds
+        let affected_bounds =
+            affected_bounds.unwrap_or_else(|| self.to(target.area()).bounds()[target.axis]);
+        let new_segment_bounds = self.compute_segment_bounds(
+            target,
+            affected_bounds,
+            desired_bounds,
+            old_gap_tax,
+            packing_direction,
+        );
 
-
-        for (segment, segment_bounds) in container.segments.iter().zip(new_segment_bounds) {
+        for (segment, segment_bounds) in target.segments.iter().zip(new_segment_bounds) {
             for cross_segment in self
                 .to(*segment)
-                .to_segments(!container.axis)
+                .to_segments(!target.axis)
                 .keys()
                 .collect::<Vec<_>>()
             {
-                let subcontainer = self.to(cross_segment).to_segmented(container.axis);
-                let sub_affected_bounds = self.to(subcontainer.area()).bounds()[container.axis].clamp(&affected_bounds);
-                self.transform_area(
+                let subcontainer = self.to(cross_segment).to_segmented(target.axis);
+                self.resize_segmented_area(
                     &subcontainer,
-                    Some(sub_affected_bounds),
+                    Some(affected_bounds),
                     segment_bounds,
                     old_gap_tax,
-                    packing_tiebreaker,
+                    packing_direction,
                 );
             }
         }

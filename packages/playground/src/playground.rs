@@ -9,8 +9,8 @@ use geotm_core::Sign::{Negative, Positive};
 use geotm_core::manager::SelectionZone;
 use geotm_core::{
     AddSurface, AddTile, AreaBounds, Auto, Axis, AxisBounds, Cardinal, Caret, Coord, Current,
-    DeleteTile, EAST, Focus, LineBounds, NORTH, Nil, Node, SOUTH, Select, Sign, SurfaceShape,
-    Tile, TileManager, WEST, prelude::*,
+    DeleteTile, EAST, Focus, LineBounds, NORTH, Nil, Node, SOUTH, Select, Sign, SurfaceShape, Tile,
+    TileManager, WEST, prelude::*,
 };
 use std::fmt::{Debug, Display};
 
@@ -95,14 +95,11 @@ pub struct Playground {
     pub(crate) manager: TileManager,
 }
 
-
-
 impl Default for Playground {
     fn default() -> Self {
         Self::new()
     }
 }
-
 
 pub trait LogExt<T, E> {
     fn log(&self);
@@ -232,25 +229,25 @@ impl App for Playground {
                     }
 
                     let selected_line = selection.effective_line();
-                    let surround_line =
-                        selected_line.map(|line| self.manager.to(line)).or_else(|| {
-                            match caret.variants() {
-                                Node::Tile(tile_caret) => Some(tile_caret.to_group()),
-                                _ => None,
-                            }
-                        });
+                    let surround_line = selected_line
+                        .map(|line| self.manager.to(line))
+                        .or_else(|| caret.variants().tile().map(GroupableQuery::to_group));
 
                     if let Ok(delete) = self.manager.try_to(DeleteTile::new(selection.caret, Auto))
-                        && let Some(surroundings) = delete.surroundings()
                     {
-                        let area = self.manager.to(surroundings.area());
+                        let total_bounds = delete.total_bounds();
 
                         for sign in Sign::ALL {
                             painter.add(Shape::dashed_line(
-                                &area
-                                    .to_side(Cardinal::new(delete.shape.axis, sign))
-                                    .bounds()
-                                    .into_path(),
+                                &LineBounds {
+                                    side: Cardinal {
+                                        sign,
+                                        ..delete.shape
+                                    },
+                                    side_location: total_bounds[delete.shape.axis][sign],
+                                    axis_bounds: total_bounds[!delete.shape.axis],
+                                }
+                                .into_path(),
                                 DELETE_PREDICTION_STROKE,
                                 TRANSFORM_PREDICTION_DASH_LENGTH,
                                 TRANSORM_PREDICTION_GAP_LENGTH,
@@ -387,13 +384,24 @@ impl Playground {
                     };
 
                     match modifiers {
-                        Modifiers { shift: true, .. } => {
-                            self.manager.try_execute(Select(direction)).log()
-                        },
-                        Modifiers { alt: true, .. } => {
-                            self.manager.try_execute(Focus(Caret::new(Current::<Node>::default(), direction))).log()
-                        }
-                        _ => self.manager.try_execute(Focus(direction)).log()
+                        Modifiers {
+                            shift: true,
+                            alt: false,
+                            ..
+                        } => self.manager.try_execute(Select(direction)).log(),
+                        Modifiers {
+                            shift: true,
+                            alt: true,
+                            ..
+                        } => self
+                            .manager
+                            .try_execute(Select(Caret::new(Current::default(), direction)))
+                            .log(),
+                        Modifiers { alt: true, .. } => self
+                            .manager
+                            .try_execute(Focus(Caret::new(Current::<Node>::default(), direction)))
+                            .log(),
+                        _ => self.manager.try_execute(Focus(direction)).log(),
                     }
 
                     break;

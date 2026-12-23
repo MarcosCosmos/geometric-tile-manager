@@ -26,11 +26,7 @@ pub enum Node<T = Tile, S = Surface> {
 
 impl NodeKey for Node {}
 
-impl<T, S> Node<T, S>
-where
-    T: Display + Debug,
-    S: Display + Debug,
-{
+impl<T, S> Node<T, S> {
     pub fn is_tile(&self) -> bool {
         matches!(self, Self::Tile(_))
     }
@@ -56,20 +52,14 @@ where
     pub fn unwrap_tile(self) -> T {
         match self {
             Self::Tile(tile) => tile,
-            Self::Surface(surface) => panic!(
-                "Called `AnyKind::unwrap_tile() on a `Surface` value: {:#?}",
-                surface
-            ),
+            Self::Surface(surface) => panic!("Called `Node::unwrap_tile() on a `Surface` value"),
         }
     }
 
     pub fn unwrap_surface(self) -> S {
         match self {
             Self::Surface(surface) => surface,
-            Self::Tile(tile) => panic!(
-                "Called `AnyKind::unwrap_surface() on a `Tile` value: {:#?}",
-                tile
-            ),
+            Self::Tile(tile) => panic!("Called `Node::unwrap_surface() on a `Tile` value"),
         }
     }
 }

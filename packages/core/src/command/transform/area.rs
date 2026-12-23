@@ -148,7 +148,7 @@ impl UncheckedCommandExecutor<Transform<Area, AxisShape>> for Graph {
                         total_bounds[sign],
                         command.shape.bounds[sign] + (sign * gap as i32),
                     );
-                    self.transform_area(part, None, new_bounds, None, Positive);
+                    self.resize_segmented_area(part, None, new_bounds, None, Positive);
                     let area = self.to(part.area());
                     surrounding_area = *self
                         .to(surrounding_area)
@@ -156,8 +156,9 @@ impl UncheckedCommandExecutor<Transform<Area, AxisShape>> for Graph {
                 }
             }
         };
-        self.transform_area(
-            &self.to(command.target).to_segmented(command.shape.axis),
+        self.resize_area(
+            command.target,
+            command.shape.axis,
             None,
             command.shape.bounds,
             None,

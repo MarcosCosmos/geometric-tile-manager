@@ -9,12 +9,12 @@ use crate::prelude::*;
 use crate::query::QueryFactory;
 use crate::{
     AddSurface, AddTile, Area, Auto, Axis, AxisBounds, AxisShape, Cardinal, Caret, Coord,
-    DeleteSurface, DeleteTile, Diagonal, Graph, Line, Node, Qry, Sign, Surface,
-    SurfaceShape, Tile, Transform, WEST,
+    DeleteSurface, DeleteTile, Diagonal, Graph, Line, Node, Qry, Sign, Surface, SurfaceShape, Tile,
+    Transform, WEST,
 };
 use geotm_macros::Shorthand;
 use serde::{Deserialize, Serialize};
-use snafu::{OptionExt, ResultExt, Snafu};
+use snafu::{ResultExt, Snafu};
 use std::any::type_name;
 use std::collections::HashMap;
 use std::error::Error;

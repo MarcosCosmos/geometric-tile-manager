@@ -2,12 +2,13 @@ use crate::command::transform::SegmentedArea;
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::Sign::{Negative, Positive};
 use crate::geometry::{
-    AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_WEST, SOUTH, Sign, WEST,
+    AreaBounds, Axis, AxisBounds, Cardinal, Diagonal, EAST, NORTH, NORTH_WEST, SOUTH, WEST,
 };
-use crate::iter::{Navigation, QueryIterExt, RangeIter};
+use crate::iter::{Navigation, QueryIterExt};
 use std::error::Error;
 
-use crate::line::{peek_line, Line, LineQuery};
+use crate::line;
+use crate::line::{Line, LineQuery, peek_line};
 use crate::query::{BoundedInformation, GroupInformation, GroupQuery, KeyResolver, Qry};
 use crate::query::{Query, QueryFactory, QueryKinds, SidedQuery};
 use crate::surface::{InteriorQuery, Surface};
@@ -18,10 +19,9 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu, ensure};
 use std::fmt::{Debug, Display};
-use std::iter::{Map, Skip, Successors};
+use std::iter::{Map, Skip};
 use std::ops::{Index, IndexMut};
 use uuid::Uuid;
-use crate::line;
 
 /// Generally dividers will be clean lines that don't intersect any tiles,
 /// but the start or end may or may not result in cutting through some tiles
@@ -95,9 +95,7 @@ impl<K> Area<K> {
 
     pub fn set_side(&mut self, side: Line<K>) {
         let Line {
-            negative,
-            positive,
-            ..
+            negative, positive, ..
         } = side;
         for (dir, node) in side
             .direction
@@ -109,7 +107,10 @@ impl<K> Area<K> {
         }
     }
 
-    pub fn into_singular(self) -> Option<K> where K: Copy + PartialEq {
+    pub fn into_singular(self) -> Option<K>
+    where
+        K: Copy + PartialEq,
+    {
         let mut deduped = Diagonal::ALL.into_iter().map(|dir| self[dir]).dedup();
         if let Some(first) = deduped.next()
             && deduped.next().is_none()
@@ -226,6 +227,19 @@ impl GroupInformation for Qry<'_, Area> {
             .iter()
             .all(|&dir| self.to_side(dir).has_valid_bounds())
     }
+
+    fn outer_bounds(&self) -> <Self as BoundedInformation>::Bounds {
+        AreaBounds::new(
+            AxisBounds::new(
+                self.to_side(WEST).outer_bounds().side_location,
+                self.to_side(EAST).outer_bounds().side_location,
+            ),
+            AxisBounds::new(
+                self.to_side(NORTH).outer_bounds().side_location,
+                self.to_side(SOUTH).outer_bounds().side_location,
+            ),
+        )
+    }
 }
 
 impl GroupQuery for Qry<'_, Area> {
@@ -244,7 +258,7 @@ pub enum AreaError {
     WrongOrder { bad_sides: Vec<Cardinal> },
 }
 
-impl <'a> AreaQuery for Qry<'a, Area> {
+impl<'a> AreaQuery for Qry<'a, Area> {
     type SegmentIter = Map<
         Tuples<
             Self::LinesIter,
@@ -286,14 +300,14 @@ impl <'a> AreaQuery for Qry<'a, Area> {
     }
 
     fn to_lines(self, axis: Axis) -> Self::LinesIter {
-        debug_assert!(
-            self.has_valid_bounds()
-        );
-        let [neg_iter, pos_iter] = (!axis).to_cardinals().map(|dir| self.to_side(dir).into_iter().skip(1));
+        debug_assert!(self.has_valid_bounds());
+        let [neg_iter, pos_iter] = (!axis)
+            .to_cardinals()
+            .map(|dir| self.to_side(dir).into_iter().skip(1));
         LinesIter {
             neg_iter,
             pos_iter,
-            current: Some(self.to_side(Cardinal::new(axis, Negative)))
+            current: Some(self.to_side(Cardinal::new(axis, Negative))),
         }
     }
 }
@@ -304,12 +318,12 @@ pub struct LinesIter<'a> {
     current: Option<Qry<'a, Line>>,
 }
 
-impl <'a> Iterator for LinesIter<'a> {
+impl<'a> Iterator for LinesIter<'a> {
     type Item = Qry<'a, Line>;
 
     fn next(&mut self) -> Option<Self::Item> {
         if let Some(current) = self.current {
-            self.current = peek_line(&current, &mut self.neg_iter, &mut self.pos_iter, Positive).map(|line| current.to(line));
+            self.current = peek_line(&current, &mut self.neg_iter, &mut self.pos_iter, Positive);
             Some(current)
         } else {
             None

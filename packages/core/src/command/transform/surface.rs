@@ -77,7 +77,7 @@ impl UncheckedCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
 
         for (i, axis) in Axis::ALL.into_iter().enumerate() {
             if initial_bounds[axis] != command.shape.bounds[axis] || old_gap_taxes.is_some() {
-                self.transform_node(
+                self.resize_node(
                     command.target.0,
                     axis,
                     None,

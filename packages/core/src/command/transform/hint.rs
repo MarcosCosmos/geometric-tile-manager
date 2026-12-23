@@ -61,7 +61,5 @@ impl From<()> for Nil {
 }
 
 impl From<Nil> for () {
-    fn from(_value: Nil) -> Self {
-        
-    }
+    fn from(_value: Nil) -> Self {}
 }

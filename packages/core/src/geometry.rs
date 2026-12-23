@@ -143,11 +143,11 @@ impl AxisBounds {
             0i32
         }
     }
-    
+
     pub fn contains(&self, other: i32) -> bool {
         self.distance_to(other) == 0
     }
-    
+
     pub fn abs_diff(&self, other: &AxisBounds) -> u32 {
         if self[Positive] < other[Negative] {
             (other[Negative] - self[Positive]) as u32

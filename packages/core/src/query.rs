@@ -2,7 +2,6 @@ use crate::graph::Graph;
 use std::error::Error;
 
 use crate::Cardinal;
-use serde::{Deserialize, Serialize};
 use std::fmt::{Debug, Display, Formatter};
 use std::marker::PhantomData;
 use std::ops::{Deref, DerefMut};
@@ -46,14 +45,30 @@ pub trait SidedQuery: Query {
 
 pub trait BoundedInformation {
     type Bounds;
+
+    /// For group objects, this is a conservative a determininstic approximation of bounds of the object.
+    /// The approximation is always deliberate and algorithmic implications, so precision should not be 'improved'.
+    /// Note: The resulting bounds have specific algorithmic meaning, so   
     fn bounds(&self) -> Self::Bounds;
 }
 
 pub trait GroupInformation {
     /// is_connected is usually implied by is_straight and has_valid_bounds, but it's tested via actual iteration for soundness reasons.
+    /// currently
     fn is_connected(&self) -> bool;
+
+    /// Checks that all components of the shape are aligned neatly. E.g. for a line, all carets have the same side_location. For an area, all sides are individually straight.
+    /// O(n) operation so should be used sparingly.
     fn is_straight(&self) -> bool;
     fn has_valid_bounds(&self) -> bool;
+
+    /// the default bounds for a group is generally conservative and 'innermost' interpretation, based largely on how that would work for the corresponding area bounds).
+    /// E.g. a negative line will conserve the side-location to the positive-most of two defining carets's side locations and vice versa.
+    /// However, we very occasionally need to know the actual outermost possible - usually when computing the nested affected bounds for a transform, in order to honour manually selected affected bounds provided at an outer level.
+    /// This involves a more expensive computation  
+    fn outer_bounds(&self) -> <Self as BoundedInformation>::Bounds
+    where
+        Self: BoundedInformation;
 }
 
 pub trait GroupQuery: Query {

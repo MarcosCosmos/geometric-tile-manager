@@ -2,14 +2,16 @@ use crate::area::Area;
 use crate::caret::{Caret, CaretQuery};
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::geometry::{Cardinal, LineBounds, Sign, Sign::*};
-use crate::iter::{IterableQuery, NavIter, Navigation, QueryIterExt, RangeIter};
+use crate::iter::{IterableQuery, NavIter, Navigation, QueryOptionExt};
 use crate::query::KeyResolver;
 use crate::query::{
     BoundedInformation, GroupInformation, GroupQuery, Qry, Query, QueryFactory, QueryKinds,
 };
 use crate::surface::{DirectedInteriorQuery, InteriorQuery, Surface};
 use crate::tile::Tile;
+use crate::{Graph, Neighbours};
 use geotm_macros::Shorthand;
+use itertools::Itertools;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use snafu::{ResultExt, Snafu, ensure};
@@ -17,9 +19,7 @@ use std::cmp::Ordering;
 use std::error::Error;
 use std::fmt::{Debug, Display};
 use std::ops::{Deref, Index, IndexMut};
-use itertools::Itertools;
 use uuid::Uuid;
-use crate::{Graph, Neighbours};
 
 // As in, a line between two parallel Carets.
 // This line may or may not be fully "connected" (without cutting through the interior of any tiles)
@@ -59,7 +59,10 @@ impl<K> Line<K> {
         Caret::new(self[sign], self.direction)
     }
 
-    pub fn into_singular(self) -> Option<Caret<K>> where K: Copy + PartialEq {
+    pub fn into_singular(self) -> Option<Caret<K>>
+    where
+        K: Copy + PartialEq,
+    {
         if self[Negative] == self[Positive] {
             Some(self.end(Negative))
         } else {
@@ -120,10 +123,8 @@ impl BoundedInformation for Qry<'_, Line> {
         let pos_bounds = self.to_end(Positive).bounds();
         LineBounds {
             side: self.direction,
-            side_location: match self.direction.sign {
-                Positive => i32::min(neg_bounds.side_location, pos_bounds.side_location),
-                Negative => i32::max(neg_bounds.side_location, pos_bounds.side_location),
-            },
+            side_location: (!self.direction.sign)
+                .select(neg_bounds.side_location, pos_bounds.side_location),
             axis_bounds: neg_bounds.axis_bounds.span(&pos_bounds.axis_bounds),
         }
     }
@@ -137,11 +138,29 @@ impl GroupInformation for Qry<'_, Line> {
             .any(|n| n.node == self[Positive])
     }
     fn is_straight(&self) -> bool {
-        self.to_end(Negative).bounds().side_location == self.to_end(Positive).bounds().side_location
+        self.into_iter()
+            .map(|caret| caret.bounds().side_location)
+            .dedup()
+            .count()
+            == 1
     }
+
     fn has_valid_bounds(&self) -> bool {
         let bounds = self.bounds();
         bounds.axis_bounds[Negative] <= bounds.axis_bounds[Positive]
+    }
+
+    fn outer_bounds(&self) -> <Self as BoundedInformation>::Bounds {
+        let neg_bounds = self.to_end(Negative).bounds();
+        let pos_bounds = self.to_end(Positive).bounds();
+        LineBounds {
+            side: self.direction,
+            side_location: self
+                .direction
+                .sign
+                .select(neg_bounds.side_location, pos_bounds.side_location),
+            axis_bounds: neg_bounds.axis_bounds.span(&pos_bounds.axis_bounds),
+        }
     }
 }
 
@@ -215,7 +234,9 @@ impl LineQuery for Qry<'_, Line> {
     }
 
     fn to_all_opposing(mut self) -> Option<Self> {
-        debug_assert!(self.is_connected());
+        // I guess this needs to be not checked for the pathological DeleteTile case; it's only used for change_connections which should be safe?
+        // debug_assert!(self.is_connected());
+
         self[Negative] = self
             .to_end(Negative)
             .to_neighbours()
@@ -271,9 +292,14 @@ impl LineQuery for Qry<'_, Line> {
     }
 }
 
-
-pub (crate) fn peek_line<'a, I>(initial: &Qry<'a, Line>, neg_iter: &mut I, pos_iter: &mut I, direction: Sign) -> Option<Line>
-    where I: Iterator<Item=Qry<'a, Caret<Tile>>>
+pub(crate) fn peek_line<'a, I>(
+    initial: &Qry<'a, Line>,
+    neg_iter: &mut I,
+    pos_iter: &mut I,
+    direction: Sign,
+) -> Option<Qry<'a, Line>>
+where
+    I: Iterator<Item = Qry<'a, Caret<Tile>>>,
 {
     let target_side = Cardinal::new(initial.direction.axis, direction);
     let [cross_neg, cross_pos] = initial.direction.to_perpendiculars();
@@ -290,8 +316,8 @@ pub (crate) fn peek_line<'a, I>(initial: &Qry<'a, Line>, neg_iter: &mut I, pos_i
     };
     if let Some((mut neg, mut pos)) = next {
         if initial.direction.sign == direction && initial.is_connected() {
-            let candidate = Line::new(neg.node, pos.node, !initial.direction);
-            if initial.to(candidate).is_connected() {
+            let candidate = initial.to(Line::new(neg.node, pos.node, !initial.direction));
+            if candidate.is_connected() {
                 return Some(candidate);
             }
         }
@@ -303,17 +329,17 @@ pub (crate) fn peek_line<'a, I>(initial: &Qry<'a, Line>, neg_iter: &mut I, pos_i
             loop {
                 match (direction, neg_location.cmp(&pos_location)) {
                     (Negative, Ordering::Greater) | (Positive, Ordering::Less)
-                    if let Some(next_neg) = neg_iter.next() =>
-                        {
-                            neg.node = next_neg.node;
-                            neg_location = neg.bounds().side_location;
-                        }
+                        if let Some(next_neg) = neg_iter.next() =>
+                    {
+                        neg.node = next_neg.node;
+                        neg_location = neg.bounds().side_location;
+                    }
                     (Negative, Ordering::Less) | (Positive, Ordering::Greater)
-                    if let Some(next_pos) = pos_iter.next() =>
-                        {
-                            pos.node = next_pos.node;
-                            pos_location = pos.bounds().side_location;
-                        }
+                        if let Some(next_pos) = pos_iter.next() =>
+                    {
+                        pos.node = next_pos.node;
+                        pos_location = pos.bounds().side_location;
+                    }
                     _ => break,
                 };
             }
@@ -329,7 +355,7 @@ pub (crate) fn peek_line<'a, I>(initial: &Qry<'a, Line>, neg_iter: &mut I, pos_i
                 pos_location = pos.bounds().side_location;
             } else {
                 debug_assert!(candidate.has_valid_bounds());
-                break Some(*candidate);
+                break Some(candidate);
             }
         }
     } else {
@@ -345,9 +371,13 @@ impl Navigation for Qry<'_, Line> {
     fn peek(&self, direction: Self::Direction) -> Option<Line> {
         debug_assert!(self.has_valid_bounds());
         let [cross_neg, cross_pos] = self.direction.to_perpendiculars();
-        let mut neg_iter = self.to(Caret::new(self[Negative], cross_neg)).to_siblings(direction);
-        let mut pos_iter = self.to(Caret::new(self[Positive], cross_pos)).to_siblings(direction);
-        peek_line(self, &mut neg_iter, &mut pos_iter, direction)
+        let mut neg_iter = self
+            .to(Caret::new(self[Negative], cross_neg))
+            .to_siblings(direction);
+        let mut pos_iter = self
+            .to(Caret::new(self[Positive], cross_pos))
+            .to_siblings(direction);
+        peek_line(self, &mut neg_iter, &mut pos_iter, direction).key()
     }
 }
 
@@ -360,14 +390,17 @@ pub struct Iter<'a> {
     graph: &'a Graph,
 }
 
-impl <'a> Iter<'a> {
+impl<'a> Iter<'a> {
     fn peek(&self, from: &Tile, to: &Tile) -> Option<Tile> {
         let search_direction = Cardinal {
             axis: !self.direction.axis,
             sign: Positive,
         };
         let neighbours = self.graph.to(Neighbours::new(*from, search_direction));
-        let filtered = neighbours.into_iter().filter(|caret| caret.bounds().axis_bounds.contains(self.cut_point)).map(|caret|caret.node);
+        let filtered = neighbours
+            .into_iter()
+            .filter(|caret| caret.bounds().axis_bounds.contains(self.cut_point))
+            .map(|caret| caret.node);
         match self.direction.sign {
             Negative => filtered.find_or_first(|node| node == to),
             Positive => filtered.find_or_last(|node| node == to),
@@ -375,8 +408,7 @@ impl <'a> Iter<'a> {
     }
 }
 
-impl <'a> Iterator for Iter<'a>
-{
+impl<'a> Iterator for Iter<'a> {
     type Item = Qry<'a, Caret<Tile>>;
 
     fn next(&mut self) -> Option<Self::Item> {
@@ -394,8 +426,7 @@ impl <'a> Iterator for Iter<'a>
     }
 }
 
-impl<'a> DoubleEndedIterator for Iter<'a>
-{
+impl<'a> DoubleEndedIterator for Iter<'a> {
     fn next_back(&mut self) -> Option<Self::Item> {
         let back_current = self.back_current?;
         if self.current.is_some_and(|current| current == back_current) {

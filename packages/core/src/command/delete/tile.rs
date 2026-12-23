@@ -2,13 +2,14 @@ use crate::Sign::{Negative, Positive};
 use crate::command::UncheckedCommandExecutor;
 use crate::command::transform::hint::Hint;
 use crate::command::transform::{
-    IncompatibleSurroundingsSnafu, ShapeResolver, TransformError, TransformSurroundings,
+    IncompatibleSurroundingsSnafu, SegmentedArea, ShapeResolver, TransformError,
+    TransformSurroundings,
 };
 use crate::error::{EithErr, KeyedError, KeyedSnafu, LeftSnafu, RightSnafu};
 use crate::query::KeyResolver;
 use crate::query::{Qry, Query};
 use crate::{
-    AreaBounds, Auto, Axis, Cardinal, Caret, Graph, Line, Nil, Sign, Tile, prelude::*,
+    Area, AreaBounds, Auto, Axis, Cardinal, Caret, Graph, Line, Nil, Sign, Tile, prelude::*,
     transform_key_resolver,
 };
 use geotm_macros::Shorthand;
@@ -54,6 +55,7 @@ impl TransformQuery for Qry<'_, DeleteTile<Tile, Cardinal>> {
                 })
         });
 
+        // this is for the special pathological layouts where a tile has absolutely no parallel neighbours.
         TransformSurroundings::new(maybe_neg, maybe_pos).or_else(|| {
             if Cardinal::ALL
                 .into_iter()
@@ -61,19 +63,22 @@ impl TransformQuery for Qry<'_, DeleteTile<Tile, Cardinal>> {
             {
                 None
             } else {
-                let result = tile
+                // in this case the inward
+                let outward_opposing = tile
                     .to_side(self.shape)
                     .to_group()
                     .to_parallel_opposable()
                     .unwrap()
                     .to_parallel_opposing()
-                    .unwrap()
+                    .unwrap();
+                let outward = outward_opposing
                     .to_area(|iter| iter.last())
                     .unwrap()
                     .to_segmented(axis);
+
                 Some(match self.shape.sign {
-                    Negative => TransformSurroundings::Negative(result),
-                    Positive => TransformSurroundings::Positive(result),
+                    Negative => TransformSurroundings::Negative(outward),
+                    Positive => TransformSurroundings::Positive(outward),
                 })
             }
         })
@@ -85,6 +90,21 @@ impl TransformQuery for Qry<'_, DeleteTile<Tile, Cardinal>> {
 
     fn axis(&self) -> Axis {
         self.shape.axis
+    }
+
+    fn total_bounds(&self) -> AreaBounds {
+        let mut result = self.initial_bounds();
+        if let Some(surroundings) = self.surroundings() {
+            for sign in Sign::ALL {
+                if let Some(part) = surroundings.part(sign) {
+                    for axis in Axis::ALL {
+                        result[axis] =
+                            result[axis].span(&(*self.graph()).to(part.area()).bounds()[axis])
+                    }
+                }
+            }
+        }
+        result
     }
 }
 
@@ -240,7 +260,7 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
     fn execute(&mut self, command: DeleteTile<Tile, Cardinal>) -> Self::Outcome {
         // first gather repair data for the eventual transform and connection refresh
         let surrounding_data = self.to(command).surroundings().map(|surroundings| {
-            let bounds = self.to(command).total_bounds();
+            let bounds = self.to(command).total_bounds()[command.shape.axis];
             let [cross_neg, cross_pos] = (!command.shape.axis).to_cardinals();
             match surroundings {
                 TransformSurroundings::Negative(segmented) => {
@@ -265,6 +285,7 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
                         ],
                         bounds,
                         segmented,
+                        Some(Negative),
                     )
                 }
                 TransformSurroundings::Positive(segmented) => {
@@ -289,6 +310,7 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
                         ],
                         bounds,
                         segmented,
+                        Some(Positive),
                     )
                 }
                 TransformSurroundings::Bidirectional(mut neg, pos) => {
@@ -301,6 +323,7 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
                         ],
                         bounds,
                         neg,
+                        None,
                     )
                 }
             }
@@ -374,12 +397,63 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
         self.tile_neighbourhoods.remove(command.target.as_ref());
         self.bounds.remove(command.target.as_ref());
 
-        if let Some((opposing_lines, bounds, segmented)) = surrounding_data {
-            self.transform_area(&segmented, None, bounds[command.shape.axis], None, Positive);
-
+        if let Some((cross_opposing_lines, desired_bounds, segmented, solo_side)) = surrounding_data
+        {
             let area = segmented.area();
 
-            for opposing_line in opposing_lines.into_iter().flatten() {
+            // if we were a singular sided surround, and we naively transformed just the segmented area, then we might have some stray nodes sticking out into us.
+            // the safe thing to do is apply an in-place transform to the new opposing line resulting from our newly changed connections,
+            // with a special affected area that is uniquely larger than the official cropped area of that opposing section.
+            if let Some(sign) = solo_side {
+                let surround_start = self.to(area.side(Cardinal::new(command.shape.axis, !sign)));
+                let start_bounds = surround_start.bounds();
+                if let Some(opp_line) = surround_start.to_all_opposing() {
+                    let gap = surround_start.to_surface().gap();
+                    let opp_area = Area::from_lines(
+                        *opp_line,
+                        Line {
+                            direction: !opp_line.direction,
+                            ..*opp_line
+                        },
+                    );
+                    let mut desired_opp_bounds = self.to(opp_area).bounds()[command.shape.axis];
+                    let mut affected_bounds = desired_opp_bounds;
+                    affected_bounds[sign] = start_bounds.side_location;
+                    desired_opp_bounds[sign] = (sign).select(
+                        desired_opp_bounds[!sign],
+                        desired_bounds[!sign] + (!sign * gap as i32),
+                    );
+
+                    self.resize_area(
+                        opp_area,
+                        command.shape.axis,
+                        Some(affected_bounds),
+                        desired_opp_bounds,
+                        None,
+                        Positive,
+                    );
+
+                    for sign in Sign::ALL {
+                        let cross_side = self
+                            .to(opp_area)
+                            .to_side(Cardinal::new(!command.shape.axis, sign));
+                        if let Some(cross_opposing) = cross_side.to_all_opposing() {
+                            self.refresh_tile_connections(*cross_side, *cross_opposing);
+                        }
+                    }
+                }
+            }
+
+            // we can't use the transform command directly here because the cross-axis connections won't be established until the surroundings are properly positioned.
+            self.resize_segmented_area(
+                &segmented,
+                Some(desired_bounds),
+                desired_bounds,
+                None,
+                Positive,
+            );
+
+            for opposing_line in cross_opposing_lines.into_iter().flatten() {
                 self.refresh_tile_connections(
                     *self.to(area).to_side(!opposing_line.direction),
                     opposing_line,

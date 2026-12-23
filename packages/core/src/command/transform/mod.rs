@@ -142,13 +142,14 @@ pub trait TransformQuery: Query {
     fn axis(&self) -> Axis;
 
     fn total_bounds(&self) -> AreaBounds {
-        let axis = self.axis();
         let mut result = self.initial_bounds();
         if let Some(surroundings) = self.surroundings() {
             for sign in Sign::ALL {
                 if let Some(part) = surroundings.part(sign) {
-                    result[axis] =
-                        result[axis].span(&(*self.graph()).to(part.area()).bounds()[axis])
+                    for axis in Axis::ALL {
+                        result[axis] =
+                            result[axis].span(&(*self.graph()).to(part.area()).bounds()[axis])
+                    }
                 }
             }
         }
@@ -179,10 +180,7 @@ where
     for<'a> Qry<'a, S>: TransformQuery,
 {
     fn surroundings(&self) -> Option<TransformSurroundings> {
-        match self.variants() {
-            Node::Tile(tile) => tile.surroundings(),
-            Node::Surface(_) => None,
-        }
+        self.variants().tile().as_ref().and_then(TransformQuery::surroundings)
     }
 
     fn axis(&self) -> Axis {
