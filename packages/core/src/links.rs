@@ -20,7 +20,7 @@ mod private {
     use crate::{Cardinal, Caret};
     use uuid::Uuid;
 
-    pub trait LinksImpl {
+    pub (crate) trait LinksImpl {
         type Neighbour;
         type Items;
         fn items(&self) -> Self::Items;

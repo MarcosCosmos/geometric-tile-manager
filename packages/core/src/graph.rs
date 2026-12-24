@@ -3,22 +3,25 @@ use crate::caret::Caret;
 use crate::command::transform::SegmentedArea;
 use crate::geometry::{AreaBounds, Axis, Axis::*, AxisBounds, Cardinal, Sign, Sign::*};
 use crate::iter::QueryIterExt;
+use std::cmp::Ordering;
 
-use crate::Area;
 use crate::caret::CaretQuery;
 use crate::line::Line;
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
 use crate::node::{Node, NodeKey};
+use crate::prelude::GroupableQuery;
 use crate::query::{
     BoundedInformation, GroupInformation, GroupQuery, Qry, Qryz, QueryFactory, SidedQuery,
 };
 use crate::surface::{InteriorQuery, Surface, SurfaceInformation, SurfaceQuery};
 use crate::tile::Tile;
 use crate::variants::ToVariantsQuery;
+use crate::{Area, WEST, line};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fmt::Debug;
+use std::iter::{Map, Peekable};
 use std::ops::{Index, IndexMut};
 use uuid::Uuid;
 
@@ -294,6 +297,77 @@ impl Graph {
         );
     }
 
+    // fn segment_spliced<'a>(&'a mut self, target: Area, axis: Axis) -> SegmentedArea {
+    //     let target = self.to(target);
+    //     let mut segments = Vec::new();
+    //
+    //     let [parallel_neg, parallel_pos] = axis.to_cardinals();
+    //     let [cross_neg, cross_pos] = (!axis).to_cardinals();
+    //
+    //     let mapper = |mut caret: Qry<'a, Caret<Tile>>| {
+    //         caret.direction = parallel_pos;
+    //         (caret, caret.bounds().side_location)
+    //     };
+    //
+    //     let mut neg_iter = target.to_side(cross_neg).into_iter().map(mapper).peekable();
+    //     let mut pos_iter = target.to_side(cross_pos).into_iter().map(mapper).peekable();
+    //
+    //     let mut cur_neg = Line::new(Tile(Uuid::nil()), Tile(Uuid::nil()), WEST);
+    //     let mut cur_pos = cur_neg;
+    //
+    //     let mut cur_neg_location = i32::MIN;
+    //     let mut cur_pos_location = i32::MIN;
+    //
+    //     fn scan_side<'a, F>(
+    //         cur: &mut Line,
+    //         own_iter: &mut Peekable<Map<line::Iter<'a>, F>>,
+    //         own_location: &mut i32,
+    //         other_location: i32,
+    //         other_finished: bool,
+    //         line_dir: Cardinal,
+    //     ) where
+    //         F: Fn(Qry<'a, Caret<Tile>>) -> (Qry<'a, Caret<Tile>>, i32),
+    //     {
+    //         if (*own_location <= other_location || other_finished)
+    //             && let Some(first) = own_iter.next()
+    //         {
+    //             let start = first.0;
+    //             let end;
+    //             (end, *own_location) = own_iter
+    //                 .peeking_take_while(|(_, location)| location <= &other_location)
+    //                 .last()
+    //                 .unwrap_or(first);
+    //             *cur = Line::new(start.node, end.node, line_dir);
+    //         }
+    //     };
+    //     while neg_iter.peek().is_some() || pos_iter.peek().is_some() {
+    //         let neg_finished = neg_iter.peek().is_none();
+    //         let pos_finished = pos_iter.peek().is_none();
+    //         let old_neg_location = cur_neg_location;
+    //         let old_pos_location = cur_pos_location;
+    //         scan_side(
+    //             &mut cur_neg,
+    //             &mut neg_iter,
+    //             &mut cur_neg_location,
+    //             old_pos_location,
+    //             pos_finished,
+    //             cross_neg,
+    //         );
+    //         scan_side(
+    //             &mut cur_pos,
+    //             &mut pos_iter,
+    //             &mut cur_pos_location,
+    //             old_neg_location,
+    //             neg_finished,
+    //             cross_pos,
+    //         );
+    //
+    //         segments.push(Area::from_lines(cur_neg, cur_pos));
+    //     }
+    //
+    //     SegmentedArea::new(segments, axis)
+    // }
+
     pub(crate) fn resize_segmented_area(
         &mut self,
         target: &SegmentedArea,
@@ -315,14 +389,14 @@ impl Graph {
             return;
         }
 
-        debug_assert!({
-            let area = self.to(target.area());
-            area.has_valid_bounds()
-                && Sign::ALL.into_iter().all(|sign| {
-                    area.to_side(Cardinal::new(!target.axis, sign))
-                        .is_connected()
-                })
-        });
+        // debug_assert!({
+        //     let area = self.to(target.area());
+        //     area.has_valid_bounds()
+        //         && Sign::ALL.into_iter().all(|sign| {
+        //             area.to_side(Cardinal::new(!target.axis, sign))
+        //                 .is_connected()
+        //         })
+        // });
 
         // default to the inner bounds
         let affected_bounds =
@@ -335,21 +409,129 @@ impl Graph {
             packing_direction,
         );
 
-        for (segment, segment_bounds) in target.segments.iter().zip(new_segment_bounds) {
-            for cross_segment in self
-                .to(*segment)
+        if target.segments.len() > 1 {
+            // normal behaviour for cleanly divisible regions
+
+            for (segment, segment_bounds) in target.segments.iter().zip(new_segment_bounds) {
+                for cross_segment in self
+                    .to(*segment)
+                    .to_segments(!target.axis)
+                    .keys()
+                    .collect::<Vec<_>>()
+                {
+                    let subcontainer = self.to(cross_segment).to_segmented(target.axis);
+                    self.resize_segmented_area(
+                        &subcontainer,
+                        Some(affected_bounds), // todo: decide if this should be recursively passed.
+                        segment_bounds,
+                        old_gap_tax,
+                        packing_direction,
+                    );
+                }
+            }
+        } else {
+            // we might still be in normal mode if the cross-axis is neatly segmentable
+            let cross_segments = self
+                .to(target.segments[0])
                 .to_segments(!target.axis)
                 .keys()
-                .collect::<Vec<_>>()
-            {
-                let subcontainer = self.to(cross_segment).to_segmented(target.axis);
-                self.resize_segmented_area(
-                    &subcontainer,
-                    Some(affected_bounds),
-                    segment_bounds,
-                    old_gap_tax,
-                    packing_direction,
-                );
+                .collect::<Vec<_>>();
+            if cross_segments.len() > 1 {
+                for cross_segment in cross_segments {
+                    let subcontainer = self.to(cross_segment).to_segmented(target.axis);
+                    self.resize_segmented_area(
+                        &subcontainer,
+                        Some(affected_bounds),
+                        new_segment_bounds[0],
+                        old_gap_tax,
+                        packing_direction,
+                    );
+                }
+            } else {
+                // uh oh, not naturally segmentable.
+
+                // todo: a backtracking dfs graph traversal would allow computation of actual lengths including gaps followed by accurate computation.
+                //  it would also potentially alleviate the queue.
+                //  this would make it a more general solution than the segmentation algorithm.
+                //  I think there is a rust lib somewhere that provides nice tree traversal helpers, too.
+
+                // todo: how does repair factor into this?
+                let area = self.to(target.segments[0]);
+                let new_gap = area.to_surface().gap() as i32;
+                let affected_bounds = area.outer_bounds()[target.axis].clamp(&affected_bounds);
+                let old_target_size = affected_bounds.extent();
+                let new_target_size = desired_bounds.extent();
+
+
+                let scale = new_target_size as f64 / old_target_size as f64;
+
+                let start_side = Cardinal::new(target.axis, !packing_direction);
+                let end_side = !start_side;
+                let global_limit = desired_bounds[packing_direction];
+                // todo: I think this might need to be a priority queue, prioritising by planned start location and then by current end.
+                //  We can probably use AxisBounds as a key object, but we'll need to potentially shift the end location when inserting.
+                // <Tile, fixed_start_location>
+                let mut expanded: HashMap<Tile, i32> = self
+                    .to(target.segments[0].side(start_side))
+                    .into_iter()
+                    .map(|caret| (caret.node, desired_bounds[!packing_direction]))
+                    .collect();
+                let mut queue: VecDeque<Tile> = expanded.keys().copied().collect();
+
+                let end = self
+                    .to(target.segments[0].side(Cardinal::new(target.axis, packing_direction)))
+                    .into_iter()
+                    .map(|caret| caret.node)
+                    .collect::<HashSet<_>>();
+
+                while let Some(tile) = queue.pop_front() {
+                    let start_location = expanded[&tile];
+                    if end.contains(&tile) {
+                        let bounds_mut = &mut self.bounds.get_mut(tile.as_ref()).unwrap()[target.axis];
+                        bounds_mut[!packing_direction] = start_location;
+                        bounds_mut[packing_direction] = global_limit;
+                    } else {
+                        let neighbours = self
+                            .to(tile)
+                            .to_side(end_side)
+                            .to_neighbours();
+
+                        let neighbour_start = neighbours.into_iter().filter_map(|caret| expanded.get(&caret.node).copied())
+                            .min_by_key(|&fixed_start| packing_direction * fixed_start);
+                        let limit = neighbour_start
+                            .unwrap_or(global_limit);
+
+                        debug_assert_eq!((!packing_direction).select(start_location, limit), start_location); // todo: the priority queue will make this more sound
+
+                        let original = self.to(tile).bounds()[target.axis];
+                        let clamped = original.clamp(&affected_bounds);
+                        let repair = AxisBounds::new(
+                            original[Negative] - clamped[Negative],
+                            original[Positive] - clamped[Positive],
+                        );
+
+                        let extent = clamped.extent() as f64;
+                        // todo: notably gap taxing is not nearly as fair in this crude version
+                        let end_location = packing_direction.select(
+                            start_location,
+                            neighbour_start.map(|neighbour_start| neighbour_start - (packing_direction * new_gap))
+                                .unwrap_or_else(|| (!packing_direction).select(limit, start_location + (extent * scale) as i32))
+                        );
+
+                        let neighbour_start = neighbour_start.unwrap_or_else(|| (!packing_direction).select(limit, end_location + (packing_direction * new_gap)));
+
+                        for neighbour in neighbours.into_iter() {
+                            if !expanded.contains_key(&neighbour.node) {
+                                queue.push_back(neighbour.node);
+                                expanded.insert(neighbour.node, neighbour_start);
+                            }
+                        }
+
+                        let bounds_mut = &mut self.bounds.get_mut(tile.as_ref()).unwrap()[target.axis];
+                        bounds_mut[!packing_direction] = start_location + repair[!packing_direction];
+                        bounds_mut[packing_direction] = end_location + repair[packing_direction];
+                    }
+                }
             }
         }
     }

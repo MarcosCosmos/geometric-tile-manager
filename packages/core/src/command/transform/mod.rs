@@ -180,7 +180,10 @@ where
     for<'a> Qry<'a, S>: TransformQuery,
 {
     fn surroundings(&self) -> Option<TransformSurroundings> {
-        self.variants().tile().as_ref().and_then(TransformQuery::surroundings)
+        self.variants()
+            .tile()
+            .as_ref()
+            .and_then(TransformQuery::surroundings)
     }
 
     fn axis(&self) -> Axis {
@@ -216,7 +219,7 @@ where
 }
 
 /// A special overload of key resolver for resolving the incomplete shape half of a transform key.
-/// Potentially mitigates various issues with multi part keys by only resolving the shape part as a utility method for the key resolvers.
+/// Facilitates recombination a little better than just having one KeyResolver, especially given how "principled" Rust traits are.
 pub trait ShapeResolver<K>
 where
     K: Display + Debug,
