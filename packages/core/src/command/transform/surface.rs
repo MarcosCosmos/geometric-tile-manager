@@ -62,27 +62,25 @@ impl UncheckedCommandExecutor<Transform<Surface, SurfaceShape>> for Graph {
     fn execute(&mut self, command: Transform<Surface, SurfaceShape>) -> Self::Outcome {
         let target = self.to(command.target);
         let initial_bounds = target.bounds();
-        let old_gap_taxes = {
-            let old_gap = target.gap();
+        let old_gap = target.gap();
+        let old_gap = {
             let result = if old_gap == command.shape.gap {
                 None
             } else {
-                target.to_interior().map(|interior| {
-                    Axis::ALL.map(|axis| interior.to_segments(axis).count() as u16 * old_gap)
-                })
+                Some(old_gap)
             };
             *self.gaps.get_mut(command.target.as_ref()).unwrap() = command.shape.gap;
             result
         };
 
         for (i, axis) in Axis::ALL.into_iter().enumerate() {
-            if initial_bounds[axis] != command.shape.bounds[axis] || old_gap_taxes.is_some() {
+            if initial_bounds[axis] != command.shape.bounds[axis] || old_gap.is_some() {
                 self.resize_node(
                     command.target.0,
                     axis,
                     None,
                     command.shape.bounds[axis],
-                    old_gap_taxes.map(|taxes| taxes[i]),
+                    old_gap,
                     Positive,
                 );
             }

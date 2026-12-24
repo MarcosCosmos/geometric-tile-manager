@@ -445,8 +445,9 @@ impl UncheckedCommandExecutor<DeleteTile<Tile, Cardinal>> for Graph {
             }
 
             // we can't use the transform command directly here because the cross-axis connections won't be established until the surroundings are properly positioned.
-            self.resize_segmented_area(
-                &segmented,
+            self.resize_area(
+                segmented.area(),
+                command.shape.axis,
                 Some(desired_bounds),
                 desired_bounds,
                 None,
