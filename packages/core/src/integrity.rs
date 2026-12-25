@@ -1,8 +1,10 @@
 use crate::Sign::{Negative, Positive};
 use crate::prelude::*;
 use crate::surface::SurfaceInformation;
-use crate::{Axis, Cardinal, Graph, Node};
+use crate::{caret, Axis, Cardinal, Graph, Node};
 use std::error::Error;
+use std::fmt::{Display, Formatter};
+use snafu::{FromString, Whatever};
 
 /// Validates the integrity of this component of the graph.
 /// In general this is a debug utility and you should panic on failure.  
@@ -14,15 +16,30 @@ pub trait Validate: Sized {
     }
 }
 
-pub fn assert_graph_integrity(graph: &Graph) {
+pub struct IntegrityErrors(Vec<Whatever>);
+
+impl Display for IntegrityErrors {
+    fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
+        f.debug_tuple("IntegrityErrors").field_with(|f| {
+            let mut list = f.debug_list();
+            for err in &self.0 {
+                list.entry_with(|fmt| Display::fmt(&err, fmt));
+            }
+            list.finish()
+        }).finish()
+    }
+}
+
+pub fn assert_graph_integrity(graph: &Graph) -> Result<(), IntegrityErrors> {
+    let mut errs: Vec<Whatever> = Vec::new();
     for node in graph.nodes() {
         let bounds = node.bounds();
         for axis in Axis::ALL {
             if bounds[axis][Negative] > bounds[axis][Positive] {
-                eprintln!(
+                errs.push(Whatever::without_source(format!(
                     "Integrity failure @ {}.bounds()[{axis}] is inverted. {}",
                     *node, bounds[axis]
-                );
+                )));
             }
         }
         for dir in Cardinal::ALL {
@@ -34,21 +51,21 @@ pub fn assert_graph_integrity(graph: &Graph) {
                     .into_iter()
                     .any(|reverse_neighbour| reverse_neighbour.node == *node)
                 {
-                    eprintln!(
+                    errs.push(Whatever::without_source(format!(
                         "Integrity failure @ {}: Neighbour {} does not have a reciprocal connection.",
                         *caret.to_neighbours(),
                         *neighbour.to_neighbours()
-                    );
+                    )));
                 }
             }
             for (current, next) in neighbours.into_iter().zip(neighbours.into_iter().skip(1)) {
                 if current > next {
-                    eprintln!(
+                    errs.push(Whatever::without_source(format!(
                         "Integrity failure @ {}: {} and {} are arranged in the wrong order.",
                         *caret.to_neighbours(),
                         *current,
                         *next
-                    );
+                    )));
                 }
             }
         }
@@ -64,10 +81,10 @@ pub fn assert_graph_integrity(graph: &Graph) {
                     let neighbours = caret.to_neighbours();
                     for neighbour in neighbours.into_iter() {
                         if neighbour.direction == caret.direction {
-                            eprintln!(
+                            errs.push(Whatever::without_source(format!(
                                 "Integrity failure @ {}: neighbour {} is facing in the wrong direction.",
                                 *neighbours, *neighbour
-                            );
+                            )));
                         }
                         let neighbour_bounds = neighbour.bounds();
                         let neighbour_node_bounds = neighbour.to_node().bounds();
@@ -76,24 +93,32 @@ pub fn assert_graph_integrity(graph: &Graph) {
                             .axis_bounds
                             .abs_diff(&neighbour_bounds.axis_bounds);
                         if distance >= gap as u32 {
-                            eprintln!(
-                                "Integrity failure @ {}: parallel distance to neighbour {} is {distance} which exceeds the local gap configuration ({gap}).",
+                            errs.push(Whatever::without_source(format!(
+                                "Integrity failure @ {}: parallel distance to neighbour {} is {distance} which is >= the local gap configuration ({gap}, should be less).",
                                 *neighbours, *neighbour
-                            );
+                            )));
                         }
+
+                        let distance = match dir.sign {
+                            Positive => neighbour_bounds.side_location - caret_bounds.side_location,
+                            Negative => caret_bounds.side_location - neighbour_bounds.side_location,
+                        };
 
                         if bounds[dir.axis].extent() >= gap as u32
                             && neighbour_node_bounds[dir.axis].extent() >= gap as u32
                         {
-                            let distance = i32::abs_diff(
-                                caret_bounds.side_location,
-                                neighbour_bounds.side_location,
-                            );
-                            if distance != gap as u32 {
-                                eprintln!(
+                            if distance != gap as i32 {
+                                errs.push(Whatever::without_source(format!(
                                     "Integrity failure @ {}: opposing distance to neighbour {} is {distance} which does not match the local gap configuration ({gap}) even though they do not appear to be overcrowded.",
                                     *neighbours, *neighbour
-                                );
+                                )));
+                            }
+                        } else {
+                            if distance < 0 {
+                                errs.push(Whatever::without_source(format!(
+                                    "Integrity failure @ {}: opposing distance to neighbour {} is 'negative', implying that the tiles intersect or are incorrectly ordered. The distance found was: {distance}",
+                                    *neighbours, *neighbour
+                                )));
                             }
                         }
                     }
@@ -107,13 +132,13 @@ pub fn assert_graph_integrity(graph: &Graph) {
                     for contained_caret in sentinel_links.into_iter() {
                         let contained_bounds = contained_caret.bounds();
                         if contained_bounds.side_location != bounds.side_location {
-                            eprintln!(
+                            errs.push(Whatever::without_source(format!(
                                 "Integrity failure @ {}: interior neighbour {}'s side_location is {} which does not match the corresponding surface edge ({})",
                                 *sentinel_links,
                                 *contained_caret,
                                 contained_bounds.side_location,
                                 bounds.side_location
-                            )
+                            )));
                         }
                     }
                     for (current, next) in sentinel_links
@@ -121,23 +146,29 @@ pub fn assert_graph_integrity(graph: &Graph) {
                         .zip(sentinel_links.into_iter().skip(1))
                     {
                         if current > next {
-                            eprintln!(
+                            errs.push(Whatever::without_source(format!(
                                 "Integrity failure @ {}: {} and {} are arranged in the wrong order.",
                                 *sentinel_links, *current, *next
-                            );
+                            )));
                         }
                     }
                     let neighbours = caret.to_neighbours();
                     for neighbour in neighbours.into_iter() {
                         if neighbour.direction == caret.direction {
-                            eprintln!(
+                            errs.push(Whatever::without_source(format!(
                                 "Integrity failure @ {}: neighbour {} is facing in the wrong direction.",
                                 *neighbours, *neighbour
-                            );
+                            )));
                         }
                     }
                 }
             }
         }
+    }
+
+    if errs.len() > 1 {
+        Err(IntegrityErrors(errs))
+    } else {
+        Ok(())
     }
 }

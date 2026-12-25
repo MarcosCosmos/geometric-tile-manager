@@ -20,6 +20,7 @@ use crate::{Area, WEST, line};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::hash_map::Entry;
 use std::fmt::Debug;
 use std::iter::{Map, Peekable};
 use std::ops::{Index, IndexMut};
@@ -134,7 +135,7 @@ impl Graph {
         affected_bounds: Option<AxisBounds>,
         desired_bounds: AxisBounds,
         old_gap: Option<u16>,
-        packing_sign: Sign,
+        start_sign: Sign,
     ) {
         let node_bounds = &mut self.bounds.get_mut(&node_id).unwrap()[axis];
         if let Some(affected_bounds) = affected_bounds {
@@ -153,10 +154,10 @@ impl Graph {
         if let Some(surface) = self.resolve_unchecked(node_id).variants().surface()
             && let Some(interior) = surface.to_interior()
         {
-            self.resize_area(*interior, axis, None, desired_bounds, old_gap, packing_sign);
+            self.resize_area(*interior, axis, None, desired_bounds, old_gap, start_sign);
         }
     }
-    
+
     pub(crate) fn resize_area(
         &mut self,
         target: Area,
@@ -164,7 +165,7 @@ impl Graph {
         affected_bounds: Option<AxisBounds>,
         desired_bounds: AxisBounds,
         old_gap: Option<u16>,
-        packing_direction: Sign,
+        start_sign: Sign,
     ) {
         let target = self.to(target);
         debug_assert!({
@@ -177,138 +178,149 @@ impl Graph {
 
         // default to the inner bounds
         let affected_bounds = target.outer_bounds()[axis].clamp(&affected_bounds.unwrap_or_else(|| target.bounds()[axis]));
-        
-        // this implementation combines a backtracking dfs with a forward tracking dfs to provide a scaling algorithm that works for both grid and non-grid areas 
+
+        // this implementation combines a backtracking dfs with a forward tracking dfs to provide a scaling algorithm that works for both grid and non-grid areas
         // the first dfs determines the number of gaps and the second computes the new geometry, preserving the already-adjusted geometry of any nodes that have already been updated.
         // it can be recombined into a single backtracking DFS but that should go in the opposite direction,
         // so that the end corresponding to the packing direction consistently covers any slack/imprecision in the new geometry
         let new_gap = target.to_surface().gap();
         let old_gap = old_gap.unwrap_or(new_gap);
-        let old_target_size = affected_bounds.extent();
-        let new_target_size = desired_bounds.extent();
+        let old_target_size = affected_bounds.extent() as usize;
+        let new_target_size = desired_bounds.extent() as usize;
 
-        let start_side = Cardinal::new(axis, !packing_direction);
+        let start_side = Cardinal::new(axis, start_sign);
         let end_side = !start_side;
-        let global_limit = desired_bounds[packing_direction];
 
-        let starts: Vec<_> = target.to_side(start_side)
+        let desired_start = desired_bounds[start_sign];
+        let desired_end = desired_bounds[!start_sign];
+
+        // we want the resize algorithm to be stable, so start by building the ordered vec, and then subsequently turn it into a roots hashset.
+        // Vec<(Tile, Option(gap_count))>
+        let mut dfs_stack: Vec<(Tile, Option<usize>)> = target.to_side(start_side)
             .into_iter()
-            .map(|caret| caret.node)
+            .map(|caret| (caret.node, Some(0usize)))
             .collect();
 
-        let ends = target.to_side(end_side)
+        let leaves: HashSet<_> = target.to_side(end_side)
             .into_iter()
             .map(|caret| caret.node)
             .collect::<HashSet<_>>();
 
+        // HashMap<Tile, (gap_count, approximated_bounds, repair)>
+        let mut processed: HashMap<Tile, (usize, AxisBounds, AxisBounds)> = HashMap::new();
 
-        let mut gap_counts = HashMap::new();
-
-        //dfs to determine height
         let mut visited = HashSet::new();
-        let mut dfs_stack = starts.iter().map(|&tile| (tile, Some(0))).collect::<Vec<_>>();
 
-        while let Some((top, gap_count)) = dfs_stack.pop() {
-            if let Some(mut gap_count) = gap_count {
+        while let Some((tile, gap_count)) = dfs_stack.last_mut() {
+            let tile = *tile;
+            let children = self
+                .to(tile)
+                .to_side(end_side)
+                .to_neighbours();
+            let is_leaf = leaves.contains(&tile) || children.is_empty();
+            if !is_leaf && let Some(mut gap_count) = gap_count.take() {
                 gap_count += 1;
-                if ends.contains(&top) {
-                    gap_counts.insert(top, gap_count);
-                } else {
-                    dfs_stack.push((top, None));
-                    for neighbour in self
-                        .to(top)
-                        .to_side(end_side)
-                        .to_neighbours().into_iter()
-                        .map(|caret| caret.node)
-                    {
-                        if !visited.contains(&neighbour) {
-                            visited.insert(neighbour);
-                            dfs_stack.push((neighbour, Some(gap_count)));
-                        }
+                for neighbour in children.into_iter()
+                    .map(|caret| caret.node)
+                {
+                    if !visited.contains(&neighbour) {
+                        visited.insert(neighbour);
+                        dfs_stack.push((neighbour, Some(gap_count)));
                     }
                 }
             } else {
-                let gap_count = self
-                    .to(top)
-                    .to_side(end_side)
-                    .to_neighbours().into_iter().map(|caret| gap_counts[&caret.node])
-                    .max()
-                    .unwrap();
-                gap_counts.insert(top, gap_count);
+                let original = self.to(tile).bounds()[axis];
+                let clamped = original.clamp(&affected_bounds);
+                let repair = AxisBounds::new(
+                    original[Negative] - clamped[Negative],
+                    original[Positive] - clamped[Positive],
+                );
+
+                let mut children: Vec<_> = if is_leaf {
+                    Default::default()
+                } else {
+                    children
+                            .into_iter()
+                            .map(|caret| caret.node)
+                            .collect()
+                };
+
+                let (gap_count, end_location) = if is_leaf {
+                    (gap_count.unwrap(), desired_end)
+                } else {
+                    // the start most of all the child start locations
+                    let (gap_count, start_location_of_children) =
+                        children.iter()
+                        .map(|child| {
+                            let (gap_count, child_desired, _) = processed[child];
+                            (gap_count, child_desired[start_sign])
+                        })
+                        .reduce(|(acc_gaps, acc_start_location), (each_gaps, each_start_location)| {
+                            (usize::max(acc_gaps, each_gaps), start_sign.select(acc_start_location, each_start_location))
+                        })
+                        .unwrap();
+
+                    // the neighbours are approximated so they might all be exactly in line,
+                    // patch that up asap in case it affects other parents
+                    for child in children.iter() {
+                        let (_, child_desired, _) = processed.get_mut(child).unwrap();
+                        child_desired[start_sign] = start_location_of_children;
+                    }
+                    (gap_count, (!start_sign).select(desired_start, start_location_of_children + (start_sign * new_gap as i32)))
+                };
+
+                // !visited.contains() implies we are one of the roots of this dfs
+                let start_location = if !visited.contains(&tile) {
+                    desired_start
+                } else {
+                    let old_extent = clamped.extent() as f64;
+                    let old_tax = gap_count * old_gap as usize;
+                    let new_tax = gap_count * new_gap as usize;
+                    let new_space = new_target_size.saturating_sub(new_tax);
+                    let old_space = old_target_size.saturating_sub(old_tax);
+
+                    let new_extent = if old_space == 0 {
+                        if gap_count == 0 {
+                            new_space as i32
+                        } else {
+                            (new_space as f64 / (gap_count + 1) as f64).round() as i32
+                        }
+                    } else {
+                        let old_space =
+                            old_target_size - old_tax;
+                        let scale = new_space as f64 / old_space as f64;
+                        (old_extent * scale).round() as i32
+                    };
+
+                    let start_location = (!start_sign).select(desired_start, end_location + (start_sign * new_extent));
+
+                    start_location
+                };
+
+                // assert that our local start and end are in bounds
+                debug_assert_eq!(desired_start, start_sign.select(desired_start, start_location));
+                debug_assert_eq!(desired_end, (!start_sign).select(desired_end, end_location));
+
+                // assert that our local start and end are correctly ordered
+                debug_assert_eq!(start_location, start_sign.select(start_location, end_location));
+                debug_assert_eq!(end_location, (!start_sign).select(end_location, start_location));
+
+
+                let mut sub_desired = AxisBounds::new(end_location, end_location);
+                sub_desired[start_sign] = start_location;
+
+                processed.insert(tile, (gap_count, sub_desired, repair));
+
+                dfs_stack.pop();
             }
         }
 
-        // todo: I think this might need to be a priority queue, prioritising by planned start location and then by current end.
-        //  We can probably use AxisBounds as a key object, but we'll need to potentially shift the end location when inserting.
-        // <Tile, fixed_start_location>
-        let mut expanded: HashMap<Tile, i32> = starts.into_iter()
-            .map(|tile| (tile, desired_bounds[!packing_direction]))
-            .collect();
-        let mut queue: VecDeque<Tile> = expanded.keys().copied().collect();
-
-
-
-        while let Some(tile) = queue.pop_front() {
-            let original = self.to(tile).bounds()[axis];
-            let clamped = original.clamp(&affected_bounds);
-            let repair = AxisBounds::new(
-                original[Negative] - clamped[Negative],
-                original[Positive] - clamped[Positive],
-            );
-            let start_location = expanded[&tile];
-            let end_location = if ends.contains(&tile) {
-                println!("gap: {new_gap}, tile: {tile} (is end), start_location: {start_location}, end_location: {global_limit}");
-                global_limit
-            } else {
-                let neighbours = self
-                    .to(tile)
-                    .to_side(end_side)
-                    .to_neighbours();
-
-                let mut neighbour_start = neighbours.into_iter().filter_map(|caret| expanded.get(&caret.node).copied())
-                    .min_by_key(|&fixed_start| packing_direction * fixed_start);
-
-                debug_assert_eq!((!packing_direction).select(start_location, neighbour_start.unwrap_or(global_limit)), start_location); // todo: the priority queue will make this more sound
-                debug_assert!(neighbours.into_iter().filter_map(|caret| expanded.get(&caret.node).copied()).at_most_one().is_ok());
-
-                let mut end_location = if let Some(neighbour_start) = neighbour_start {
-                    neighbour_start - (packing_direction * new_gap as i32)
-                } else {
-                    let old_extent = clamped.extent() as f64;
-                    let gap_count = gap_counts[&tile];
-                    let old_tax = gap_count * old_gap;
-                    let new_tax = gap_count * new_gap;
-                    let old_space = if old_tax as u32 >= old_target_size { 0 } else { old_target_size - old_tax as u32 };
-                    let new_space = if new_tax as u32 >= new_target_size { 0 } else { new_target_size - new_tax as u32 };
-                    let scale = new_space as f64 / old_space as f64;
-                    let new_extent = (old_extent * scale).round() as i32;
-                    start_location + new_extent
-                };
-
-                end_location = packing_direction.select(
-                    start_location,
-                    (!packing_direction).select(global_limit, end_location)
-                );
-
-                // todo: notably gap taxing is not nearly as fair in this crude version
-
-                let neighbour_start = neighbour_start.unwrap_or_else(|| (!packing_direction).select(global_limit, end_location + (packing_direction * new_gap as i32)));
-
-                println!("gap: {new_gap}, tile: {tile}, start_location: {start_location}, end_location: {end_location}, neighbour_start: {neighbour_start}");
-
-                for neighbour in neighbours.into_iter() {
-                    expanded.entry(neighbour.node).or_insert_with(|| {
-                        queue.push_back(neighbour.node);
-                        neighbour_start
-                    });
-                }
-
-                end_location
-            };
-
+        for (tile, (_, sub_desired, repair)) in processed {
             let bounds_mut = &mut self.bounds.get_mut(tile.as_ref()).unwrap()[axis];
-            bounds_mut[!packing_direction] = start_location + repair[!packing_direction];
-            bounds_mut[packing_direction] = end_location + repair[packing_direction];
+            *bounds_mut = sub_desired;
+
+            bounds_mut[start_sign] += repair[start_sign];
+            bounds_mut[!start_sign] += repair[!start_sign];
         }
     }
 

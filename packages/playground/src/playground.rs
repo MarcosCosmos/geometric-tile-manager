@@ -112,23 +112,23 @@ pub trait DebugLogExt<T, E> {
 impl<T, E> LogExt<T, E> for Result<T, E>
 where
     T: Display,
-    E: Debug,
+    E: Display,
 {
     fn log(&self) {
         match self {
             Ok(data) => println!("{}", data),
-            Err(err) => eprintln!("{:?}", err),
+            Err(err) => eprintln!("{:#}", err),
         }
     }
 }
 impl<E> DebugLogExt<(), E> for Result<(), E>
 where
-    E: Debug,
+    E: Display,
 {
     fn log(&self) {
         match self {
-            Ok(data) => println!("{:?}", data),
-            Err(err) => eprintln!("{:?}", err),
+            Ok(data) => println!("{:#?}", data),
+            Err(err) => eprintln!("{:#}", err),
         }
     }
 }
@@ -137,7 +137,12 @@ macro_rules! debug_assert_integrity {
     ($self:ident) => {
         debug_assert!({
             use geotm_core::integrity::assert_graph_integrity;
-            assert_graph_integrity($self.manager.as_ref());
+            let result = assert_graph_integrity($self.manager.as_ref());
+            let was_ok = result.is_ok();
+            result.log();
+            if !was_ok {
+                eprintln!("INTEGRITY FAILURE! (SEE ABOVE)");
+            }
             true
         })
     };
