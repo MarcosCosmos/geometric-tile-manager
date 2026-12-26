@@ -16,6 +16,7 @@ pub mod query;
 pub mod surface;
 pub mod tile;
 pub mod variants;
+pub mod cardinal_data;
 
 pub use area::Area;
 pub use caret::Caret;

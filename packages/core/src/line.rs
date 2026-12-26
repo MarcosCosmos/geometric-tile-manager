@@ -23,7 +23,7 @@ use uuid::Uuid;
 
 // As in, a line between two parallel Carets.
 // This line may or may not be fully "connected" (without cutting through the interior of any tiles)
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
 #[fmt("[{negative:?}..{positive:?}].{direction}")]
 pub struct Line<K = Tile> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
@@ -191,8 +191,8 @@ impl LineQuery for Qry<'_, Line> {
 
     /// Opposable as in is facing towards an opposing line.
     /// That is, a line with the same axis-bounds, on the inverse side of the opposing tile(s).
+    /// Note: currently a Some value does not garauntee that there is an opposing line (to avoid doubling up on checks)
     fn to_parallel_opposable(mut self) -> Option<Self> {
-        debug_assert!(self.is_connected());
         let [cross_neg, cross_pos] = self.direction.to_perpendiculars();
         self[Negative] = self
             .to_end(Negative)
@@ -218,19 +218,22 @@ impl LineQuery for Qry<'_, Line> {
     }
 
     fn to_parallel_opposing(self) -> Option<Self> {
-        debug_assert!(self.is_connected());
-        let [cross_neg, cross_pos] = self.direction.to_perpendiculars();
-        Some(
-            self.to(Line::new(
-                self.to(Caret::new(self[Negative], cross_neg))
-                    .to_next(self.direction.sign)?
-                    .node,
-                self.to(Caret::new(self[Positive], cross_pos))
-                    .to_next(self.direction.sign)?
-                    .node,
-                !self.direction,
-            )),
-        )
+        if self.is_connected() {
+            let [cross_neg, cross_pos] = self.direction.to_perpendiculars();
+            Some(
+                self.to(Line::new(
+                    self.to(Caret::new(self[Negative], cross_neg))
+                        .to_next(self.direction.sign)?
+                        .node,
+                    self.to(Caret::new(self[Positive], cross_pos))
+                        .to_next(self.direction.sign)?
+                        .node,
+                    !self.direction,
+                )),
+            )
+        } else {
+            None
+        }
     }
 
     fn to_all_opposing(mut self) -> Option<Self> {

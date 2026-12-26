@@ -27,7 +27,7 @@ use uuid::Uuid;
 /// but the start or end may or may not result in cutting through some tiles
 /// Note: it is possible for a transform container to start and end with the same pair of ids and have no dividers.
 ///     in this case it is a single row/column or even single tile.
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
 #[fmt("[{north_west:?}..{north_east:?}..{south_west:?}..{south_east:?}]")]
 pub struct Area<K = Tile> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]

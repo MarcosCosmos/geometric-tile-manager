@@ -25,7 +25,7 @@ use crate::surface::Surface;
 use crate::tile::Tile;
 use crate::{Auto, Axis, Node, transform_key_resolver};
 use geotm_macros::Shorthand;
-use snafu::{ResultExt, ensure};
+use snafu::{ensure, OptionExt, ResultExt};
 
 // todo: expand the concept of the guide to include both a line and an axis bounds?
 /// A simple selection for injecting a new tile along a line.
@@ -103,6 +103,10 @@ impl TransformQuery for Qry<'_, AddTile<Surface, Auto>> {
 
 transform_key_resolver!(AddTile);
 
+
+// todo: to enable proper centering on insertion, the shape needs tobe implemented as extent, not axis bounds.
+//  Then placement will be more uniform, but that will require some adjustments to the placement logic,
+//   or an alternative atomic command. 
 impl<C> ShapeResolver<AddTile<Line, AxisBounds>> for C
 where
     Self: QueryFactory,
@@ -256,43 +260,48 @@ where
 
     fn resolve_shape(&self, key: AddTile<Line, Auto>) -> Result<Self::Resolved, Self::Error> {
         let line = self.to(key.target);
-        let surroundings = self.to(key).surroundings().unwrap();
-        let (mut size, count): (i32, i32) = Sign::ALL
-            .into_iter()
-            .filter_map(|sign| surroundings.part(sign))
-            .map(|segmented| {
-                (
-                    segmented
-                        .segments
-                        .iter()
-                        .map(|area| {
-                            self.to(*area).bounds()[key.target.direction.axis].extent() as i32
-                        })
-                        .sum(),
-                    segmented.segments.len() as i32,
-                )
-            })
-            .reduce(|(size_acc, count_acc), (size, count)| (size_acc + size, count_acc + count))
-            .unwrap();
-        let gap = line.to_surface().gap();
-        size = i32::max(0, size - gap as i32);
-        let extent = size / (count + 1);
-        let small_half = extent / 2;
-        let large_half = extent - small_half;
-        let location = line.bounds().side_location;
-        let mut shape = AxisBounds::new(location, location);
-        let total_bounds = self.to(key).total_bounds()[line.direction.axis];
-        shape[line.direction.sign] += line.direction.sign * large_half;
-        shape[!line.direction.sign] += !line.direction.sign * small_half;
-        if shape[Negative] < total_bounds[Negative] {
-            let diff = total_bounds[Negative] - shape[Negative];
-            shape[Negative] += diff;
-            shape[Positive] += diff;
-        } else if shape[Positive] > total_bounds[Positive] {
-            let diff = total_bounds[Positive] - shape[Positive];
-            shape[Negative] += diff;
-            shape[Positive] += diff;
-        }
+        let shape = if let Some(surroundings) = self.to(key).surroundings() {
+            let (mut size, count): (i32, i32) = Sign::ALL
+                .into_iter()
+                .filter_map(|sign| surroundings.part(sign))
+                .map(|segmented| {
+                    (
+                        segmented
+                            .segments
+                            .iter()
+                            .map(|area| {
+                                self.to(*area).bounds()[key.target.direction.axis].extent() as i32
+                            })
+                            .sum(),
+                        segmented.segments.len() as i32,
+                    )
+                })
+                .reduce(|(size_acc, count_acc), (size, count)| (size_acc + size, count_acc + count))
+                .unwrap();
+            let gap = line.to_surface().gap();
+            size = i32::max(0, size - gap as i32);
+            let extent = size / (count + 1);
+            let small_half = extent / 2;
+            let large_half = extent - small_half;
+            let location = line.bounds().side_location;
+            let mut shape = AxisBounds::new(location, location);
+            let total_bounds = self.to(key).total_bounds()[line.direction.axis];
+            shape[line.direction.sign] += line.direction.sign * large_half;
+            shape[!line.direction.sign] += !line.direction.sign * small_half;
+            if shape[Negative] < total_bounds[Negative] {
+                let diff = total_bounds[Negative] - shape[Negative];
+                shape[Negative] += diff;
+                shape[Positive] += diff;
+            } else if shape[Positive] > total_bounds[Positive] {
+                let diff = total_bounds[Positive] - shape[Positive];
+                shape[Negative] += diff;
+                shape[Positive] += diff;
+            }
+            shape
+        } else {
+            let location = line.bounds().side_location;
+            AxisBounds::new(location, location)
+        };
         self.resolve_shape(AddTile::new(*line, shape))
     }
 }

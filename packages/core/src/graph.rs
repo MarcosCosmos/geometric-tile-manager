@@ -1,38 +1,25 @@
-use crate::area::AreaQuery;
 use crate::caret::Caret;
-use crate::command::transform::SegmentedArea;
 use crate::geometry::{AreaBounds, Axis, Axis::*, AxisBounds, Cardinal, Sign, Sign::*};
-use crate::iter::QueryIterExt;
-use std::cmp::Ordering;
+use crate::iter::{IterableQuery, QueryIterExt};
 
+use crate::Area;
+use crate::cardinal_data::CardinalData;
 use crate::caret::CaretQuery;
 use crate::line::Line;
 use crate::links::{LinksQuery, Neighbours, SentinelLinks};
 use crate::node::{Node, NodeKey};
-use crate::prelude::GroupableQuery;
-use crate::query::{
-    BoundedInformation, GroupInformation, GroupQuery, Qry, Qryz, QueryFactory, SidedQuery,
-};
+use crate::query::{BoundedInformation, GroupInformation, Qry, Qryz, QueryFactory, SidedQuery};
 use crate::surface::{InteriorQuery, Surface, SurfaceInformation, SurfaceQuery};
 use crate::tile::Tile;
 use crate::variants::ToVariantsQuery;
-use crate::{Area, WEST, line};
 use itertools::Itertools;
 use serde::{Deserialize, Serialize};
-use std::collections::{HashMap, HashSet, VecDeque};
-use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::fmt::Debug;
-use std::iter::{Map, Peekable};
-use std::ops::{Index, IndexMut};
+use std::ops::Deref;
 use uuid::Uuid;
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize)]
-pub(crate) struct NeighbourhoodGroup {
-    north: Vec<Uuid>,
-    south: Vec<Uuid>,
-    east: Vec<Uuid>,
-    west: Vec<Uuid>,
-}
+pub(crate) type NeighbourhoodGroup = CardinalData<Vec<Uuid>>;
 
 /// Notes:
 /// - There are inter-surface and intra-surface neighbourhoods which have different meanings.
@@ -52,59 +39,6 @@ pub struct Graph {
 
 #[cfg(debug_assertions)]
 static mut ID_COUNTER: u8 = 1;
-
-impl Index<Cardinal> for NeighbourhoodGroup {
-    type Output = Vec<Uuid>;
-    fn index(&self, index: Cardinal) -> &Self::Output {
-        match index {
-            Cardinal {
-                axis: Vertical,
-                sign: Negative,
-            } => &self.north,
-            Cardinal {
-                axis: Vertical,
-                sign: Positive,
-            } => &self.south,
-            Cardinal {
-                axis: Horizontal,
-                sign: Negative,
-            } => &self.west,
-            Cardinal {
-                axis: Horizontal,
-                sign: Positive,
-            } => &self.east,
-        }
-    }
-}
-
-impl IndexMut<Cardinal> for NeighbourhoodGroup {
-    fn index_mut(&mut self, index: Cardinal) -> &mut Vec<Uuid> {
-        match index {
-            Cardinal {
-                axis: Vertical,
-                sign: Negative,
-            } => &mut self.north,
-            Cardinal {
-                axis: Vertical,
-                sign: Positive,
-            } => &mut self.south,
-            Cardinal {
-                axis: Horizontal,
-                sign: Negative,
-            } => &mut self.west,
-            Cardinal {
-                axis: Horizontal,
-                sign: Positive,
-            } => &mut self.east,
-        }
-    }
-}
-
-impl NeighbourhoodGroup {
-    pub fn new() -> Self {
-        Self::default()
-    }
-}
 
 impl Graph {
     pub fn new() -> Self {
@@ -166,18 +100,23 @@ impl Graph {
         desired_bounds: AxisBounds,
         old_gap: Option<u16>,
         start_sign: Sign,
-    ) {
+    ) -> impl Iterator<Item=Tile> {
         let target = self.to(target);
-        debug_assert!({
-            target.has_valid_bounds()
-                && Sign::ALL.into_iter().all(|sign| {
-                target.to_side(Cardinal::new(!axis, sign))
-                    .is_connected()
-            })
-        });
+        debug_assert!(target.has_valid_bounds());
+        debug_assert!(
+            target
+                .to_side(Cardinal::new(!axis, Negative))
+                .is_connected()
+        );
+        debug_assert!(
+            target
+                .to_side(Cardinal::new(!axis, Positive))
+                .is_connected()
+        );
 
         // default to the inner bounds
-        let affected_bounds = target.outer_bounds()[axis].clamp(&affected_bounds.unwrap_or_else(|| target.bounds()[axis]));
+        let affected_bounds = target.outer_bounds()[axis]
+            .clamp(&affected_bounds.unwrap_or_else(|| target.bounds()[axis]));
 
         // this implementation combines a backtracking dfs with a forward tracking dfs to provide a scaling algorithm that works for both grid and non-grid areas
         // the first dfs determines the number of gaps and the second computes the new geometry, preserving the already-adjusted geometry of any nodes that have already been updated.
@@ -188,140 +127,256 @@ impl Graph {
         let old_target_size = affected_bounds.extent() as usize;
         let new_target_size = desired_bounds.extent() as usize;
 
-        let start_side = Cardinal::new(axis, start_sign);
-        let end_side = !start_side;
+        let start_dir = Cardinal::new(axis, start_sign);
+        let end_dir = !start_dir;
 
         let desired_start = desired_bounds[start_sign];
         let desired_end = desired_bounds[!start_sign];
 
-        // we want the resize algorithm to be stable, so start by building the ordered vec, and then subsequently turn it into a roots hashset.
-        // Vec<(Tile, Option(gap_count))>
-        let mut dfs_stack: Vec<(Tile, Option<usize>)> = target.to_side(start_side)
-            .into_iter()
-            .map(|caret| (caret.node, Some(0usize)))
-            .collect();
+        let mut exterior: CardinalData<HashSet<_>> = Default::default();
+        for dir in Cardinal::ALL {
+            exterior[dir] = target
+                .to_side(dir)
+                .into_iter()
+                .map(|caret| caret.node)
+                .collect();
+        }
 
-        let leaves: HashSet<_> = target.to_side(end_side)
+        /// A simple ticketing system that batches a caret together with all of it's siblings (in a given range).
+        /// The lines themselves aren't actually processed, we only need to merge the processing of carets that belong in the same line by giving them an id.
+        /// Note: reading the lines is not enough, for now at least we do need to use graph traversal to be able to reach all of the lines in the correct order.
+        let mut ticket_counter = 0usize;
+        let mut line_tickets = HashMap::<Caret<Tile>, usize>::new();
+
+        // HashMap<Tile, (gap_count, repair)>
+        let mut node_gaps: HashMap<Tile, usize> = HashMap::new();
+
+        let start: Vec<Tile> = target
+            .to_side(start_dir)
             .into_iter()
             .map(|caret| caret.node)
-            .collect::<HashSet<_>>();
+            .collect();
 
-        // HashMap<Tile, (gap_count, approximated_bounds, repair)>
-        let mut processed: HashMap<Tile, (usize, AxisBounds, AxisBounds)> = HashMap::new();
+        // we want the resize algorithm to be stable, so start by building the ordered vec, and then subsequently turn it into a roots hashset.
+        // Vec<(Tile, Option(gap_count))>
+        let mut resize_stack: Vec<(Tile, Option<usize>)> =
+            start.iter().map(|&tile| (tile, Some(0usize))).collect();
 
         let mut visited = HashSet::new();
 
-        while let Some((tile, gap_count)) = dfs_stack.last_mut() {
+        // effectively a HashMap<usize, Option<side_location>>
+        let mut line_locations: Vec<Option<i32>> = Vec::new();
+
+        resize_stack.sort_by_cached_key(|&(tile, _)| self.to(tile).bounds()[axis][!start_sign]);
+
+        // first compute new locations for each of the distinct lines along the resize axis
+        // to prevent nodes getting hemmed in between other already solved nodes
+        // we want to order the dfs to expand the end-most path first (based on the node's original end-sided location)
+
+        // todo: I think there are potential scenarios where out-of-area children are being muted during the resize expansion, e.g. due to left/right issues.
+
+        while let Some((tile, gap_count)) = resize_stack.last_mut() {
             let tile = *tile;
-            let children = self
-                .to(tile)
-                .to_side(end_side)
-                .to_neighbours();
-            let is_leaf = leaves.contains(&tile) || children.is_empty();
+            let children = self.to(tile).to_side(end_dir).to_neighbours();
+            let is_leaf = exterior[end_dir].contains(&tile);
             if !is_leaf && let Some(mut gap_count) = gap_count.take() {
                 gap_count += 1;
-                for neighbour in children.into_iter()
+                let mut novel_children: Vec<Tile> = children
+                    .into_iter()
                     .map(|caret| caret.node)
-                {
-                    if !visited.contains(&neighbour) {
-                        visited.insert(neighbour);
-                        dfs_stack.push((neighbour, Some(gap_count)));
-                    }
+                    .filter(|child| !visited.contains(child))
+                    .collect();
+                novel_children
+                    .sort_by_cached_key(|&child| self.to(child).bounds()[axis][!start_sign]);
+                for child in novel_children {
+                    visited.insert(child);
+                    resize_stack.push((child, Some(gap_count)))
                 }
             } else {
-                let original = self.to(tile).bounds()[axis];
-                let clamped = original.clamp(&affected_bounds);
-                let repair = AxisBounds::new(
-                    original[Negative] - clamped[Negative],
-                    original[Positive] - clamped[Positive],
-                );
-
-                let mut children: Vec<_> = if is_leaf {
-                    Default::default()
+                let gap_count = if is_leaf {
+                    gap_count.unwrap()
                 } else {
                     children
-                            .into_iter()
-                            .map(|caret| caret.node)
-                            .collect()
+                        .into_iter()
+                        .map(|caret| node_gaps[&caret.node])
+                        .max()
+                        .unwrap()
                 };
 
-                let (gap_count, end_location) = if is_leaf {
-                    (gap_count.unwrap(), desired_end)
-                } else {
-                    // the start most of all the child start locations
-                    let (gap_count, start_location_of_children) =
-                        children.iter()
-                        .map(|child| {
-                            let (gap_count, child_desired, _) = processed[child];
-                            (gap_count, child_desired[start_sign])
-                        })
-                        .reduce(|(acc_gaps, acc_start_location), (each_gaps, each_start_location)| {
-                            (usize::max(acc_gaps, each_gaps), start_sign.select(acc_start_location, each_start_location))
-                        })
-                        .unwrap();
+                node_gaps.insert(tile, gap_count);
 
-                    // the neighbours are approximated so they might all be exactly in line,
-                    // patch that up asap in case it affects other parents
-                    for child in children.iter() {
-                        let (_, child_desired, _) = processed.get_mut(child).unwrap();
-                        child_desired[start_sign] = start_location_of_children;
-                    }
-                    (gap_count, (!start_sign).select(desired_start, start_location_of_children + (start_sign * new_gap as i32)))
+                // map the node's sides onto unique tickets for lines which are what we're actually storing positions for
+
+                let [start_ticket, end_ticket] =
+                    [start_dir, end_dir].map(|dir| {
+                        let caret = tile.side(dir);
+                        if let Some(&ticket) = line_tickets.get(&caret) {
+                            ticket
+                        } else {
+                            let ticket = ticket_counter;
+                            ticket_counter += 1;
+
+                            line_tickets.insert(caret, ticket);
+                            line_locations.push(None);
+
+                            let caret = self.to(caret);
+                            for sign in Sign::ALL {
+                                let directed_exterior = &exterior[Cardinal::new(!axis, sign)];
+                                if !directed_exterior.contains(&caret.node) {
+                                    for sib in caret.to_siblings(sign).keys().take_while_inclusive(
+                                        |caret| !directed_exterior.contains(&caret.node),
+                                    ) {
+                                        line_tickets.insert(sib, ticket);
+                                    }
+                                }
+                            }
+                            ticket
+                        }
+                    });
+
+                let end_location = if let Some(location) = line_locations[end_ticket] {
+                    location
+                } else {
+                    let location = if is_leaf {
+                        desired_end
+                    } else {
+                        (!start_sign).select(
+                            desired_start,
+                            line_locations
+                                [line_tickets[children.into_iter().next().unwrap().deref()]]
+                            .unwrap()
+                                + (start_sign * new_gap as i32),
+                        )
+                    };
+                    *line_locations[end_ticket].insert(location)
                 };
 
                 // !visited.contains() implies we are one of the roots of this dfs
-                let start_location = if !visited.contains(&tile) {
-                    desired_start
-                } else {
-                    let old_extent = clamped.extent() as f64;
-                    let old_tax = gap_count * old_gap as usize;
-                    let new_tax = gap_count * new_gap as usize;
-                    let new_space = new_target_size.saturating_sub(new_tax);
-                    let old_space = old_target_size.saturating_sub(old_tax);
-
-                    let new_extent = if old_space == 0 {
-                        if gap_count == 0 {
-                            new_space as i32
-                        } else {
-                            (new_space as f64 / (gap_count + 1) as f64).round() as i32
-                        }
+                let start_location = *line_locations[start_ticket].get_or_insert_with(|| {
+                    if !visited.contains(&tile) {
+                        desired_start
                     } else {
-                        let old_space =
-                            old_target_size - old_tax;
-                        let scale = new_space as f64 / old_space as f64;
-                        (old_extent * scale).round() as i32
-                    };
+                        let original = self.to(tile).bounds()[axis];
+                        let clamped = original.clamp(&affected_bounds);
+                        let old_extent = clamped.extent() as f64;
+                        let old_tax = gap_count * old_gap as usize;
+                        let new_tax = gap_count * new_gap as usize;
+                        let new_space = new_target_size.saturating_sub(new_tax);
+                        let old_space = old_target_size.saturating_sub(old_tax);
 
-                    let start_location = (!start_sign).select(desired_start, end_location + (start_sign * new_extent));
+                        let new_extent = if old_space == 0 {
+                            if gap_count == 0 {
+                                new_space as i32
+                            } else {
+                                (new_space as f64 / (gap_count + 1) as f64).round() as i32
+                            }
+                        } else {
+                            let old_space = old_target_size - old_tax;
+                            let scale = new_space as f64 / old_space as f64;
+                            (old_extent * scale).round() as i32
+                        };
 
-                    start_location
-                };
+                        (!start_sign)
+                            .select(desired_start, end_location + (start_sign * new_extent))
+                    }
+                });
 
                 // assert that our local start and end are in bounds
-                debug_assert_eq!(desired_start, start_sign.select(desired_start, start_location));
+                debug_assert_eq!(
+                    desired_start,
+                    start_sign.select(desired_start, start_location)
+                );
                 debug_assert_eq!(desired_end, (!start_sign).select(desired_end, end_location));
 
                 // assert that our local start and end are correctly ordered
-                debug_assert_eq!(start_location, start_sign.select(start_location, end_location));
-                debug_assert_eq!(end_location, (!start_sign).select(end_location, start_location));
+                debug_assert_eq!(
+                    start_location,
+                    start_sign.select(start_location, end_location)
+                );
+                debug_assert_eq!(
+                    end_location,
+                    (!start_sign).select(end_location, start_location)
+                );
 
-
-                let mut sub_desired = AxisBounds::new(end_location, end_location);
-                sub_desired[start_sign] = start_location;
-
-                processed.insert(tile, (gap_count, sub_desired, repair));
-
-                dfs_stack.pop();
+                resize_stack.pop();
             }
         }
 
-        for (tile, (_, sub_desired, repair)) in processed {
-            let bounds_mut = &mut self.bounds.get_mut(tile.as_ref()).unwrap()[axis];
-            *bounds_mut = sub_desired;
+        // next resize the tiles based on the positions we computed for associated lines
+        for &tile in node_gaps.keys() {
+            let original = self.to(tile).bounds()[axis];
+            let clamped = original.clamp(&affected_bounds);
+            let repair = AxisBounds::new(
+                original[Negative] - clamped[Negative],
+                original[Positive] - clamped[Positive],
+            );
 
-            bounds_mut[start_sign] += repair[start_sign];
-            bounds_mut[!start_sign] += repair[!start_sign];
+            let bounds_mut = &mut self.bounds.get_mut(tile.as_ref()).unwrap()[axis];
+
+            for dir in axis.to_cardinals() {
+                bounds_mut[dir.sign] =
+                    line_locations[line_tickets[&tile.side(dir)]].unwrap() + repair[dir.sign];
+            }
         }
+
+        // finally, we need to refresh the interior cross-axis connections.
+
+        line_tickets.clear();
+        let refresh_dir = Cardinal::new(!axis, Positive);
+
+        visited.clear();
+        visited.extend(exterior[refresh_dir].iter().copied());
+
+        let mut refresh_stack: Vec<_> = exterior[!refresh_dir]
+            .iter()
+            .copied()
+            .filter(|tile| !visited.contains(tile))
+            .collect();
+
+        while let Some(tile) = refresh_stack.pop() {
+            let own_caret = self.to(tile).to_side(refresh_dir);
+            let children = own_caret.to_neighbours();
+            // note: because the cross axis isn't neccessarily a clean line,
+            // we need to filter for nodes that were confirmed to be inside the area during the traversal along the resize axis
+            for child in children.into_iter().map(|caret| caret.node).filter(|child| node_gaps.contains_key(child) && visited.insert(*child)) {
+                refresh_stack.push(child);
+            }
+
+            if !line_tickets.contains_key(own_caret.deref()) {
+                let opp_caret = children.into_iter().next().unwrap();
+
+                let [(own_neg, opp_neg), (own_pos, opp_pos)] = Sign::ALL.map(|sign| {
+                    let directed_exterior = &exterior[Cardinal::new(axis, sign)];
+                    (
+                        own_caret
+                            .to_siblings(sign)
+                            .inclusive()
+                            .keys()
+                            .find_or_last(|sib| {
+                                line_tickets.insert(*sib, ticket_counter);
+                                directed_exterior.contains(&sib.node)
+                            })
+                            .unwrap()
+                            .node,
+                        opp_caret
+                            .to_siblings(sign)
+                            .inclusive()
+                            .map(|caret| caret.node)
+                            .find_or_last(|opp_tile| directed_exterior.contains(opp_tile))
+                            .unwrap(),
+                    )
+                });
+
+                self.refresh_tile_connections(
+                    Line::new(own_neg, own_pos, own_caret.direction),
+                    Line::new(opp_neg, opp_pos, opp_caret.direction),
+                );
+
+                ticket_counter += 1;
+            }
+        }
+
+        node_gaps.into_keys()
     }
 
     #[expect(private_bounds, reason = "it's a Self bound for self-use only")]

@@ -15,7 +15,7 @@ use std::fmt::{Debug, Display};
 
 /// A caret is a position on the side of a node.
 /// they provide the step function for navigating along the gutter of carets parallel to them.
-#[derive(Copy, Clone, Eq, PartialEq, Serialize, Deserialize, Shorthand)]
+#[derive(Copy, Clone, Eq, PartialEq, Hash, Serialize, Deserialize, Shorthand)]
 #[fmt("{node:?}.{direction}")]
 pub struct Caret<K> {
     #[serde(bound = "K: Serialize + DeserializeOwned")]
